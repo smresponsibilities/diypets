@@ -37,7 +37,6 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
 
-const DEFAULT_XML_DATA: &str = include_str!("../../assets/highland_cow/deskpet.xml");
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SETTINGS_POLL_MS: u64 = 500;
 const WINDOW_SCAN_MS: u64 = 80;
@@ -103,13 +102,10 @@ mod scaling_tests {
 }
 
 fn load_pack(pack_id: &str) -> DeskpetPack {
-    if let Some(xml_path) = find_pack_xml(pack_id)
-        && let Ok(xml_data) = std::fs::read_to_string(&xml_path)
-        && let Ok(pack) = DeskpetPack::parse(&xml_data)
-    {
-        return pack;
-    }
-    DeskpetPack::parse(DEFAULT_XML_DATA).unwrap()
+    diypets::builtin_packs::load_pack(pack_id, find_pack_xml(pack_id)).unwrap_or_else(|err| {
+        diypets::logging::warn(&format!("{err}; falling back to Highland Cow"));
+        diypets::builtin_packs::load_pack("highland_cow", None).expect("bundled default pack")
+    })
 }
 
 fn pet_icon(id: &str, pack: &DeskpetPack) -> Option<image::RgbaImage> {
@@ -1620,7 +1616,8 @@ impl ApplicationHandler for DeskpetApp {
 
             let menu = Menu::new();
             let add_pet = Submenu::new("Add Pet to Herd (+1)", true);
-            let mut installed_ids: Vec<String> = Vec::new();
+            let mut installed_ids: Vec<String> = diypets::builtin_packs::IDS
+                .iter().map(|id| (*id).to_string()).collect();
             for dir in pack_search_dirs() {
                 if let Ok(entries) = std::fs::read_dir(dir) {
                     for e in entries.flatten() {

@@ -10,7 +10,7 @@ use diypets::catalog::{
 use diypets::deskpet_xml::DeskpetPack;
 use diypets::settings::{
     MAX_ACTIVE_PETS, PET_SIZE_MAX, PET_SIZE_MIN, Settings, WALK_SPEED_MAX, WALK_SPEED_MIN,
-    catalog_icons_dir, find_pack_icon, find_pack_xml, pack_search_dirs, resolve_project_root,
+    catalog_icons_dir, find_pack_icon, pack_search_dirs, resolve_project_root,
     sibling_binary, thumb_cache_dir, user_packs_dir,
 };
 use diypets::studio_model::Archetype;
@@ -246,6 +246,9 @@ fn load_best_thumbnail(
         return Some(img);
     }
 
+    if let Some(img) = diypets::builtin_packs::icon(id) {
+        return Some(fit_thumbnail(img));
+    }
     if let Some(entry) = catalog_entry {
         return download_and_cache_icon(entry);
     }
@@ -257,6 +260,9 @@ fn load_startup_icon(active_pack: &str) -> Option<Arc<egui::IconData>> {
         && let Ok(img) = image::open(&icon_path)
     {
         return Some(rgba_to_egui_icon(&img.to_rgba8()));
+    }
+    if let Some(img) = diypets::builtin_packs::icon(active_pack) {
+        return Some(rgba_to_egui_icon(&img));
     }
     default_app_icon(64).map(|sq| {
         Arc::new(egui::IconData {
@@ -1468,10 +1474,10 @@ impl eframe::App for MyApp {
                 Ok(()) => {
                     if let Some(pet) = self.pets.iter_mut().find(|p| p.id == del_id) {
                         pet.user_downloaded = false;
-                        pet.installed = find_pack_xml(&del_id).is_some();
+                        pet.installed = is_pack_installed(&del_id);
                     }
                     self.settings.extra_pets.retain(|p| p != &del_id);
-                    if self.settings.pet_pack == del_id && find_pack_xml(&del_id).is_none() {
+                    if self.settings.pet_pack == del_id && !is_pack_installed(&del_id) {
                         self.settings.pet_pack = "highland_cow".to_string();
                     }
                     changed = true;
