@@ -519,15 +519,15 @@
 
 
   <div class="install-tabs" role="tablist" aria-label="Mascot studio">
-    <button type="button" class="itab active" id="infl-tab2" role="tab" aria-selected="true" aria-controls="gif-maker">2D GIF STUDIO</button>
-    <button type="button" class="itab" id="infl-tab3" role="tab" aria-selected="false" aria-controls="infl-panel">3D INFLATOR (EXPERIMENTAL)</button>
+    <button type="button" class="itab active" id="infl-tab2" role="tab" tabindex="0" aria-selected="true" aria-controls="gif-maker">2D GIF STUDIO</button>
+    <button type="button" class="itab" id="infl-tab3" role="tab" tabindex="-1" aria-selected="false" aria-controls="infl-panel">3D INFLATOR (EXPERIMENTAL)</button>
   </div>
   <style>
     #infl-panel[hidden], #gif-maker[hidden] {display:none!important}
     #infl-panel .infl-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
-    #infl-panel canvas {width:100%;height:auto;max-height:360px;object-fit:contain;image-rendering:pixelated;touch-action:none;background:repeating-conic-gradient(#30343c 0 25%,#242830 0 50%) 0 / 20px 20px}
-    #infl-editor {cursor:crosshair}
-    #infl-view {cursor:grab;aspect-ratio:1}
+    #infl-panel canvas {display:block;width:auto;max-width:100%;height:auto;max-height:360px;object-fit:contain;image-rendering:pixelated;touch-action:none;background:repeating-conic-gradient(#30343c 0 25%,#242830 0 50%) 0 / 20px 20px}
+    #infl-editor {cursor:crosshair;width:100%!important;height:auto;max-height:none!important}
+    #infl-view {cursor:grab;aspect-ratio:1;width:100%!important;height:auto;max-height:none!important}
     #infl-panel .infl-control {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
     #infl-panel label {display:inline-flex;align-items:center;gap:5px}
     #infl-panel select,#infl-panel input[type=number] {max-width:100%}
@@ -752,7 +752,7 @@ const SNIPPETS = {
   mcp: '{\n  "mcpServers": {\n    "diypets": { "command": "diypets", "args": ["mcp"] }\n  }\n}'
 };
 function setTab(k, btn) {
-  document.querySelectorAll(".itab").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".install-box .itab").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   document.getElementById("install-code").textContent = SNIPPETS[k];
 }
