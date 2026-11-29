@@ -83,12 +83,19 @@ function browserTest(){
     }
     if(errors.length)throw Error(errors.join(" | ")+" RESULTS "+JSON.stringify(results));
     out.textContent="PASS_INFLATE_BROWSER";
-  })().catch(e=>out.textContent="FAIL_INFLATE_BROWSER: "+e.stack);
+    await fetch("/__infl_result",{method:"POST",body:out.textContent});
+  })().catch(async e=>{out.textContent="FAIL_INFLATE_BROWSER: "+e.stack;await fetch("/__infl_result",{method:"POST",body:out.textContent});});
 }
 const injected='('+browserTest.toString()+')();';
 const types={'.html':'text/html','.js':'application/javascript','.png':'image/png','.css':'text/css','.svg':'image/svg+xml'};
 const auditPath=path.resolve(root,'../target/visual-audit/inflate_3d_real_mascots.png');
+let finish;
+const completed=new Promise(resolve=>finish=resolve);
 const server=http.createServer((req,res)=>{
+  if(req.url==='/__infl_result'&&req.method==='POST'){
+    let value='';req.on('data',b=>{value+=b;if(value.length>100000)req.destroy();});
+    req.on('end',()=>{res.writeHead(200).end('received');finish(value);});return;
+  }
   if(req.url==='/__infl_contact.png'&&req.method==='POST'){
     const chunks=[];let total=0;
     req.on('data',b=>{total+=b.length;if(total>16*1024*1024)req.destroy();else chunks.push(b);});
@@ -103,48 +110,28 @@ const server=http.createServer((req,res)=>{
     res.end(file===path.join(root,'index.html')?data.toString().replace('</body>','<script src="/__infl_test.js"></script></body>'):data);
   });
 });
-// Real-time DevTools polling avoids --dump-dom virtual-time races with
-// asynchronous GPU uploads, PNG encoding and the contact-sheet POST.
-// Node 22 supplies fetch and WebSocket; no Playwright/Puppeteer dependency.
+// Wait for an explicit completion POST, not a virtual clock or a debugging
+// port. Chromium can run normally in headless mode without external packages.
 const os=require('node:os');
-const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 server.listen(0,'127.0.0.1',async()=>{
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'diypets-infl-'));
   const exe=process.argv[2]||process.env.CHROME_BIN||'chromium';
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const chrome=spawn(exe,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--remote-debugging-port=0','--user-data-dir='+profile,url]);
-  let stderr='',spawnError=null,ws=null,seq=0;
-  chrome.stderr.on('data',b=>{stderr=(stderr+b).slice(-5000);});chrome.on('error',e=>spawnError=e);
-  const pending=new Map();
-  function call(method,params={}){
-    return new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method));},10000);
-      pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});
-  }
+  const chrome=spawn(exe,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--user-data-dir='+profile,url]);
+  let stderr='',timer;
+  chrome.stderr.on('data',b=>{stderr=(stderr+b).slice(-5000);});
+  chrome.on('error',e=>finish('Chrome spawn failed: '+e.message));
+  chrome.on('exit',code=>finish('Chrome exited before completion: '+code));
   try{
-    const portFile=path.join(profile,'DevToolsActivePort');let port;
-    for(let i=0;i<200;i++){if(spawnError)throw spawnError;if(chrome.exitCode!==null)throw Error('Chrome exited');if(fs.existsSync(portFile)){port=fs.readFileSync(portFile,'utf8').split('\n')[0];if(port)break;}await delay(50);}
-    if(!port)throw Error('Chrome did not expose DevTools');
-    let page;
-    for(let i=0;i<100;i++){const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();page=targets.find(t=>t.type==='page'&&t.url.startsWith(url));if(page)break;await delay(100);}
-    if(!page)throw Error('No test page');
-    ws=new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',()=>reject(Error('CDP socket failed')),{once:true});});
-    ws.addEventListener('message',event=>{const msg=JSON.parse(event.data);const p=pending.get(msg.id);if(p){pending.delete(msg.id);clearTimeout(p.timer);if(msg.error)p.reject(Error(msg.error.message));else p.resolve(msg.result);}});
-    let result;
-    for(let i=0;i<600;i++){
-      const reply=await call('Runtime.evaluate',{expression:'document.getElementById("infl-test-result")?.textContent || ""',returnByValue:true});
-      result=reply.result.value;
-      if(result&&result!=='RUNNING')break;
-      await delay(100);
-    }
-    if(result!=='PASS_INFLATE_BROWSER')throw Error(result||'No browser test result');
+    timer=setTimeout(()=>finish('Timed out waiting for browser completion'),90000);
+    const result=await completed;
+    if(result!=='PASS_INFLATE_BROWSER')throw Error(result);
     if(!fs.existsSync(auditPath))throw Error('Missing visual audit PNG');
     console.log('PASS_INFLATE_BROWSER: polar bear + highland cow, 64/128px topology, head, motion, GLB and contact sheet');
-  }catch(e){console.error(e.message,stderr.slice(-1000));process.exitCode=1;}
+  }catch(e){console.error(e.message,stderr.slice(-1200));process.exitCode=1;}
   finally{
-    if(ws)ws.close();for(const p of pending.values())clearTimeout(p.timer);
-    if(chrome.exitCode===null)chrome.kill('SIGKILL');server.close();
-    await new Promise(resolve=>{if(chrome.exitCode!==null||spawnError)resolve();else{chrome.once('close',resolve);setTimeout(resolve,1000).unref();}});
-    fs.rmSync(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});
+    clearTimeout(timer);if(chrome.exitCode===null)chrome.kill('SIGKILL');server.close();
+    // Keep cleanup best effort: browser subprocesses can retain profile files.
+    try{fs.rmSync(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch(e){console.warn('Temporary profile cleanup:',e.message);}
   }
 });
