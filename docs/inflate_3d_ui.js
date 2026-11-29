@@ -17,7 +17,7 @@
   function mark(){dirty=true;$("png").disabled=$("glb").disabled=true;status("Mask changed — rebuild the mesh to export.");redraw();}
   function auto(){if(!mask)return;labels=C.segment(mask,w,h,+$("facing").value);pivots={};mark();}
   async function load(src,builtin){
-    const token=++loading;status("Loading image…");
+    const token=++loading;status("Loading image…");$("png").disabled=$("glb").disabled=true;dirty=true;
     try{
       const img=new Image();img.src=src;await img.decode();if(token!==loading)return;
       const sw=builtin?Math.floor(img.naturalWidth/9):img.naturalWidth,sh=img.naturalHeight;
@@ -133,11 +133,11 @@
   const tabs=[$("tab2"),$("tab3")];
   function setTab(on){
     active=on;panel.hidden=!on;document.getElementById("gif-maker").hidden=on;
-    tabs.forEach((t,i)=>{t.classList.toggle("active",i===+on);t.setAttribute("aria-selected",String(i===+on));});
+    tabs.forEach((t,i)=>{t.classList.toggle("active",i===+on);t.setAttribute("aria-selected",String(i===+on));t.tabIndex=i===+on?0:-1;});
     cancelAnimationFrame(raf);
     if(on){if(!rgba)load("sprites/"+$("builtin").value+".png",true);raf=requestAnimationFrame(tick);}
   }
-  tabs.forEach((t,i)=>t.onclick=()=>setTab(Boolean(i)));
+  tabs.forEach((t,i)=>{t.onclick=()=>setTab(Boolean(i));t.onkeydown=e=>{if(["ArrowLeft","ArrowRight","Home","End"].includes(e.key)){e.preventDefault();const j=e.key==="Home"?0:e.key==="End"?1:1-i;setTab(Boolean(j));tabs[j].focus();}};});
   canvas.addEventListener("webglcontextlost",e=>{e.preventDefault();cancelAnimationFrame(raf);renderer=null;gpu=[];dirty=true;$("png").disabled=$("glb").disabled=true;status("WebGL context lost. Rebuild after restoration.");});
   canvas.addEventListener("webglcontextrestored",()=>{if(labels)rebuild();if(active)raf=requestAnimationFrame(tick);});
 })();
