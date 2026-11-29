@@ -22,14 +22,14 @@
       const img=new Image();img.src=src;await img.decode();if(token!==loading)return;
       const sw=builtin?Math.floor(img.naturalWidth/9):img.naturalWidth,sh=img.naturalHeight;
       if(!sw||!sh||img.naturalWidth*img.naturalHeight>32000000)throw Error("Image is empty or exceeds 32 megapixels");
-      const scale=Math.min(1,96/Math.max(sw,sh)),nw=Math.max(1,Math.round(sw*scale)),nh=Math.max(1,Math.round(sh*scale));
+      const scale=Math.min(1,128/Math.max(sw,sh)),nw=Math.max(1,Math.round(sw*scale)),nh=Math.max(1,Math.round(sh*scale));
       const temp=makeCanvas(nw,nh),t=temp.getContext("2d");t.imageSmoothingEnabled=false;t.drawImage(img,0,0,sw,sh,0,0,nw,nh);
       const data=t.getImageData(0,0,nw,nh).data,b=C.bounds(C.alphaMask(data),nw,nh);if(!b)throw Error("No opaque pixels found");
       if(b.width<2||b.height<2)throw Error("Mascot must be at least 2×2 opaque pixels");
-      const pad=2;w=b.width+pad*2;h=b.height+pad*2;
+      const pad=5;w=b.width+pad*2;h=b.height+pad*2;
       const c=makeCanvas(w,h);c.getContext("2d").drawImage(temp,b.l,b.t,b.width,b.height,pad,pad,b.width,b.height);
       rgba=c.getContext("2d").getImageData(0,0,w,h).data;mask=C.alphaMask(rgba);editor.width=w;editor.height=h;
-      auto();rebuild();
+      if(builtin)$("facing").value="-1";auto();rebuild();
     }catch(e){if(token===loading)status(e.message);}
   }
   function point(e){const r=editor.getBoundingClientRect();return [(e.clientX-r.left)*w/r.width-.5,(e.clientY-r.top)*h/r.height-.5];}
@@ -89,13 +89,15 @@
       status(parts.length+" closed parts · "+parts.reduce((n,p)=>n+p.geometry.indices.length/3,0).toLocaleString()+" triangles · "+ms.toFixed(1)+" ms build"+(inferred.length?" · inferred: "+inferred.join(", "):""));draw(0);
     }catch(e){status("Build failed: "+e.message);}
   }
-  function draw(phase,side=false,mode=$("motion").value){
+  function draw(phase,side=false,mode=$("motion").value,bake=false){
     if(!renderer||!parts.length)return;
     const {gl,attrs,uniforms,program}=renderer,span=Math.max(w,h),extent=span*.78;
     gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(program);
     gl.uniform2f(uniforms.orbit,side?0:yaw,side?0:pitch);gl.uniform1f(uniforms.extent,extent);gl.uniform1i(uniforms.shade,+$("shade").value);gl.uniform1i(uniforms.tex,0);
     for(const e of gpu){
-      gl.uniformMatrix4fv(uniforms.model,false,C.transform(e.part,mode,phase,span));
+      const matrix=C.transform(e.part,mode,phase,span);
+      if(bake&&mode!=="hop")matrix[13]-=C.pose(e.part,mode,phase,span).bob;
+      gl.uniformMatrix4fv(uniforms.model,false,matrix);
       for(const [i,name] of ["aPosition","aNormal","aUV"].entries()){gl.bindBuffer(gl.ARRAY_BUFFER,e.buffers[i]);gl.enableVertexAttribArray(attrs[name]);gl.vertexAttribPointer(attrs[name],i===2?2:3,gl.FLOAT,false,0,0);}
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,e.buffers[3]);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,e.tex);gl.drawElements(gl.TRIANGLES,e.part.geometry.indices.length,e.type,0);
     }
@@ -106,16 +108,40 @@
   for(const event of ["pointerup","pointercancel","lostpointercapture"])canvas.addEventListener(event,()=>orbit=null);
   function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function blob(c){return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error("PNG encoding failed")),"image/png"));}
+  function bakeSheet(size,mode=$("motion").value){
+    const frame=makeCanvas(size,size),f=frame.getContext("2d"),sheet=makeCanvas(size*8,size),s=sheet.getContext("2d");
+    f.imageSmoothingEnabled=false;
+    const frames=[];
+    // A fixed side camera and flat source texture prevent lighting changes on
+    // the face. The 3D preview's selected shading is restored after export.
+    const shade=$("shade").value;$("shade").value="0";
+    try{
+      for(let i=0;i<8;i++){
+        draw(i*Math.PI/4,true,mode,true);f.clearRect(0,0,size,size);f.drawImage(canvas,0,0,size,size);
+        const im=f.getImageData(0,0,size,size);
+        for(let j=0;j<im.data.length;j+=4){if(im.data[j+3]<128)im.data.fill(0,j,j+4);else im.data[j+3]=255;}
+        if($("outline").checked){
+          // Reuse the existing pixel-art lock: only exposed bright pixels
+          // receive dark ink; existing dark outlines are not thickened.
+          if(typeof applyCrispOutlineLock==="function")applyCrispOutlineLock(im.data,size,size,[27,24,31]);
+          else im.data.set(C.outline(im.data,size,size));
+        }
+        frames.push(im);
+      }
+      function bottom(data){for(let y=size-1;y>=0;y--)for(let x=0;x<size;x++)if(data[(y*size+x)*4+3])return y;return -1;}
+      const baseline=Math.min(size-2,Math.max(...frames.map(im=>bottom(im.data))));
+      for(let i=0;i<8;i++){
+        const im=frames[i],dy=mode==="hop"?0:baseline-bottom(im.data);
+        // Whole-frame integer translation only; no resampling or 2D limb edits.
+        s.putImageData(im,i*size,dy,0,Math.max(0,-dy),size,Math.min(size,size-dy)-Math.max(0,-dy));
+      }
+      return sheet;
+    }finally{$("shade").value=shade;draw(0);}
+  }
   $("png").onclick=async()=>{
     if(dirty||!parts.length)return;
-    try{
-      const size=+$("size").value,frame=makeCanvas(size,size),f=frame.getContext("2d"),sheet=makeCanvas(size*8,size),s=sheet.getContext("2d");
-      f.imageSmoothingEnabled=false;
-      // Keep a fixed camera/scale for all eight frames; outline only after downsampling.
-      for(let i=0;i<8;i++){draw(i*Math.PI/4,true);f.clearRect(0,0,size,size);f.drawImage(canvas,0,0,size,size);
-        const im=f.getImageData(0,0,size,size);if($("outline").checked)im.data.set(C.outline(im.data,size,size));s.putImageData(im,i*size,0);}
-      draw(0);download(await blob(sheet),"diypets-"+$("motion").value+"-"+size+".png");
-    }catch(e){status("PNG export failed: "+e.message);}
+    try{const size=+$("size").value,mode=$("motion").value;download(await blob(bakeSheet(size,mode)),"diypets-"+mode+"-"+size+".png");}
+    catch(e){status("PNG export failed: "+e.message);}
   };
   $("glb").onclick=async()=>{
     if(dirty||!parts.length)return;
@@ -130,6 +156,8 @@
   $("auto").onclick=auto;$("build").onclick=rebuild;$("reset").onclick=()=>{yaw=pitch=0;};$("facing").onchange=auto;
   for(const k of ["depth","offset","infer"])$(k).onchange=()=>{if(labels)mark();};
   C.names.forEach((n,i)=>{const o=document.createElement("option");o.value=i;o.textContent=n;o.style.color=C.colors[i];$("part").append(o);});
+  // Read-only capture helpers for the real-mascot browser regression.
+  panel.captureInflator=(kind)=>{if(dirty)throw Error("Rebuild first");const old=[$("shade").value,yaw,pitch];try{if(kind==="input")return textureCanvas(rgba,w,h);if(kind==="sheet")return bakeSheet(128,"walk");$("shade").value=kind==="normal"?"2":"1";yaw=kind==="normal"?0:.62;pitch=kind==="normal"?0:.22;draw(0);const c=makeCanvas(canvas.width,canvas.height);c.getContext("2d").drawImage(canvas,0,0);return c;}finally{[$("shade").value,yaw,pitch]=old;draw(0);}};
   const tabs=[$("tab2"),$("tab3")];
   function setTab(on){
     active=on;panel.hidden=!on;document.getElementById("gif-maker").hidden=on;
