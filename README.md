@@ -10,15 +10,20 @@ Live sandbox: [shivammahajan.com/diypets](https://shivammahajan.com/diypets/) ·
 
 ## Install
 
-Windows (PowerShell):
+Windows x64 (PowerShell; download and review the script before running it):
 ```powershell
-irm [https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1](https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1) | iex
+$installer = Join-Path $env:TEMP "diypets-install.ps1"
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1 -OutFile $installer
+& $installer
 ```
 
-macOS / Linux:
+Linux x86-64 / macOS Apple Silicon:
 ```bash
-curl -fsSL [https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.sh](https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.sh) | bash
+curl -fsSL https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.sh -o diypets-install.sh
+bash diypets-install.sh
 ```
+
+Both installers verify the published SHA-256 checksum and retain bundled assets. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
 
 From source via Cargo:
 ```bash
@@ -48,7 +53,7 @@ Right-click any pet or the system tray icon to drop a bouncy ball, toggle Follow
 | Runner (`diypets`) | Per-pixel layered transparency (Win32 `UpdateLayeredWindow`, Cocoa, X11/Wayland), window-ledge walking, squash-and-stretch physics, fullscreen auto-hide, multi-pet herds (up to 8). |
 | Packs | 5 built-in pixel mascots (Highland Cow, Dog, Polar Bear, Goat, Stegosaurus) plus on-demand eSheep XML pack catalog (27+ community packs). |
 | Studio (`diypets-creator`) | 128x128 layered pixel editor, Marquee Select, Mirror X, Onion Skinning, 1-click Auto-Outline, SVG auto-rigging, 4x EPX RotSprite rotation, live sandbox, and XML export. |
-| Agent MCP (`diypets mcp`) | Stdio & local HTTP bridge exposing `pet_say`, `pet_react`, `pet_drop_ball`, `pet_spawn`, `pet_set_follow_cursor`, and `pet_status`. |
+| Agent MCP (`diypets mcp`) | Stdio & local HTTP MCP server for agent-driven reactions, custom SVG mascots, and herd management. |
 
 ## MCP configuration
 
@@ -64,6 +69,21 @@ Add to Claude Desktop, Cursor, or Claude Code (`mcp.json`):
   }
 }
 ```
+
+### MCP tools
+
+| Tool | Purpose |
+| :--- | :--- |
+| `launch_app` | Launch the desktop app from the stdio bridge if not running. |
+| `say` | Display a speech bubble (up to 160 characters). |
+| `react_pet` | Trigger a mascot reaction and optional speech bubble. |
+| `create_pet_from_svg` | Auto-rig, install and optionally spawn a mascot from inline SVG (up to 64 KiB) or a local SVG path. |
+| `spawn_pet` | Add a mascot to the herd (up to eight pets). |
+| `drop_ball` | Drop a physics toy for the herd. |
+| `set_follow_cursor` | Toggle cursor-following play mode. |
+| `list_herd` | Return active mascot count and pack IDs. |
+
+The headless stdio bridge can initialize and list tools without a display. Desktop reactions require the running desktop app.
 
 ## Building & testing
 
