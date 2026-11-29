@@ -116,6 +116,9 @@ const tests = function tests(C){
     }
   }
   assert(blended>0,"nontrivial socket blending");
+  let rigidityBefore=0,rigidityAfter=0;
+  for(const p of parts){const d=p.geometry.skinDiagnostics;if(!d||!d.freeVertices)continue;assert(d.final.combined<d.initial.combined,"ARAP/biharmonic objective decreases");rigidityBefore+=d.initial.rigidity;rigidityAfter+=d.final.rigidity;}
+  assert(rigidityAfter<rigidityBefore,"pose-space rigidity improves");
   // Independent sampled oracle for the conservative continuous swept bound.
   // All fully rigid distal triangles that project onto the torso must clear
   // the torso depth envelope; joint/socket triangles intentionally overlap.
@@ -173,6 +176,9 @@ const tests = function tests(C){
   C.clearFieldCache();C.build(rgba,labels,w,h);const rebuildBefore=C.cacheStats();C.build(rgba,labels,w,h);assert(C.cacheStats().solves===rebuildBefore.solves&&C.cacheStats().hits>rebuildBefore.hits,"unchanged mesh rebuild reuses PDE");
   for(let i=0;i<8;i++)for(const p of parts)C.skinMatrices(p,"walk",i*Math.PI/4,w);assert(C.cacheStats().solves===rebuildBefore.solves,"animation never re-solves PDE");
   const limb=parts.find(p=>p.id===1);assert(limb.inflation===.72&&parts[0].inflation===1,"default inflation factors");
+  const earLabels=labels.slice();for(let y=3;y<6;y++)for(let x=33;x<39;x++)if(earLabels[y*w+x]===0)earLabels[y*w+x]=6;
+  const earParts=C.build(rgba,earLabels,w,h),ear=earParts.find(p=>p.id===6);assert(ear&&ear.inflation===.45&&ear.geometry.weights.some((v,i)=>i%4===1&&v>0&&v<1),"painted ear socket and c");
+  assert(C.gridMask(mask,w,h).mask===mask,"typed GridMask contract");
   const partial=new Uint8ClampedArray([1,2,3,1,1,2,3,0]);assert(C.alphaMask(partial,1)[0]===1&&C.alphaMask(partial,1)[1]===0,"brush accepts all nonzero alpha");
 
   // A 128x128 limb-like mask with 8px features. Compare the peak-normalized
@@ -209,7 +215,7 @@ const tests = function tests(C){
   const inferred=C.build(rgba,two,w,h),near=inferred.find(p=>p.id===1),far=inferred.find(p=>p.id===2);
   assert(far.inferred&&far.pivot[0]-near.pivot[0]===3&&far.offset===-near.offset,"far limb depth and x shift");
   for(let i=0;i<near.texture.length;i+=4)assert(far.texture[i]===Math.round(near.texture[i]*.82),"far ambient shade");
-  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,skinJoints:audit.joints,blendedVertices:blended,clearanceChecks,maxSkinError,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,limbMaskMaxPointwiseError:pointwiseError,limbMaskMedianMs:limbTimes[10],diskVsConvergedRelativeHeightError:diskConvergedError,diskVsCold80RelativeHeightError:diskRelativeError};
+  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,skinJoints:audit.joints,blendedVertices:blended,clearanceChecks,rigidityBefore,rigidityAfter,maxSkinError,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,limbMaskMaxPointwiseError:pointwiseError,limbMaskMedianMs:limbTimes[10],diskVsConvergedRelativeHeightError:diskConvergedError,diskVsCold80RelativeHeightError:diskRelativeError};
 };
 if(require.main===module)console.log('PASS', tests(C));
 module.exports={auditGLB,tests};
