@@ -40,9 +40,9 @@
     const next=p.map((v,i)=>Math.max(0,Math.min((i?h:w)-1,v)));
     pivots[id]=[next[0]-shift,next[1]];
     if(part&&!dirty){
-      part.pivot[0]=next[0]+.5-w/2;part.pivot[1]=h/2-next[1]-.5;
+      part.pivot[0]=next[0]+.5-w/2;part.pivot[1]=h/2-next[1]-.5;C.refreshClearance(part);
       for(const q of parts)if(q.inferred&&q.id===id+1&&!pivots[q.id]){
-        q.pivot[0]=part.pivot[0]+3;q.pivot[1]=part.pivot[1];
+        q.pivot[0]=part.pivot[0]+3;q.pivot[1]=part.pivot[1];C.refreshClearance(q);
       }
       status("Pivot updated live · "+part.name);draw(0);redraw();
     }else mark();
@@ -184,6 +184,7 @@
   });
   // Read-only capture helpers for the real-mascot browser regression.
   panel.captureInflator=(kind)=>{if(dirty)throw Error("Rebuild first");const old=[$("shade").value,yaw,pitch];try{if(kind==="input")return textureCanvas(rgba,w,h);if(kind==="sheet")return bakeSheet(128,"walk");$("shade").value=kind==="normal"?"2":"1";yaw=kind==="normal"?0:.62;pitch=kind==="normal"?0:.22;draw(0);const c=makeCanvas(canvas.width,canvas.height);c.getContext("2d").drawImage(canvas,0,0);return c;}finally{[$("shade").value,yaw,pitch]=old;draw(0);}};
+  panel.inflatorState=()=>({cache:C.cacheStats(),pivots:parts.map(p=>({id:p.id,x:screenPivot(p)[0],y:screenPivot(p)[1],clearance:p.clearance||0,checkedTriangles:p.clearanceTriangles||0})),w,h});
   const tabs=[$("tab2"),$("tab3")];
   function setTab(on){
     active=on;panel.hidden=!on;document.getElementById("gif-maker").hidden=on;
