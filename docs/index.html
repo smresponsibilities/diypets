@@ -546,10 +546,10 @@
       <div class="infl-grid">
         <div><strong>1 · PAINT PARTS</strong>
           <div class="infl-control"><label>Part <select id="infl-part" class="ctrl-input"></select></label>
-          <label>Tool <select id="infl-tool" class="ctrl-input"><option value="brush">Brush</option><option value="pivot">Place pivot</option></select></label>
+          <label>Tool <select id="infl-tool" class="ctrl-input"><option value="brush">Brush</option><option value="pivot">Drag pivot</option></select></label>
           <label>Radius <input id="infl-brush" type="range" min="1" max="12" value="3"></label></div>
           <canvas id="infl-editor" width="96" height="96" aria-label="Paint part segmentation"></canvas>
-          <p class="hint-strip">Blue torso, orange/purple front legs, green/red back legs, yellow tail. Repaint incorrect regions; select Place pivot and tap the attachment point.</p>
+          <p class="hint-strip">Blue torso, orange/purple front legs, green/red back legs, yellow tail. Repaint incorrect regions; select Drag pivot and drag a colored attachment gizmo. Ears can be painted manually.</p>
         </div>
         <div><strong>2 · ORBIT &amp; ANIMATE</strong>
           <div class="infl-control">
@@ -569,8 +569,9 @@
         <label>Frame size <select id="infl-size" class="ctrl-input"><option value="64">64px</option><option value="128" selected>128px</option></select></label>
         <label><input type="checkbox" id="infl-outline" checked>1px outline</label>
         <button type="button" id="infl-png" class="ctrl-btn" disabled>EXPORT 8-FRAME PNG</button>
-        <button type="button" id="infl-glb" class="ctrl-btn" disabled>EXPORT ANIMATED GLB</button>
+        <button type="button" id="infl-glb" class="ctrl-btn" disabled>EXPORT SKINNED GLB</button>
       </div>
+      <details><summary>Per-part inflation (Poisson c)</summary><div class="infl-control" id="infl-part-inflation"></div></details>
       <p id="infl-status" class="hint-strip" role="status" aria-live="polite">Choose the 3D tab to load the mascot.</p>
       <p class="hint-strip">Meshes are generated on a grid of up to 128 source pixels per side plus padding. No network requests for uploads, no external libraries. The back is projected from the front and occluded limbs are inferred.</p>
     </div>
