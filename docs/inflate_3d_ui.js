@@ -125,6 +125,7 @@
           // receive dark ink; existing dark outlines are not thickened.
           if(typeof applyCrispOutlineLock==="function")applyCrispOutlineLock(im.data,size,size,[27,24,31]);
           else im.data.set(C.outline(im.data,size,size));
+          if(i>0)im.data.set(C.repairPinholes(im.data,size,size,frames[0].data));
         }
         frames.push(im);
       }
