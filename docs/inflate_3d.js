@@ -10,25 +10,67 @@ const Inflate3D = (function makeCore(){
     return r<0?null:{l,t,r,b,width:r-l+1,height:b-t+1};
   }
   function alphaMask(rgba){const m=new Uint8Array(rgba.length/4);for(let i=0;i<m.length;i++)m[i]=rgba[i*4+3]>=128?1:0;return m;}
+  // Exact squared Euclidean distance transform (separable lower envelope).
+  function edt(mask,w,h){
+    const W=w+2,H=h+2,tmp=new Float64Array(W*H),out=new Float32Array(w*h),n=Math.max(W,H);
+    const f=new Float64Array(n),d=new Float64Array(n),v=new Int32Array(n),z=new Float64Array(n+1),INF=1e12;
+    function pass(len){
+      let k=0;v[0]=0;z[0]=-Infinity;z[1]=Infinity;
+      for(let q=1;q<len;q++){
+        let p=v[k],s=((f[q]+q*q)-(f[p]+p*p))/(2*(q-p));
+        while(s<=z[k]){p=v[--k];s=((f[q]+q*q)-(f[p]+p*p))/(2*(q-p));}
+        v[++k]=q;z[k]=s;z[k+1]=Infinity;
+      }
+      k=0;for(let q=0;q<len;q++){while(z[k+1]<q)k++;const p=v[k];d[q]=(q-p)*(q-p)+f[p];}
+    }
+    for(let y=0;y<H;y++){for(let x=0;x<W;x++)f[x]=x&&y&&x<W-1&&y<H-1&&mask[(y-1)*w+x-1]?INF:0;pass(W);tmp.set(d.subarray(0,W),y*W);}
+    for(let x=1;x<W-1;x++){for(let y=0;y<H;y++)f[y]=tmp[y*W+x];pass(H);for(let y=1;y<H-1;y++)out[(y-1)*w+x-1]=Math.sqrt(d[y]);}
+    return out;
+  }
   function segment(mask,w,h,facing=1){
-    const b=bounds(mask,w,h), labels=new Uint8Array(mask.length); labels.fill(255);
-    if(!b)return labels;
-    const cut=b.t+Math.round(b.height*.63), foot=b.t+Math.round(b.height*.85);
-    const runs=[];let start=-1;
+    const b=bounds(mask,w,h),labels=new Uint8Array(mask.length);labels.fill(255);if(!b)return labels;
+    const dist=edt(mask,w,h),foot=b.t+Math.floor(b.height*.88),runs=[];
+    let start=-1;
     for(let x=b.l;x<=b.r+1;x++){
-      let hit=false; if(x<=b.r)for(let y=foot;y<=b.b;y++)if(mask[y*w+x]){hit=true;break;}
+      let hit=false;if(x<=b.r)for(let y=foot;y<=b.b;y++)if(mask[y*w+x]){hit=true;break;}
       if(hit&&start<0)start=x;
       if(!hit&&start>=0){runs.push({x:(start+x-1)/2,width:x-start});start=-1;}
     }
     const useful=runs.filter(r=>r.width>=Math.max(1,b.width*.025)).sort((a,b)=>b.width-a.width).slice(0,4).sort((a,b)=>a.x-b.x);
-    if(useful.length<2){useful.length=0;useful.push({x:b.l+b.width*.30},{x:b.l+b.width*.72});}
-    const order=facing>0?[3,4,2,1]:[1,2,4,3];
-    const ids=useful.length===4?order:useful.length===3?(facing>0?[3,4,1]:[1,2,3]):(facing>0?[3,1]:[1,3]);
+    if(useful.length<2){useful.length=0;useful.push({x:b.l+b.width*.30,width:b.width*.15},{x:b.l+b.width*.72,width:b.width*.15});}
+    const ids=useful.length===4?(facing>0?[3,4,2,1]:[1,2,4,3]):useful.length===3?(facing>0?[3,4,1]:[1,2,3]):(facing>0?[3,1]:[1,3]);
+    // Search the lower 45% for the narrowest cross-section of each foot ridge.
+    // An interior local minimum between the feet separates fused limbs; constrain
+    // the cut to the upper half of the leg search so feet cannot become the joint.
+    const lo=b.t+Math.floor(b.height*.55),hi=b.t+Math.floor(b.height*.79);
+    for(let k=0;k<useful.length;k++){
+      const u=useful[k],left=k?Math.floor((useful[k-1].x+u.x)/2):b.l,right=k+1<useful.length?Math.ceil((u.x+useful[k+1].x)/2):b.r;
+      u.cut=lo;let best=Infinity;
+      for(let y=lo;y<=hi;y++){
+        let ridge=0;for(let x=Math.max(left,Math.floor(u.x-u.width*.65));x<=Math.min(right,Math.ceil(u.x+u.width*.65));x++)ridge=Math.max(ridge,dist[y*w+x]);
+        if(ridge<1)continue;
+        const score=ridge+Math.abs(y-(lo+hi)*.5)*.16;
+        if(score<best){best=score;u.cut=y;}
+      }
+    }
+    const splits=[];
+    for(let k=0;k<useful.length-1;k++){
+      const a=useful[k].x,c=useful[k+1].x,mid=(a+c)/2;
+      splits[k]=new Int32Array(h);
+      for(let y=lo;y<=b.b;y++){
+        let best=Infinity,bx=Math.round(mid);
+        for(let x=Math.max(b.l,Math.ceil(a+(c-a)*.25));x<=Math.min(b.r,Math.floor(c-(c-a)*.25));x++){
+          const score=dist[y*w+x]+Math.abs(x-mid)*.18;
+          if(score<best){best=score;bx=x;}
+        }
+        splits[k][y]=bx;
+      }
+    }
     for(let y=b.t;y<=b.b;y++)for(let x=b.l;x<=b.r;x++){
-      const i=y*w+x;if(!mask[i])continue;
-      let id=0;
-      if(y>=cut){let k=0;for(let j=1;j<useful.length;j++)if(Math.abs(x-useful[j].x)<Math.abs(x-useful[k].x))k=j;id=ids[k];}
-      else if(y>=b.t+b.height*.25 && y<cut && (facing>0?x<b.l+b.width*.10:x>b.r-b.width*.10))id=5;
+      const i=y*w+x;if(!mask[i])continue;let id=0;
+      if(y>=lo){let k=0;while(k<splits.length&&x>splits[k][y])k++;const u=useful[k];if(y>=u.cut&&Math.abs(x-u.x)<=Math.max(u.width*1.2,b.width*.10)+(b.b-y)*.3)id=ids[k];}
+      // Only a thin rear protrusion, never a broad head/torso slice.
+      if(id===0&&y>=b.t+b.height*.28&&y<lo&&(facing>0?x<b.l+b.width*.075:x>b.r-b.width*.075)&&dist[i]<=Math.max(2,b.height*.055))id=5;
       labels[i]=id;
     }
     return labels;
@@ -49,19 +91,54 @@ const Inflate3D = (function makeCore(){
     for(let i=0;i<mask.length;i++){const j=owner[i]*4;out.set(rgba.subarray(j,j+3),i*4);out[i*4+3]=255;}
     return out;
   }
-  function poisson(mask,w,h,iterations=40){
-    // Zero-padded ghost cells avoid modulo and boundary branches in the hot loop.
-    const stride=w+2,grid=new Float32Array(stride*(h+2)),active=new Int32Array(mask.length);
-    let count=0;
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mask[y*w+x])active[count++]=(y+1)*stride+x+1;
-    for(let k=0;k<iterations;k++)for(let j=0;j<count;j++){
-      const i=active[j];
-      const n=grid[i-1]+grid[i+1]+grid[i-stride]+grid[i+stride];
-      grid[i]=grid[i]*(-.65)+(n+1)*.4125;
+  // Dirichlet exterior; red/black parity lists make the inner loop branch-free.
+  function relax(mask,w,h,iterations,omega,initial=null,spacing=1){
+    const stride=w+2,g=new Float32Array(stride*(h+2)),red=new Int32Array(mask.length),black=new Int32Array(mask.length);
+    let nr=0,nb=0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const j=y*w+x;if(!mask[j])continue;
+      const i=(y+1)*stride+x+1;
+      if((x+y)&1)black[nb++]=i;else red[nr++]=i;
+      if(initial)g[i]=Math.max(0,initial[j]);
+    }
+    const keep=1-omega,weight=omega*.25,forcing=spacing*spacing;
+    for(let k=0;k<iterations;k++){
+      for(let j=0;j<nr;j++){const i=red[j];g[i]=keep*g[i]+weight*(g[i-1]+g[i+1]+g[i-stride]+g[i+stride]+forcing);}
+      for(let j=0;j<nb;j++){const i=black[j];g[i]=keep*g[i]+weight*(g[i-1]+g[i+1]+g[i-stride]+g[i+stride]+forcing);}
     }
     const z=new Float32Array(mask.length);
-    for(let y=0;y<h;y++)z.set(grid.subarray((y+1)*stride+1,(y+1)*stride+1+w),y*w);
+    for(let y=0;y<h;y++)z.set(g.subarray((y+1)*stride+1,(y+1)*stride+1+w),y*w);
     return z;
+  }
+  function restrict(mask,w,h){
+    const cw=Math.ceil(w/2),ch=Math.ceil(h/2),m=new Uint8Array(cw*ch);
+    for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){
+      let hits=0,total=0;
+      for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)if(2*x+dx<w&&2*y+dy<h){total++;hits+=mask[(2*y+dy)*w+2*x+dx];}
+      m[y*cw+x]=+(hits*2>=total);
+    }
+    return {mask:m,w:cw,h:ch};
+  }
+  function prolong(z,cw,ch,mask,w,h){
+    const fine=new Float32Array(w*h);
+    const get=(x,y)=>x>=0&&y>=0&&x<cw&&y<ch?z[y*cw+x]:0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=y*w+x;if(!mask[i])continue;
+      const u=x*.5-.25,v=y*.5-.25,a=Math.floor(u),b=Math.floor(v),fx=u-a,fy=v-b;
+      fine[i]=(get(a,b)*(1-fx)+get(a+1,b)*fx)*(1-fy)+(get(a,b+1)*(1-fx)+get(a+1,b+1)*fx)*fy;
+    }
+    return fine;
+  }
+  function poisson(mask,w,h,iterations=12){
+    if(w<4||h<4)return relax(mask,w,h,20,1.65);
+    const c=restrict(mask,w,h);
+    let z;
+    if(Math.max(w,h)>96){
+      const cc=restrict(c.mask,c.w,c.h);
+      const seed=relax(cc.mask,cc.w,cc.h,20,1.75,null,4);
+      z=relax(c.mask,c.w,c.h,20,1.75,prolong(seed,cc.w,cc.h,c.mask,c.w,c.h),2);
+    }else z=relax(c.mask,c.w,c.h,20,1.75,null,2);
+    return relax(mask,w,h,iterations,1.65,prolong(z,c.w,c.h,mask,w,h));
   }
   // Marching triangles on pixel centers. The shared center resolves diagonal saddles
   // without a non-manifold corner. Boundary intersections are welded front-to-back.
@@ -175,6 +252,6 @@ const Inflate3D = (function makeCore(){
     d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,buf.byteLength,true);d.setUint32(12,jl,true);d.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+jl);bytes.set(raw,20);d.setUint32(20+jl,bl,true);d.setUint32(24+jl,0x004e4942,true);
     let at=28+jl;for(const c of chunks){bytes.set(c,at);at+=c.length;}return buf;
   }
-  return {names,colors,bounds,alphaMask,segment,paint,nearestFill,poisson,mesh,build,pose,transform,outline,glb};
+  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,mesh,build,pose,transform,outline,glb};
 })();
 if (typeof module !== 'undefined') module.exports = Inflate3D;
