@@ -76,6 +76,22 @@ function browserTest(){
         const saved=await fetch("/__infl_glb/"+name,{method:"POST",body:glb});assert(saved.ok,"save verified real GLB");
         for(const im of j.images){const v=j.bufferViews[im.bufferView],offset=28+d.getUint32(12,true)+v.byteOffset;const tex=await createImageBitmap(new Blob([buf.slice(offset,offset+v.byteLength)],{type:"image/png"}));assert(tex.width>0,"embedded PNG decodes");tex.close();}
       }
+      // Exercise the real UI handlers with synthetic pointer events; pointer
+      // capture is supplied by Chromium for real input, so stub it here.
+      const panel=$("panel"),editor=$("editor"),before=panel.inflatorState(),part=before.pivots.find(p=>p.id===1);
+      assert(part,"front leg pivot");$("tool").value="pivot";$("tool").dispatchEvent(new Event("change"));$("part").value="1";
+      const rect=editor.getBoundingClientRect(),oldCapture=editor.setPointerCapture;
+      editor.setPointerCapture=()=>{};
+      try{
+        function dispatch(type,x,y){editor.dispatchEvent(new PointerEvent(type,{pointerId:42,bubbles:true,clientX:rect.left+(x+.5)*rect.width/before.w,clientY:rect.top+(y+.5)*rect.height/before.h}));}
+        dispatch("pointerdown",part.x,part.y);dispatch("pointermove",part.x+2,part.y+1);dispatch("pointerup",part.x+2,part.y+1);
+      }finally{editor.setPointerCapture=oldCapture;}
+      const after=panel.inflatorState(),moved=after.pivots.find(p=>p.id===1);
+      assert(Math.abs(moved.x-part.x-2)<.2&&Math.abs(moved.y-part.y-1)<.2,"live pivot moves");
+      assert(after.cache.solves===before.cache.solves&&!$("glb").disabled,"pivot drag reuses PDE and updates export");
+      const slider=$("c-1");slider.value=".9";slider.dispatchEvent(new Event("input"));assert($("glb").disabled,"inflation change invalidates export");
+      slider.dispatchEvent(new Event("change"));assert(!$("glb").disabled&&panel.inflatorState().pivots.find(p=>p.id===1).inflation===.9,"part inflation slider rebuild");
+      results.push({ui:"pivot drag, cache reuse, part inflation slider",passed:true});
       $("auto").click();assert($("png").disabled&&$("glb").disabled,"stale exports blocked");$("build").click();assert(!$("png").disabled,"rebuild");
       $("tab2").click();assert($("tab2").getAttribute("aria-selected")==="true"&&!document.getElementById("gif-maker").hidden,"return to 2D");
     }finally{
