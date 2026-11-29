@@ -29,14 +29,21 @@ const Inflate3D = (function makeCore(){
   }
   function segment(mask,w,h,facing=1){
     const b=bounds(mask,w,h),labels=new Uint8Array(mask.length);labels.fill(255);if(!b)return labels;
-    const dist=edt(mask,w,h),foot=b.t+Math.floor(b.height*.88),runs=[];
-    let start=-1;
-    for(let x=b.l;x<=b.r+1;x++){
-      let hit=false;if(x<=b.r)for(let y=foot;y<=b.b;y++)if(mask[y*w+x]){hit=true;break;}
-      if(hit&&start<0)start=x;
-      if(!hit&&start>=0){runs.push({x:(start+x-1)/2,width:x-start});start=-1;}
+    const dist=edt(mask,w,h),foot=b.t+Math.floor(b.height*.82);
+    // Select the lowest scanline with the largest number of substantial
+    // distinct feet. A union of rows merges adjacent cow hooves at the ankle.
+    let useful=[],bestScore=-Infinity;
+    for(let y=foot;y<=b.b;y++){
+      const runs=[];let start=-1;
+      for(let x=b.l;x<=b.r+1;x++){
+        const hit=x<=b.r&&mask[y*w+x];
+        if(hit&&start<0)start=x;
+        if(!hit&&start>=0){const width=x-start;if(width>=Math.max(2,b.width*.025))runs.push({x:(start+x-1)/2,width});start=-1;}
+      }
+      const row=runs.sort((a,b)=>b.width-a.width).slice(0,4).sort((a,b)=>a.x-b.x);
+      const score=row.length*1000+(y-foot)+row.reduce((n,r)=>n+r.width,0)*.01;
+      if(score>bestScore){bestScore=score;useful=row;}
     }
-    const useful=runs.filter(r=>r.width>=Math.max(1,b.width*.025)).sort((a,b)=>b.width-a.width).slice(0,4).sort((a,b)=>a.x-b.x);
     if(useful.length<2){useful.length=0;useful.push({x:b.l+b.width*.30,width:b.width*.15},{x:b.l+b.width*.72,width:b.width*.15});}
     const ids=useful.length===4?(facing>0?[3,4,2,1]:[1,2,4,3]):useful.length===3?(facing>0?[3,4,1]:[1,2,3]):(facing>0?[3,1]:[1,3]);
     // Search the lower 45% for the narrowest cross-section of each foot ridge.
@@ -68,7 +75,7 @@ const Inflate3D = (function makeCore(){
     }
     for(let y=b.t;y<=b.b;y++)for(let x=b.l;x<=b.r;x++){
       const i=y*w+x;if(!mask[i])continue;let id=0;
-      if(y>=lo){let k=0;while(k<splits.length&&x>splits[k][y])k++;const u=useful[k];if(y>=u.cut&&Math.abs(x-u.x)<=Math.max(u.width*1.2,b.width*.10)+(b.b-y)*.3)id=ids[k];}
+      if(y>=lo){let k=0;while(k<splits.length&&x>splits[k][y])k++;const u=useful[k];if(y>=u.cut)id=ids[k];}
       // Only a thin rear protrusion, never a broad head/torso slice.
       if(id===0&&y>=b.t+b.height*.28&&y<lo&&(facing>0?x<b.l+b.width*.075:x>b.r-b.width*.075)&&dist[i]<=Math.max(2,b.height*.055))id=5;
       labels[i]=id;
@@ -186,7 +193,7 @@ const Inflate3D = (function makeCore(){
     if(!torso)throw Error("Paint a torso/head region first");
     const shape=visible[0].slice(),span=Math.max(w,h);
     // Complete the body under upper limb attachments; do not fill leg gaps at feet.
-    const overlap=Math.max(2,Math.round(torso.height*.18));
+    const overlap=Math.max(3,Math.round(torso.height*.21));
     for(let y=torso.t;y<=Math.min(h-1,torso.b+overlap);y++){
       let l=w,r=-1;
       for(let x=torso.l;x<=torso.r;x++)if(visible[0][y*w+x]){l=Math.min(l,x);r=Math.max(r,x);}
@@ -202,7 +209,7 @@ const Inflate3D = (function makeCore(){
       // Extend each leg into the body at its attachment. This is deliberate
       // joint overlap, not a screen-space patch or a deforming skin.
       if(id>=1&&id<=4){
-        const overlap=Math.max(3,Math.round(b.height*.32));
+        const overlap=Math.max(4,Math.round(b.height*.42));
         for(let y=Math.max(0,b.t-overlap);y<b.t;y++)for(let x=b.l;x<=b.r;x++){
           let connected=false;
           for(let j=b.t;j<=Math.min(b.b,b.t+2);j++)if(seed[j*w+x])connected=true;
@@ -210,7 +217,7 @@ const Inflate3D = (function makeCore(){
         }
       }
       const geom=mesh(m,w,h,depth),texture=nearestFill(rgba,seed,w,h);
-      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:b.t+Math.min(2,b.height/3)];
+      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:b.t-Math.min(2,Math.floor(b.height*.15))];
       const z=id===1||id===3?span*offset:id===2||id===4?-span*offset:0,shift=inferred?3:0;
       if(inferred){
         for(let j=0;j<geom.position.length;j+=3)geom.position[j]+=shift;
@@ -224,7 +231,7 @@ const Inflate3D = (function makeCore(){
   function pose(part,mode,phase,span){
     const leg=part.id>=1&&part.id<=4,sign=[0,1,-1,-1,1,1][part.id];
     const bob=mode==="hop"?Math.round(Math.max(0,Math.sin(phase/2))*span*.13):Math.round(Math.sin(phase)*1.5);
-    const angle=leg?(mode==="walk"?sign*.40*Math.sin(phase):mode==="hop"?sign*.19*Math.sin(phase/2):0):part.id===5?.12*Math.sin(phase):0;
+    const angle=leg?(mode==="walk"?sign*.40*Math.sin(phase):mode==="hop"?sign*.19*Math.sin(phase/2):0):part.id===5&&mode==="hop"?.08*Math.sin(phase):0;
     const zSplay=leg?Math.sign(part.offset)*Math.abs(Math.sin(angle))*1.5:0;
     return {angle,bob,zSplay};
   }
