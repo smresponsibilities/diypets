@@ -540,8 +540,8 @@
       <div class="infl-control">
         <label>Mascot <select class="ctrl-input" id="infl-builtin"><option value="polar_bear">Polar Bear</option><option value="highland_cow">Highland Cow</option><option value="dog">Dog</option><option value="goat">Goat</option><option value="stegosaurus">Stegosaurus</option></select></label>
         <label>Upload PNG <input id="infl-file" type="file" accept="image/png"></label>
-        <label>Faces <select id="infl-facing" class="ctrl-input"><option value="1">Right</option><option value="-1">Left</option></select></label>
-        <button type="button" id="infl-auto" class="ctrl-btn">AUTO SPLIT / RESET MASK</button>
+        <label>Faces <select id="infl-facing" class="ctrl-input"><option value="1">Right</option><option value="-1" selected>Left</option></select></label>
+        <button type="button" id="infl-auto" class="ctrl-btn">AUTO-RESET SEGMENTATION</button>
       </div>
       <div class="infl-grid">
         <div><strong>1 · PAINT PARTS</strong>
@@ -572,7 +572,7 @@
         <button type="button" id="infl-glb" class="ctrl-btn" disabled>EXPORT ANIMATED GLB</button>
       </div>
       <p id="infl-status" class="hint-strip" role="status" aria-live="polite">Choose the 3D tab to load the mascot.</p>
-      <p class="hint-strip">Meshes are generated on a grid of up to 96 pixels per side. No network requests for uploads, no external libraries. The back is projected from the front and occluded limbs are inferred.</p>
+      <p class="hint-strip">Meshes are generated on a grid of up to 128 source pixels per side plus padding. No network requests for uploads, no external libraries. The back is projected from the front and occluded limbs are inferred.</p>
     </div>
   </section>
 
