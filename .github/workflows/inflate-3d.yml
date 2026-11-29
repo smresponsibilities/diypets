@@ -23,5 +23,7 @@ jobs:
         if: always()
         with:
           name: inflate-3d-real-mascot-audit
-          path: target/visual-audit/inflate_3d_real_mascots.png
+          path: |
+            target/visual-audit/inflate_3d_real_mascots.png
+            target/visual-audit/*.glb
           if-no-files-found: warn
