@@ -303,11 +303,65 @@ const Inflate3D = (function makeCore(){
     while(head<tail){const i=q[head++];if(ring[i]>=4)continue;for(const j of adj[i])if(ring[j]<0){ring[j]=ring[i]+1;q[tail++]=j;}}
     const u=new Float64Array(n),lap=new Float64Array(n),free=[];
     for(let i=0;i<n;i++){u[i]=ring[i]<0?1:ring[i]/4;if(ring[i]>0&&ring[i]<4)free.push(i);}
-    const step=.85/(4*maxDegree*maxDegree);
-    for(let k=0;k<96&&free.length;k++){
-      for(let i=0;i<n;i++){let v=adj[i].length*u[i];for(const j of adj[i])v-=u[j];lap[i]=v;}
-      for(const i of free){let grad=adj[i].length*lap[i];for(const j of adj[i])grad-=lap[j];u[i]=clamp(u[i]-step*grad,0,1);}
+    // Rotation-constrained local/global ARAP regularizer in pose space.
+    // Each local step fits the optimal Z-axis rotation of incident 3D edges.
+    // The global step updates ONLY the scalar weights, so the result remains
+    // standard glTF linear skinning (not an incompatible per-frame mesh edit).
+    // Minimize a combination of graph biharmonic and edge rigidity energies.
+    const activeSet=new Set(free);for(const i of free)for(const j of adj[i])activeSet.add(j);
+    const active=Array.from(activeSet).sort((a,b)=>a-b),pos=g.position;
+    const poses=[-.4,.4].map(angle=>{
+      const cs=Math.cos(angle),sn=Math.sin(angle),D=new Float64Array(n*3),rotation=new Float64Array(n*2);
+      for(let i=0;i<n;i++){
+        const x=pos[i*3]-part.pivot[0],y=pos[i*3+1]-part.pivot[1];
+        D[i*3]=(cs-1)*x-sn*y;D[i*3+1]=sn*x+(cs-1)*y;
+        D[i*3+2]=Math.sign(part.offset)*Math.abs(sn)*1.5;
+      }
+      return {D,rotation};
+    });
+    function local(){
+      for(const {D,rotation} of poses)for(const i of active){
+        let dot=0,cross=0;
+        for(const j of adj[i]){
+          const x=pos[i*3]-pos[j*3],y=pos[i*3+1]-pos[j*3+1];
+          const X=x+u[i]*D[i*3]-u[j]*D[j*3],Y=y+u[i]*D[i*3+1]-u[j]*D[j*3+1];
+          dot+=x*X+y*Y;cross+=x*Y-y*X;
+        }
+        const len=Math.hypot(dot,cross);rotation[i*2]=len>1e-12?dot/len:1;rotation[i*2+1]=len>1e-12?cross/len:0;
+      }
     }
+    function rigidityGradient(i){
+      let grad=0;
+      for(const {D,rotation} of poses)for(const j of adj[i]){
+        const x=pos[i*3]-pos[j*3],y=pos[i*3+1]-pos[j*3+1];
+        const c=(rotation[i*2]+rotation[j*2])*.5,s=(rotation[i*2+1]+rotation[j*2+1])*.5;
+        const X=x+u[i]*D[i*3]-u[j]*D[j*3]-(c*x-s*y),Y=y+u[i]*D[i*3+1]-u[j]*D[j*3+1]-(s*x+c*y);
+        const Z=u[i]*D[i*3+2]-u[j]*D[j*3+2];
+        grad+=D[i*3]*X+D[i*3+1]*Y+D[i*3+2]*Z;
+      }
+      return grad;
+    }
+    const lambda=.035;
+    let maxD=0;for(const {D} of poses)for(const i of active)maxD=Math.max(maxD,D[i*3]**2+D[i*3+1]**2+D[i*3+2]**2);
+    const step=.8/(4*maxDegree*maxDegree+8*lambda*maxDegree*maxD),gradients=new Float64Array(free.length);
+    function energy(){
+      let bending=0,rigidity=0;
+      for(const i of active){let v=adj[i].length*u[i];for(const j of adj[i])v-=u[j];bending+=v*v;}
+      for(const {D,rotation} of poses)for(const i of free)for(const j of adj[i]){
+        const x=pos[i*3]-pos[j*3],y=pos[i*3+1]-pos[j*3+1],c=(rotation[i*2]+rotation[j*2])*.5,s=(rotation[i*2+1]+rotation[j*2+1])*.5;
+        const X=x+u[i]*D[i*3]-u[j]*D[j*3]-(c*x-s*y),Y=y+u[i]*D[i*3+1]-u[j]*D[j*3+1]-(s*x+c*y),Z=u[i]*D[i*3+2]-u[j]*D[j*3+2];
+        rigidity+=X*X+Y*Y+Z*Z;
+      }
+      return {bending,rigidity,combined:bending+lambda*rigidity};
+    }
+    local();const initial=energy();
+    for(let k=0;k<96&&free.length;k++){
+      if(k%8===0)local();
+      for(const i of active){let v=adj[i].length*u[i];for(const j of adj[i])v-=u[j];lap[i]=v;}
+      for(let k=0;k<free.length;k++){const i=free[k];let grad=adj[i].length*lap[i];for(const j of adj[i])grad-=lap[j];gradients[k]=grad+lambda*rigidityGradient(i);}
+      for(let k=0;k<free.length;k++){const i=free[k];u[i]=clamp(u[i]-step*gradients[k],0,1);}
+    }
+    local();g.skinDiagnostics={freeVertices:free.length,initial,final:energy()};
     for(let i=0;i<n;i++){weights[i*4+1]=u[i];joints[i*4+1]=weights[i*4+1]>0?part.joint:0;weights[i*4]=1-weights[i*4+1];}
     g.joints=joints;g.weights=weights;return g;
   }
