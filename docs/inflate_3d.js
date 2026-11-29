@@ -1,15 +1,16 @@
 /* DIYPets 3D inflator: deterministic, dependency-free core; pixel units, Y up, Z toward viewer. */
 const Inflate3D = (function makeCore(){
   "use strict";
-  const names=["Torso + head","Near front leg","Far front leg","Near back leg","Far back leg","Tail"];
-  const colors=["#48a9ff","#f3a83c","#d56cde","#59d58c","#ec6c6c","#e6da59"];
+  const names=["Torso + head","Near front leg","Far front leg","Near back leg","Far back leg","Tail","Near ear","Far ear"];
+  const inflationDefaults=Object.freeze([1,.72,.72,.72,.72,.55,.45,.45]);
+  const colors=["#48a9ff","#f3a83c","#d56cde","#59d58c","#ec6c6c","#e6da59","#85d9e8","#ac91ff"];
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function bounds(mask,w,h){
     let l=w,t=h,r=-1,b=-1;
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mask[y*w+x]){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
     return r<0?null:{l,t,r,b,width:r-l+1,height:b-t+1};
   }
-  function alphaMask(rgba){const m=new Uint8Array(rgba.length/4);for(let i=0;i<m.length;i++)m[i]=rgba[i*4+3]>=128?1:0;return m;}
+  function alphaMask(rgba,threshold=128){const m=new Uint8Array(rgba.length/4);for(let i=0;i<m.length;i++)m[i]=rgba[i*4+3]>=threshold?1:0;return m;}
   // Exact squared Euclidean distance transform (separable lower envelope).
   function edt(mask,w,h){
     const W=w+2,H=h+2,tmp=new Float64Array(W*H),out=new Float32Array(w*h),n=Math.max(W,H);
@@ -147,10 +148,52 @@ const Inflate3D = (function makeCore(){
     }else z=relax(c.mask,c.w,c.h,20,1.75,null,2);
     return relax(mask,w,h,iterations,1.65,prolong(z,c.w,c.h,mask,w,h));
   }
+  // GridMask: {mask: Uint8Array, w, h}; potential fields are Float32Array.
+  // Collision-checked FNV-1a keys; bounded LRU. No frame/camera dependency.
+  const fieldCache=new Map();let fieldSolves=0,fieldHits=0;
+  function maskHash(mask,w,h){
+    let hash=2166136261;
+    for(let i=0;i<mask.length;i++)hash=Math.imul(hash^mask[i],16777619);
+    return w+"x"+h+":"+(hash>>>0).toString(16);
+  }
+  function cachedField(mask,w,h,c=1){
+    if(!Number.isFinite(c)||c<=0)throw Error("Inflation c must be positive");
+    const key=maskHash(mask,w,h)+":"+c,entry=fieldCache.get(key);
+    if(entry&&entry.mask.length===mask.length&&entry.mask.every((v,i)=>v===mask[i])){
+      fieldHits++;fieldCache.delete(key);fieldCache.set(key,entry);return entry.field.slice();
+    }
+    const field=poisson(mask,w,h);fieldSolves++;
+    // Linearity of Delta u=-c: solve at c=1 then scale potential.
+    for(let i=0;i<field.length;i++)field[i]*=c;
+    fieldCache.set(key,{mask:mask.slice(),field});
+    if(fieldCache.size>32)fieldCache.delete(fieldCache.keys().next().value);
+    return field.slice();
+  }
+  function cacheStats(){return {solves:fieldSolves,hits:fieldHits,entries:fieldCache.size};}
+  function clearFieldCache(){fieldCache.clear();fieldSolves=fieldHits=0;}
+  // Shared joint-domain potential. The union has no internal zero-Dirichlet
+  // wall. Blend its height into each overlapping closed shell at the socket,
+  // tapering strictly to zero at the shell's exterior contour.
+  function jointField(mask,body,w,h,c,bodyField){
+    const local=cachedField(mask,w,h,c),union=Uint8Array.from(mask,(v,i)=>+(v||body[i]));
+    const shared=cachedField(union,w,h,1),distance=edt(mask,w,h);
+    const overlap=Uint8Array.from(mask,(v,i)=>+(v&&body[i]));
+    // Distance to overlap in Euclidean pixels (zero inside overlap).
+    const outside=Uint8Array.from(overlap,v=>1-v),toSocket=edt(outside,w,h);
+    for(let i=0;i<local.length;i++)if(mask[i]){
+      const t=clamp(distance[i]/3,0,1)*clamp(1-toSocket[i]/4,0,1);
+      const blend=t*t*(3-2*t);
+      // On the shared socket, the same torso potential sets the target;
+      // just beyond it the continuous union potential supplies the extension.
+      const target=body[i]?bodyField[i]:shared[i];
+      local[i]=(1-blend)*local[i]+blend*target;
+    }
+    return local;
+  }
   // Marching triangles on pixel centers. The shared center resolves diagonal saddles
   // without a non-manifold corner. Boundary intersections are welded front-to-back.
-  function mesh(mask,w,h,depth=1){
-    const field=poisson(mask,w,h),position=[],uv=[],indices=[],map=new Map();
+  function mesh(mask,w,h,depth=1,field=cachedField(mask,w,h,1)){
+    const position=[],uv=[],indices=[],map=new Map();
     const sample=(x,y)=>{const i=y*w+x,inside=x>=0&&y>=0&&x<w&&y<h&&mask[i];return {x:x+.5,y:y+.5,s:inside?1:0,z:inside?Math.sqrt(Math.max(0,field[i]))*depth:0};};
     function vertex(p,sign){
       const side=p.s===.5?0:sign,key=p.x+","+p.y+","+side;
@@ -187,7 +230,7 @@ const Inflate3D = (function makeCore(){
     for(let i=0;i<normals.length;i+=3){const l=Math.hypot(normals[i],normals[i+1],normals[i+2])||1;for(let j=0;j<3;j++)normals[i+j]/=l;}
     return {position:new Float32Array(position),normal:normals,uv:new Float32Array(uv),indices:new Uint32Array(indices)};
   }
-  function build(rgba,labels,w,h,{depth=1,offset=.09,infer=true,pivots={}}={}){
+  function build(rgba,labels,w,h,{depth=1,offset=.09,infer=true,pivots={},inflation=inflationDefaults}={}){
     const visible=names.map((_,id)=>Uint8Array.from(labels,x=>+(x===id)));
     const torso=bounds(visible[0],w,h);
     if(!torso)throw Error("Paint a torso/head region first");
@@ -200,7 +243,7 @@ const Inflate3D = (function makeCore(){
       if(y>torso.b){for(let x=torso.l;x<=torso.r;x++)if(labels[y*w+x]>=1&&labels[y*w+x]<=4){l=Math.min(l,x);r=Math.max(r,x);}}
       if(l<=r)for(let x=l;x<=r;x++)if(labels[y*w+x]!==255)shape[y*w+x]=1;
     }
-    const out=[];
+    const out=[],bodyField=cachedField(shape,w,h,inflation[0]??1);
     for(let id=0;id<names.length;id++){
       let seed=visible[id],inferred=false;
       if(infer&&(id===2||id===4)&&!bounds(seed,w,h)){seed=visible[id-1];inferred=true;}
@@ -216,17 +259,75 @@ const Inflate3D = (function makeCore(){
           if(connected&&shape[y*w+x])m[y*w+x]=1;
         }
       }
-      const geom=mesh(m,w,h,depth),texture=nearestFill(rgba,seed,w,h);
-      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:b.t-Math.min(2,Math.floor(b.height*.15))];
+      const c=inflation[id]??inflationDefaults[id];
+      const field=id===0?bodyField:jointField(m,shape,w,h,c,bodyField);
+      const geom=mesh(m,w,h,depth,field),texture=nearestFill(rgba,seed,w,h);
+      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:id>=6?b.b:b.t-Math.min(2,Math.floor(b.height*.15))];
       const z=id===1||id===3?span*offset:id===2||id===4?-span*offset:0,shift=inferred?3:0;
       if(inferred){
         for(let j=0;j<geom.position.length;j+=3)geom.position[j]+=shift;
         for(let j=0;j<geom.uv.length;j+=2)geom.uv[j]=clamp((b.l+b.r+1)/w-geom.uv[j],0,1);
         for(let j=0;j<texture.length;j+=4)for(let k=0;k<3;k++)texture[j+k]=Math.round(texture[j+k]*.82);
       }
-      out.push({id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture});
+      const part={id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture,inflation:c,socketY:h/2-b.t+.5};
+      part.joint=out.length;
+      skinWeights(part);
+      out.push(part);
     }
     return out;
+  }
+  // Mesh3D stores typed geometry and four-component skin attributes.
+  // Bounded graph-biharmonic socket weights: minimize ||Lw||^2 on the
+  // four-ring free band with fixed root=0 / limb=1 Dirichlet anchors.
+  // L is the symmetric combinatorial graph Laplacian; projected gradient
+  // preserves [0,1], and the complementary root weight sums exactly to one.
+  function skinWeights(part){
+    const g=part.geometry,n=g.position.length/3,joints=new Uint8Array(n*4),weights=new Float32Array(n*4);
+    if(part.id===0){for(let i=0;i<n;i++)weights[i*4]=1;g.joints=joints;g.weights=weights;return g;}
+    // Only the attachment cap blends; the visible distal limb is rigid.
+    const adj=Array.from({length:n},()=>[]);
+    for(let i=0;i<g.indices.length;i+=3){
+      const a=g.indices[i],b=g.indices[i+1],c=g.indices[i+2];
+      adj[a].push(b,c);adj[b].push(a,c);adj[c].push(a,b);
+    }
+    let maxDegree=1;
+    for(let i=0;i<n;i++){adj[i].sort((a,b)=>a-b);adj[i]=adj[i].filter((v,j,a)=>!j||v!==a[j-1]);maxDegree=Math.max(maxDegree,adj[i].length);}
+    const ring=new Int8Array(n);ring.fill(-1);const q=new Int32Array(n);let head=0,tail=0;
+    // Tail/ears are kept rigid until their manually drawn socket has overlap.
+    if(part.id>=1&&part.id<=4){
+      for(let i=0;i<n;i++)if(g.position[i*3+1]>=part.socketY+2){ring[i]=0;q[tail++]=i;}
+    }
+    while(head<tail){const i=q[head++];if(ring[i]>=4)continue;for(const j of adj[i])if(ring[j]<0){ring[j]=ring[i]+1;q[tail++]=j;}}
+    const u=new Float64Array(n),lap=new Float64Array(n),free=[];
+    for(let i=0;i<n;i++){u[i]=ring[i]<0?1:ring[i]/4;if(ring[i]>0&&ring[i]<4)free.push(i);}
+    const step=.85/(4*maxDegree*maxDegree);
+    for(let k=0;k<96&&free.length;k++){
+      for(let i=0;i<n;i++){let v=adj[i].length*u[i];for(const j of adj[i])v-=u[j];lap[i]=v;}
+      for(const i of free){let grad=adj[i].length*lap[i];for(const j of adj[i])grad-=lap[j];u[i]=clamp(u[i]-step*grad,0,1);}
+    }
+    for(let i=0;i<n;i++){joints[i*4+1]=part.joint;weights[i*4+1]=u[i];weights[i*4]=1-weights[i*4+1];}
+    g.joints=joints;g.weights=weights;return g;
+  }
+  // Skeleton3D: joint index zero is the body/root, other joints are direct
+  // children. Bind pivots are in mascot pixel-space, Y up.
+  function skeleton(parts){
+    const pivots=new Float32Array(parts.length*3),parents=new Int16Array(parts.length);
+    parents.fill(0);parents[0]=-1;
+    for(let i=1;i<parts.length;i++)pivots.set(parts[i].pivot,i*3);
+    return {pivots,parents};
+  }
+  function skinMatrices(part,mode,phase,span,bake=false){
+    const p=pose(part,mode,phase,span),bob=bake&&mode!=="hop"?0:p.bob;
+    const root=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,bob,part.offset,1]);
+    const limb=transform(part,mode,phase,span);
+    if(bake&&mode!=="hop")limb[13]-=p.bob;
+    return {root,limb};
+  }
+  // CPU equivalent of the browser shader and standard glTF linear skinning,
+  // used for regression/port parity; no DOM or GPU dependency.
+  function skinPoint(part,i,mode,phase,span){
+    const g=part.geometry,{root,limb}=skinMatrices(part,mode,phase,span),x=g.position[i*3],y=g.position[i*3+1],z=g.position[i*3+2],a=g.weights[i*4],b=g.weights[i*4+1];
+    return [a*(x+root[12])+b*(limb[0]*x+limb[4]*y+limb[12]),a*(y+root[13])+b*(limb[1]*x+limb[5]*y+limb[13]),z+a*root[14]+b*limb[14]];
   }
   function pose(part,mode,phase,span){
     const leg=part.id>=1&&part.id<=4,sign=[0,1,-1,-1,1,1][part.id];
@@ -287,6 +388,6 @@ const Inflate3D = (function makeCore(){
     d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,buf.byteLength,true);d.setUint32(12,jl,true);d.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+jl);bytes.set(raw,20);d.setUint32(20+jl,bl,true);d.setUint32(24+jl,0x004e4942,true);
     let at=28+jl;for(const c of chunks){bytes.set(c,at);at+=c.length;}return buf;
   }
-  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,mesh,build,pose,transform,outline,repairPinholes,glb};
+  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,cachedField,cacheStats,clearFieldCache,jointField,mesh,build,inflationDefaults,skinWeights,skeleton,skinMatrices,skinPoint,pose,transform,outline,repairPinholes,glb};
 })();
 if (typeof module !== 'undefined') module.exports = Inflate3D;
