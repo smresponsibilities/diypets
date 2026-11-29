@@ -5,6 +5,10 @@ const Inflate3D = (function makeCore(){
   const inflationDefaults=Object.freeze([1,.72,.72,.72,.72,.55,.45,.45]);
   const colors=["#48a9ff","#f3a83c","#d56cde","#59d58c","#ec6c6c","#e6da59","#85d9e8","#ac91ff"];
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  /** @typedef {{mask:Uint8Array,w:number,h:number}} GridMask */
+  /** @typedef {{position:Float32Array,normal:Float32Array,uv:Float32Array,indices:Uint32Array,joints?:Uint8Array,weights?:Float32Array}} Mesh3D */
+  /** @typedef {{pivots:Float32Array,parents:Int16Array}} Skeleton3D */
+  function gridMask(mask,w,h){if(!(mask instanceof Uint8Array)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||mask.length!==w*h)throw Error("Invalid GridMask");return {mask,w,h};}
   function bounds(mask,w,h){
     let l=w,t=h,r=-1,b=-1;
     for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mask[y*w+x]){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}
@@ -260,17 +264,36 @@ const Inflate3D = (function makeCore(){
           if(connected&&shape[y*w+x])m[y*w+x]=1;
         }
       }
+      // Tail and manually painted ears also receive a closed overlapping
+      // cap. Grow only into the torso, never into transparent exterior.
+      let rootMask=null,attachment=null;
+      if(id>=5){
+        const steps=new Int8Array(w*h);steps.fill(-1);
+        const q=new Int32Array(w*h);let head=0,tail=0,sx=0,sy=0,count=0;
+        for(let i=0;i<seed.length;i++)if(seed[i]){steps[i]=0;q[tail++]=i;}
+        while(head<tail){
+          const i=q[head++],x=i%w,y=i/w|0;if(steps[i]>=4)continue;
+          for(const j of [x?i-1:-1,x+1<w?i+1:-1,y?i-w:-1,y+1<h?i+w:-1]){
+            if(j<0||steps[j]>=0||!shape[j])continue;
+            steps[j]=steps[i]+1;m[j]=1;q[tail++]=j;
+            if(steps[j]===1){sx+=j%w;sy+=j/w|0;count++;}
+          }
+        }
+        if(count){
+          attachment=[sx/count,sy/count];rootMask=Uint8Array.from(steps,v=>+(v>=3));
+        }
+      }
       const c=inflation[id]??inflationDefaults[id];
       const field=id===0?bodyField:jointField(m,shape,w,h,c,bodyField);
       const geom=mesh(m,w,h,depth,field),texture=nearestFill(rgba,seed,w,h);
-      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:id>=6?b.b:b.t-Math.min(2,Math.floor(b.height*.15))];
+      const p=pivots[id]||pivots[inferred?id-1:-1]||attachment||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:id>=6?b.b:b.t-Math.min(2,Math.floor(b.height*.15))];
       const z=id===1||id===3?span*offset:id===2||id===4?-span*offset:0,shift=inferred?3:0;
       if(inferred){
         for(let j=0;j<geom.position.length;j+=3)geom.position[j]+=shift;
         for(let j=0;j<geom.uv.length;j+=2)geom.uv[j]=clamp((b.l+b.r+1)/w-geom.uv[j],0,1);
         for(let j=0;j<texture.length;j+=4)for(let k=0;k<3;k++)texture[j+k]=Math.round(texture[j+k]*.82);
       }
-      const part={id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture,inflation:c,socketY:h/2-b.t+.5,freeY:h/2-b.t+.5-Math.max(3,b.height*.35)};
+      const part={id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture,inflation:c,socketY:h/2-b.t+.5,freeY:h/2-b.t+.5-Math.max(3,b.height*.35),rootMask,gridW:w,gridH:h};
       part.joint=out.length;
       skinWeights(part);
       out.push(part);
@@ -296,9 +319,11 @@ const Inflate3D = (function makeCore(){
     let maxDegree=1;
     for(let i=0;i<n;i++){adj[i].sort((a,b)=>a-b);adj[i]=adj[i].filter((v,j,a)=>!j||v!==a[j-1]);maxDegree=Math.max(maxDegree,adj[i].length);}
     const ring=new Int8Array(n);ring.fill(-1);const q=new Int32Array(n);let head=0,tail=0;
-    // Tail/ears are kept rigid until their manually drawn socket has overlap.
     if(part.id>=1&&part.id<=4){
       for(let i=0;i<n;i++)if(g.position[i*3+1]>=part.socketY+2){ring[i]=0;q[tail++]=i;}
+    }else if(part.rootMask){
+      const w=part.gridW,h=part.gridH;
+      for(let i=0;i<n;i++){const x=clamp(Math.floor(g.position[i*3]+w/2),0,w-1),y=clamp(Math.floor(h/2-g.position[i*3+1]),0,h-1);if(part.rootMask[y*w+x]){ring[i]=0;q[tail++]=i;}}
     }
     while(head<tail){const i=q[head++];if(ring[i]>=4)continue;for(const j of adj[i])if(ring[j]<0){ring[j]=ring[i]+1;q[tail++]=j;}}
     const u=new Float64Array(n),lap=new Float64Array(n),free=[];
@@ -510,6 +535,6 @@ const Inflate3D = (function makeCore(){
     d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,buf.byteLength,true);d.setUint32(12,jl,true);d.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+jl);bytes.set(raw,20);d.setUint32(20+jl,bl,true);d.setUint32(24+jl,0x004e4942,true);
     let at=28+jl;for(const c of chunks){bytes.set(c,at);at+=c.length;}return buf;
   }
-  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,cachedField,cacheStats,clearFieldCache,jointField,mesh,build,inflationDefaults,skinWeights,depthEnvelope,refreshClearance,skeleton,skinMatrices,skinPoint,pose,transform,outline,repairPinholes,glb};
+  return {names,colors,gridMask,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,cachedField,cacheStats,clearFieldCache,jointField,mesh,build,inflationDefaults,skinWeights,depthEnvelope,refreshClearance,skeleton,skinMatrices,skinPoint,pose,transform,outline,repairPinholes,glb};
 })();
 if (typeof module !== 'undefined') module.exports = Inflate3D;
