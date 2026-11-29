@@ -83,7 +83,7 @@ function browserTest(){
     }
     if(errors.length)throw Error(errors.join(" | ")+" RESULTS "+JSON.stringify(results));
     out.textContent="PASS_INFLATE_BROWSER";
-    await fetch("/__infl_result",{method:"POST",body:out.textContent});
+    await fetch("/__infl_result",{method:"POST",body:out.textContent+"\n"+JSON.stringify(results)});
   })().catch(async e=>{out.textContent="FAIL_INFLATE_BROWSER: "+e.stack;await fetch("/__infl_result",{method:"POST",body:out.textContent});});
 }
 const injected='('+browserTest.toString()+')();';
@@ -125,7 +125,8 @@ server.listen(0,'127.0.0.1',async()=>{
   try{
     timer=setTimeout(()=>finish('Timed out waiting for browser completion'),90000);
     const result=await completed;
-    if(result!=='PASS_INFLATE_BROWSER')throw Error(result);
+    if(!result.startsWith('PASS_INFLATE_BROWSER\n'))throw Error(result);
+    console.log('REAL_MASCOT_RESULTS',result.slice('PASS_INFLATE_BROWSER\n'.length));
     if(!fs.existsSync(auditPath))throw Error('Missing visual audit PNG');
     console.log('PASS_INFLATE_BROWSER: polar bear + highland cow, 64/128px topology, head, motion, GLB and contact sheet');
   }catch(e){console.error(e.message,stderr.slice(-1200));process.exitCode=1;}
