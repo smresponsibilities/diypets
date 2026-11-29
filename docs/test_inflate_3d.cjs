@@ -112,10 +112,35 @@ const tests = function tests(C){
       if(p.id===0)assert(a===1&&b===0,"rigid head and torso");
       if(a>0&&b>0)blended++;
       const bind=C.skinPoint(p,i/4,"idle",0,w);
-      assert(Math.hypot(bind[0]-g.position[i/4*3],bind[1]-g.position[i/4*3+1],bind[2]-g.position[i/4*3+2]-p.offset)<1e-5,"skin rest invariant");
+      assert(Math.hypot(bind[0]-g.position[i/4*3],bind[1]-g.position[i/4*3+1],bind[2]-g.position[i/4*3+2]-p.offset-b*C.pose(p,"idle",0,w).zSplay)<1e-5,"skin neutral-angle invariant");
     }
   }
   assert(blended>0,"nontrivial socket blending");
+  // Independent sampled oracle for the conservative continuous swept bound.
+  // All fully rigid distal triangles that project onto the torso must clear
+  // the torso depth envelope; joint/socket triangles intentionally overlap.
+  let clearanceChecks=0;
+  for(const p of parts.filter(p=>p.clearanceContext)){
+    const {envelope,w:gw,h:gh}=p.clearanceContext,g=p.geometry,side=Math.sign(p.offset);
+    for(let frame=0;frame<33;frame++){
+      const phase=frame*Math.PI/16,{angle,zSplay}=C.pose(p,"walk",phase,w),cs=Math.cos(angle),sn=Math.sin(angle),[px,py]=p.pivot;
+      for(let k=0;k<g.indices.length;k+=3){
+        const ids=[g.indices[k],g.indices[k+1],g.indices[k+2]];
+        if(ids.some(i=>g.weights[i*4+1]<1||g.position[i*3+1]>p.freeY))continue;
+        const points=ids.map(i=>{const x=g.position[i*3]-px,y=g.position[i*3+1]-py;return [px+cs*x-sn*y,py+sn*x+cs*y,side*(g.position[i*3+2]+p.offset+zSplay)];});
+        const l=Math.max(0,Math.floor(Math.min(...points.map(v=>v[0]))+gw/2)),r=Math.min(gw-1,Math.floor(Math.max(...points.map(v=>v[0]))+gw/2));
+        const top=Math.max(0,Math.floor(gh/2-Math.max(...points.map(v=>v[1])))),bottom=Math.min(gh-1,Math.floor(gh/2-Math.min(...points.map(v=>v[1]))));
+        const minZ=Math.min(...points.map(v=>v[2]));
+        for(let y=top;y<=bottom;y++)for(let x=l;x<=r;x++){const z=envelope[y*gw+x];if(z){assert(minZ>=z+.249,"distal swept torso clearance");clearanceChecks++;}}
+      }
+    }
+  }
+  assert(clearanceChecks>0,"collision oracle exercised");
+  const jw=16,jh=16,body=Uint8Array.from({length:jw*jh},(_,i)=>+(i%jw>=2&&i%jw<14&&(i/jw|0)>=1&&(i/jw|0)<11)),leg=Uint8Array.from({length:jw*jh},(_,i)=>+(i%jw>=5&&i%jw<12&&(i/jw|0)>=5&&(i/jw|0)<15));
+  const torsoField=C.cachedField(body,jw,jh,1),joined=C.jointField(leg,body,jw,jh,.72,torsoField);
+  assert(joined[8*jw+8]===torsoField[8*jw+8],"shared socket potential matches torso");
+  assert(joined[0]===0,"joint-domain exterior stays zero");
+
   // Reconstruct glTF's actual joint matrices at all eight walk keys and
   // compare their skinned positions with the shared CPU/WebGL math.
   const jskin=audit.g.skins[0],tracks=new Map();
@@ -184,7 +209,7 @@ const tests = function tests(C){
   const inferred=C.build(rgba,two,w,h),near=inferred.find(p=>p.id===1),far=inferred.find(p=>p.id===2);
   assert(far.inferred&&far.pivot[0]-near.pivot[0]===3&&far.offset===-near.offset,"far limb depth and x shift");
   for(let i=0;i<near.texture.length;i+=4)assert(far.texture[i]===Math.round(near.texture[i]*.82),"far ambient shade");
-  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,skinJoints:audit.joints,blendedVertices:blended,maxSkinError,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,limbMaskMaxPointwiseError:pointwiseError,limbMaskMedianMs:limbTimes[10],diskVsConvergedRelativeHeightError:diskConvergedError,diskVsCold80RelativeHeightError:diskRelativeError};
+  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,skinJoints:audit.joints,blendedVertices:blended,clearanceChecks,maxSkinError,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,limbMaskMaxPointwiseError:pointwiseError,limbMaskMedianMs:limbTimes[10],diskVsConvergedRelativeHeightError:diskConvergedError,diskVsCold80RelativeHeightError:diskRelativeError};
 };
 if(require.main===module)console.log('PASS', tests(C));
 module.exports={auditGLB,tests};
