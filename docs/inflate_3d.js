@@ -248,6 +248,18 @@ const Inflate3D = (function makeCore(){
     }
     return out;
   }
+  // Raster quantization can leave a single enclosed transparent texel at a
+  // moving rigid joint. Repair only NEW 1px pinholes, never a larger hole,
+  // detached component, existing rest-frame opening, or outer silhouette.
+  function repairPinholes(rgba,w,h,rest){
+    const snap=new Uint8ClampedArray(rgba),out=new Uint8ClampedArray(rgba);
+    const isolated=(data,i)=>data[i*4+3]===0&&data[(i-1)*4+3]>0&&data[(i+1)*4+3]>0&&data[(i-w)*4+3]>0&&data[(i+w)*4+3]>0;
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=y*w+x;
+      if(isolated(snap,i)&&!(rest&&isolated(rest,i)))out.set([27,24,31,255],i*4);
+    }
+    return out;
+  }
   function glb(parts,pngs,w,h,mode="walk"){
     const g={asset:{version:"2.0",generator:"DIYPets pure-math inflator"},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[],textures:[],images:[],samplers:[{magFilter:9728,minFilter:9728,wrapS:33071,wrapT:33071}],accessors:[],bufferViews:[],buffers:[{byteLength:0}],animations:[]};
     const chunks=[];let len=0;
@@ -275,6 +287,6 @@ const Inflate3D = (function makeCore(){
     d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,buf.byteLength,true);d.setUint32(12,jl,true);d.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+jl);bytes.set(raw,20);d.setUint32(20+jl,bl,true);d.setUint32(24+jl,0x004e4942,true);
     let at=28+jl;for(const c of chunks){bytes.set(c,at);at+=c.length;}return buf;
   }
-  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,mesh,build,pose,transform,outline,glb};
+  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,mesh,build,pose,transform,outline,repairPinholes,glb};
 })();
 if (typeof module !== 'undefined') module.exports = Inflate3D;
