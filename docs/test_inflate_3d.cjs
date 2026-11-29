@@ -77,6 +77,14 @@ const tests = function tests(C){
   for(const v of g.bufferViews)assert(v.byteOffset%4===0&&v.byteOffset+v.byteLength<=g.buffers[0].byteLength,"buffer view bounds/alignment");
   for(const a of g.accessors){const stride={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];assert(a.count*stride*4<=g.bufferViews[a.bufferView].byteLength,"accessor bounds");}
   for(const img of g.images){const v=g.bufferViews[img.bufferView];assert(bytes[28+jl+v.byteOffset]===137&&v.byteLength===png.length,"embedded PNG");}
+  // A single new enclosed pixel can be repaired; rest holes and larger
+  // openings must survive. Never hide a detached mesh with a raster edit.
+  const solid=new Uint8ClampedArray(7*7*4);for(let i=0;i<49;i++)solid.set([80,90,100,255],i*4);
+  const pin=solid.slice();pin.fill(0,24*4,24*4+4);
+  assert(C.repairPinholes(pin,7,7,solid)[24*4+3]===255,"new pinhole repaired");
+  assert(C.repairPinholes(pin,7,7,pin)[24*4+3]===0,"rest pinhole preserved");
+  const open=pin.slice();open.fill(0,25*4,25*4+4);
+  assert(C.repairPinholes(open,7,7,solid)[24*4+3]===0&&C.repairPinholes(open,7,7,solid)[25*4+3]===0,"larger opening preserved");
   const audit=auditGLB(glb);
   // A 128x128 limb-like mask with 8px features. Compare the peak-normalized
   // L-infinity height error (sqrt of the Poisson potential), not squared height.
