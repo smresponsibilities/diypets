@@ -1,5 +1,39 @@
 // Run: node docs/test_inflate_3d.cjs
 const C = require('./inflate_3d.js');
+function auditGLB(buffer){
+  const assert=(ok,msg)=>{if(!ok)throw Error("GLB audit: "+msg);},d=new DataView(buffer),bytes=new Uint8Array(buffer);
+  assert(buffer.byteLength>=28&&d.getUint32(0,true)===0x46546c67&&d.getUint32(4,true)===2&&d.getUint32(8,true)===buffer.byteLength,"header");
+  const jl=d.getUint32(12,true),bo=28+jl;assert(jl%4===0&&bo<=buffer.byteLength&&d.getUint32(16,true)===0x4e4f534a,"JSON chunk");
+  const bl=d.getUint32(20+jl,true);assert(bl%4===0&&bo+bl===buffer.byteLength&&d.getUint32(24+jl,true)===0x004e4942,"BIN chunk");
+  const g=JSON.parse(String.fromCharCode(...bytes.subarray(20,20+jl)));
+  assert(g.asset.version==="2.0"&&g.buffers.length===1&&g.buffers[0].byteLength<=bl&&bl-g.buffers[0].byteLength<4,"asset/buffer length");
+  for(const v of g.bufferViews)assert(v.buffer===0&&(v.byteOffset||0)%4===0&&(v.byteOffset||0)+v.byteLength<=g.buffers[0].byteLength,"buffer view");
+  const widths={SCALAR:1,VEC2:2,VEC3:3,VEC4:4},sizes={5121:1,5123:2,5125:4,5126:4};
+  function read(id){
+    const a=g.accessors[id],v=g.bufferViews[a.bufferView],n=widths[a.type],size=sizes[a.componentType],stride=v.byteStride||n*size,off=(a.byteOffset||0);
+    assert(n&&size&&a.count>0&&off%size===0&&off+(a.count-1)*stride+n*size<=v.byteLength,"accessor range");
+    const rows=[];
+    for(let i=0;i<a.count;i++){const row=[];for(let j=0;j<n;j++){const p=bo+(v.byteOffset||0)+off+i*stride+j*size;const value=a.componentType===5126?d.getFloat32(p,true):size===4?d.getUint32(p,true):size===2?d.getUint16(p,true):d.getUint8(p);assert(Number.isFinite(value),"finite accessor");row.push(value);}rows.push(row);}
+    if(a.min||a.max){assert(a.min?.length===n&&a.max?.length===n,"min/max arity");for(let j=0;j<n;j++){let lo=Infinity,hi=-Infinity;for(const row of rows){lo=Math.min(lo,row[j]);hi=Math.max(hi,row[j]);}assert(Math.abs(lo-a.min[j])<1e-6&&Math.abs(hi-a.max[j])<1e-6,"actual min/max");}}
+    return rows;
+  }
+  const data=g.accessors.map((_,i)=>read(i));
+  for(const mesh of g.meshes)for(const p of mesh.primitives){
+    const pos=g.accessors[p.attributes.POSITION],norm=data[p.attributes.NORMAL];assert(pos.min&&pos.max&&norm.length===pos.count,"position/normal attributes");
+    for(const n of norm)assert(Math.abs(Math.hypot(...n)-1)<1e-4,"unit normals");
+    for(const [i] of data[p.indices])assert(i>=0&&i<pos.count,"index bounds");
+  }
+  for(const a of g.animations)for(const c of a.channels){
+    const s=a.samplers[c.sampler],times=data[s.input],values=data[s.output];
+    assert(g.nodes[c.target.node]&&["rotation","translation","scale"].includes(c.target.path)&&values.length===times.length,"TRS channel");
+    assert(g.accessors[s.input].min&&g.accessors[s.input].max&&times[0][0]>=0,"timestamp bounds");
+    for(let i=1;i<times.length;i++)assert(times[i][0]>times[i-1][0],"strict timestamps");
+    if(c.target.path==="rotation")for(const q of values)assert(Math.abs(Math.hypot(...q)-1)<1e-4,"unit quaternion");
+  }
+  const png=[137,80,78,71,13,10,26,10];
+  for(const im of g.images){const v=g.bufferViews[im.bufferView],p=bo+(v.byteOffset||0);assert(im.mimeType==="image/png"&&v.byteLength>=8&&png.every((x,i)=>bytes[p+i]===x),"PNG magic");}
+  return {accessors:g.accessors.length};
+}
 const tests = function tests(C){
   const assert=(v,msg)=>{if(!v)throw Error(msg);};let count=0;
   function check(m){
@@ -27,7 +61,7 @@ const tests = function tests(C){
   assert(parts.some(p=>p.id===0)&&parts.filter(p=>p.id>=1&&p.id<=4).length===4,"four legs");
   for(const p of parts){check(p.geometry);for(const mode of ["walk","idle","hop"]){
     const a=C.transform(p,mode,1.2,w),[x,y,z]=p.pivot,b=C.pose(p,mode,1.2,w);
-    assert(Math.abs(a[0]*x+a[4]*y+a[12]-x)<1e-5&&Math.abs(a[1]*x+a[5]*y+a[13]-y-b.bob)<1e-5&&Math.abs(a[14]-z)<1e-5,"pivot invariant");
+    assert(Math.abs(a[0]*x+a[4]*y+a[12]-x)<1e-5&&Math.abs(a[1]*x+a[5]*y+a[13]-y-b.bob)<1e-5&&Math.abs(a[14]-z-b.zSplay)<1e-5,"pivot invariant");
     assert(Number.isInteger(b.bob),"integer bob");if(p.id===0)assert(b.angle===0,"upright torso");
     assert(Math.abs(a[0]*a[0]+a[1]*a[1]-1)<1e-6,"rigid transform");
   }}
@@ -39,13 +73,38 @@ const tests = function tests(C){
   const glb=C.glb(parts,parts.map(()=>png),w,h),d=new DataView(glb),bytes=new Uint8Array(glb),jl=d.getUint32(12,true),g=JSON.parse(String.fromCharCode(...bytes.subarray(20,20+jl))),bl=d.getUint32(20+jl,true);
   assert(d.getUint32(0,true)===0x46546c67&&d.getUint32(4,true)===2&&d.getUint32(8,true)===glb.byteLength,"GLB header");
   assert(d.getUint32(16,true)===0x4e4f534a&&d.getUint32(24+jl,true)===0x004e4942&&28+jl+bl===glb.byteLength,"GLB chunks");
-  assert(g.meshes.length===parts.length&&g.images.length===parts.length&&g.animations[0].channels.length===parts.length+1,"GLB parts and animation");
+  assert(g.meshes.length===parts.length&&g.images.length===parts.length&&g.animations[0].channels.length===parts.length+1+parts.filter(p=>p.id>=1&&p.id<=4).length,"GLB parts and animation");
   for(const v of g.bufferViews)assert(v.byteOffset%4===0&&v.byteOffset+v.byteLength<=g.buffers[0].byteLength,"buffer view bounds/alignment");
   for(const a of g.accessors){const stride={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];assert(a.count*stride*4<=g.bufferViews[a.bufferView].byteLength,"accessor bounds");}
   for(const img of g.images){const v=g.bufferViews[img.bufferView];assert(bytes[28+jl+v.byteOffset]===137&&v.byteLength===png.length,"embedded PNG");}
-  const bench=Uint8Array.from({length:96*96},(_,i)=>+((i%96-48)**2+((i/96|0)-48)**2<44**2));
-  const times=[];for(let i=0;i<8;i++){const t=Date.now();C.poisson(bench,96,96);times.push(Date.now()-t);}
+  const audit=auditGLB(glb);
+  // A 128x128 limb-like mask with 8px features. Compare the peak-normalized
+  // L-infinity height error (sqrt of the Poisson potential), not squared height.
+  const side=128,bench=Uint8Array.from({length:side*side},(_,i)=>{
+    const x=i%side,y=i/side|0;
+    return +((x>=15&&x<113&&y>=38&&y<46)||(x%24>=9&&x%24<17&&x>15&&x<113&&y>=46&&y<100));
+  });
+  const reference=C.relax(bench,side,side,80,1.65),fast=C.poisson(bench,side,side);
+  function heightError(a,b){let peak=0,error=0;for(let i=0;i<b.length;i++){peak=Math.max(peak,Math.sqrt(Math.max(0,b[i])));error=Math.max(error,Math.abs(Math.sqrt(Math.max(0,a[i]))-Math.sqrt(Math.max(0,b[i]))));}return error/peak;}
+  const relativeError=heightError(fast,reference);
+  assert(relativeError<.02,"limb-mask height error exceeds 2%: "+relativeError);
+  for(let i=0;i<fast.length;i++)assert(bench[i]||fast[i]===0,"Dirichlet exterior");
+  // Do not mistake 80 cold-start sweeps for a converged solution on broad masks.
+  const disk=Uint8Array.from({length:side*side},(_,i)=>+((i%side-64)**2+((i/side|0)-64)**2<55**2));
+  const diskFast=C.poisson(disk,side,side),diskRef=C.relax(disk,side,side,80,1.65);
+  const diskRelativeError=heightError(diskFast,diskRef);
+  const now=()=>Number(process.hrtime.bigint())/1e6,times=[];
+  for(let i=0;i<8;i++)C.poisson(disk,side,side);
+  for(let i=0;i<21;i++){const t=now();C.poisson(disk,side,side);times.push(now()-t);}
   times.sort((a,b)=>a-b);
-  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,poissonMedianMs:times[4],poissonWorstMs:times[7]};
+  assert(times[10]<15,"128x128 disk median exceeds 15ms: "+times[10]);
+  // Exact EDT, including diagonal and out-of-grid distances.
+  const dm=Uint8Array.from({length:25},()=>1);dm[0]=0;const dt=C.edt(dm,5,5);
+  assert(Math.abs(dt[6]-Math.SQRT2)<1e-6&&dt[12]===3&&dt[0]===0,"exact Euclidean distance");
+  const two=labels.slice();for(let i=0;i<two.length;i++)if(two[i]===2)two[i]=1;else if(two[i]===4)two[i]=3;
+  const inferred=C.build(rgba,two,w,h),near=inferred.find(p=>p.id===1),far=inferred.find(p=>p.id===2);
+  assert(far.inferred&&far.pivot[0]-near.pivot[0]===3&&far.offset===-near.offset,"far limb depth and x shift");
+  for(let i=0;i<near.texture.length;i+=4)assert(far.texture[i]===Math.round(near.texture[i]*.82),"far ambient shade");
+  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,diskVsCold80RelativeHeightError:diskRelativeError};
 };
 console.log('PASS', tests(C));
