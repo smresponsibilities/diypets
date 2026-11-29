@@ -1,9 +1,100 @@
 // Run: node docs/test_inflate_3d_browser.cjs [chromium executable]
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const root=__dirname;
-const injected='('+"function browserTest(){\n  const $=id=>document.getElementById(\"infl-\"+id),assert=(v,msg)=>{if(!v)throw Error(msg);};\n  const wait=async(fn,msg)=>{for(let i=0;i<400;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+\"; \"+$(\"status\").textContent);};\n  const out=document.createElement(\"pre\");out.id=\"infl-test-result\";out.textContent=\"RUNNING\";document.body.append(out);\n  (async()=>{\n    $(\"tab3\").click();await wait(()=>!$(\"png\").disabled,\"built-in polar bear build\");\n    assert($(\"tab3\").getAttribute(\"aria-selected\")===\"true\"&&document.getElementById(\"gif-maker\").hidden,\"tab integration\");\n    const gl=$(\"view\").getContext(\"webgl\"),p=new Uint8Array(384*384*4);assert(gl,\"WebGL context\");\n    gl.readPixels(0,0,384,384,gl.RGBA,gl.UNSIGNED_BYTE,p);assert(p.some((v,i)=>i%4===3&&v>0),\"nonempty WebGL render\");\n    const blobs=[],old=URL.createObjectURL,oldClick=HTMLAnchorElement.prototype.click;\n    URL.createObjectURL=function(b){blobs.push(b);return old.call(URL,b);};HTMLAnchorElement.prototype.click=function(){};\n    try{\n      $(\"size\").value=\"64\";$(\"png\").click();const png=await wait(()=>blobs.find(b=>b.type===\"image/png\"),\"PNG download\");\n      const bitmap=await createImageBitmap(png);assert(bitmap.width===512&&bitmap.height===64,\"8-frame strip\");\n      const c=document.createElement(\"canvas\");c.width=512;c.height=64;const ctx=c.getContext(\"2d\");ctx.drawImage(bitmap,0,0);\n      const frames=[];for(let i=0;i<8;i++){const data=ctx.getImageData(i*64,0,64,64).data;assert(data.some((v,j)=>j%4===3&&v>0),\"nonempty frame\");frames.push(data.join(\",\"));}\n      assert(new Set(frames).size>1,\"walk frames change\");\n      $(\"glb\").click();const glb=await wait(()=>blobs.find(b=>b.type===\"model/gltf-binary\"),\"GLB download\");\n      const data=await glb.arrayBuffer(),d=new DataView(data);assert(d.getUint32(0,true)===0x46546c67&&d.getUint32(8,true)===data.byteLength,\"GLB header\");\n      const j=JSON.parse(new TextDecoder().decode(new Uint8Array(data,20,d.getUint32(12,true))));\n      assert(j.meshes.length>=2&&j.animations.length===1,\"GLB meshes and animation\");\n      for(const im of j.images){const v=j.bufferViews[im.bufferView],offset=28+d.getUint32(12,true)+v.byteOffset;\n        const texture=await createImageBitmap(new Blob([data.slice(offset,offset+v.byteLength)],{type:\"image/png\"}));assert(texture.width>0,\"embedded texture decodes\");texture.close();}\n      $(\"auto\").click();assert($(\"png\").disabled&&$(\"glb\").disabled,\"stale export blocked\");$(\"build\").click();assert(!$(\"png\").disabled,\"rebuild\");\n      $(\"tab2\").click();assert($(\"tab2\").getAttribute(\"aria-selected\")===\"true\"&&!document.getElementById(\"gif-maker\").hidden,\"return to 2D\");\n    }finally{URL.createObjectURL=old;HTMLAnchorElement.prototype.click=oldClick;}\n    out.textContent=\"PASS_INFLATE_BROWSER\";\n  })().catch(e=>out.textContent=\"FAIL_INFLATE_BROWSER: \"+e.stack);\n}"+')();';
+function browserTest(){
+  const $=id=>document.getElementById("infl-"+id),assert=(v,msg)=>{if(!v)throw Error(msg);};
+  const wait=async(fn,msg)=>{for(let i=0;i<500;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+"; "+$("status").textContent);};
+  const out=document.createElement("pre");out.id="infl-test-result";out.textContent="RUNNING";document.body.append(out);
+  function stats(data,n){
+    const alpha=i=>data[i*4+3]>=128,seen=new Uint8Array(n*n),groups=[],holes=[];let top=n,bottom=-1;
+    for(let i=0;i<n*n;i++)if(alpha(i)){top=Math.min(top,i/n|0);bottom=Math.max(bottom,i/n|0);}
+    for(let i=0;i<n*n;i++){
+      if(seen[i])continue;const solid=alpha(i),queue=[i];seen[i]=1;let edge=false;
+      for(let j=0;j<queue.length;j++){
+        const p=queue[j],x=p%n,y=p/n|0;
+        if(x===0||y===0||x===n-1||y===n-1)edge=true;
+        for(const q of [x?p-1:-1,x+1<n?p+1:-1,y?p-n:-1,y+1<n?p+n:-1])if(q>=0&&!seen[q]&&alpha(q)===solid){seen[q]=1;queue.push(q);}
+      }
+      if(solid)groups.push(queue.length);else if(!edge)holes.push(queue);
+    }
+    return {top,bottom,islands:groups.filter(x=>x>=2).length,groups,holes};
+  }
+  function diff(a,b,n,from,to,dy=0){
+    let changed=0;for(let y=from;y<to;y++)for(let x=0;x<n;x++){
+      const j=y+dy;if(j<0||j>=n)continue;
+      const p=(y*n+x)*4,q=(j*n+x)*4;
+      if(a[p+3]!==b[q+3]||(a[p+3]&&[0,1,2].some(k=>a[p+k]!==b[q+k])))changed++;
+    }return changed;
+  }
+  const contact=document.createElement("canvas");contact.width=1536;contact.height=440;const c=contact.getContext("2d");c.fillStyle="#20242c";c.fillRect(0,0,contact.width,contact.height);c.imageSmoothingEnabled=false;
+  function tile(src,x,y,label,sx=0,sy=0,sw=src.width,sh=src.height){
+    const scale=Math.min(124/sw,124/sh),dw=Math.round(sw*scale),dh=Math.round(sh*scale);
+    c.fillStyle="#343b48";c.fillRect(x,y+22,128,128);c.drawImage(src,sx,sy,sw,sh,x+(128-dw)/2,y+22+(128-dh)/2,dw,dh);
+    c.fillStyle="#fff";c.font="13px monospace";c.fillText(label,x+2,y+15);
+  }
+  (async()=>{
+    $("tab3").click();await wait(()=>!$("png").disabled,"initial build");assert($("tab3").getAttribute("aria-selected")==="true"&&document.getElementById("gif-maker").hidden,"tab integration");
+    $("play").checked=false;$("motion").value="walk";$("outline").checked=true;
+    const blobs=[],old=URL.createObjectURL,oldClick=HTMLAnchorElement.prototype.click;
+    URL.createObjectURL=function(b){blobs.push(b);return old.call(URL,b);};HTMLAnchorElement.prototype.click=function(){};
+    const errors=[],results=[];
+    function check(ok,msg){if(!ok)errors.push(msg);}
+    try{
+      for(const [idx,name] of ["polar_bear","highland_cow"].entries()){
+        if($("builtin").value!==name){$("builtin").value=name;$("builtin").dispatchEvent(new Event("change"));await wait(()=>!$("png").disabled,"load "+name);}
+        const panel=$("panel"),capture=panel.captureInflator;
+        assert(typeof capture==="function","capture helper");
+        const y=idx*220;c.fillStyle="#fff";c.font="bold 16px monospace";c.fillText(name,8,y+18);
+        tile(capture("input"),8,y+30,"INPUT");tile(capture("normal"),146,y+30,"NORMAL");tile(capture("orbit"),284,y+30,"3/4 ORBIT");
+        for(const n of [64,128]){
+          blobs.length=0;$("size").value=String(n);$("png").click();
+          const png=await wait(()=>blobs.find(b=>b.type==="image/png"),"PNG "+name+" "+n);
+          const bitmap=await createImageBitmap(png);assert(bitmap.width===8*n&&bitmap.height===n,"8-frame strip");
+          const sheet=document.createElement("canvas");sheet.width=8*n;sheet.height=n;const s=sheet.getContext("2d");s.drawImage(bitmap,0,0);
+          const frames=Array.from({length:8},(_,i)=>s.getImageData(i*n,0,n,n).data),st=frames.map(f=>stats(f,n)),rest=st[0],motion=[],head=[];
+          const upperEnd=rest.top+Math.floor((rest.bottom-rest.top+1)*.40),lowerStart=rest.top+Math.floor((rest.bottom-rest.top+1)*.58);
+          const restHoles=new Set(rest.holes.flat());
+          for(let i=0;i<8;i++){
+            const m=st[i],dy=m.top-rest.top,tag=name+" "+n+" frame "+i;
+            check(m.islands===1,tag+" islands="+m.groups.join(","));
+            check(m.bottom===rest.bottom,tag+" ground jitter");
+            // Compare enclosed transparency after removing the whole-frame Y offset.
+            const newHoles=m.holes.flat().filter(p=>!restHoles.has(p-dy*n)).length;
+            check(newHoles===0,tag+" new enclosed transparent pixels="+newHoles);
+            const hdiff=diff(frames[0],frames[i],n,rest.top,upperEnd,dy);head.push(hdiff);check(hdiff===0,tag+" upper head changed "+hdiff+"px");
+            const j=(i+1)%8;motion.push(diff(frames[i],frames[j],n,lowerStart,n,st[j].top-st[i].top));
+            if(n===128)tile(sheet,422+i*138,y+30,"WALK "+(i+1),i*n,0,n,n);
+          }
+          check(Math.max(...motion)>=40,name+" "+n+" lower-body motion <40px");
+          results.push({name,size:n,islands:st.map(m=>m.islands),holePixels:st.map(m=>m.holes.flat().length),baseline:rest.bottom,motion,head});
+        }
+        blobs.length=0;$("glb").click();const glb=await wait(()=>blobs.find(b=>b.type==="model/gltf-binary"),"GLB "+name);
+        const buf=await glb.arrayBuffer(),d=new DataView(buf);assert(d.getUint32(0,true)===0x46546c67&&d.getUint32(8,true)===buf.byteLength,"GLB header");
+        const j=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,d.getUint32(12,true))));assert(j.meshes.length>=5&&j.animations.length===1,"GLB separate parts and animation");
+        for(const im of j.images){const v=j.bufferViews[im.bufferView],offset=28+d.getUint32(12,true)+v.byteOffset;const tex=await createImageBitmap(new Blob([buf.slice(offset,offset+v.byteLength)],{type:"image/png"}));assert(tex.width>0,"embedded PNG decodes");tex.close();}
+      }
+      $("auto").click();assert($("png").disabled&&$("glb").disabled,"stale exports blocked");$("build").click();assert(!$("png").disabled,"rebuild");
+      $("tab2").click();assert($("tab2").getAttribute("aria-selected")==="true"&&!document.getElementById("gif-maker").hidden,"return to 2D");
+    }finally{
+      URL.createObjectURL=old;HTMLAnchorElement.prototype.click=oldClick;
+      const data=await new Promise(resolve=>contact.toBlob(resolve,"image/png"));
+      const response=await fetch("/__infl_contact.png",{method:"POST",body:data});assert(response.ok,"save audit contact sheet");
+      console.log("REAL_MASCOT_RESULTS",JSON.stringify(results));
+    }
+    if(errors.length)throw Error(errors.join(" | ")+" RESULTS "+JSON.stringify(results));
+    out.textContent="PASS_INFLATE_BROWSER";
+  })().catch(e=>out.textContent="FAIL_INFLATE_BROWSER: "+e.stack);
+}
+const injected='('+browserTest.toString()+')();';
 const types={'.html':'text/html','.js':'application/javascript','.png':'image/png','.css':'text/css','.svg':'image/svg+xml'};
+const auditPath=path.resolve(root,'../target/visual-audit/inflate_3d_real_mascots.png');
 const server=http.createServer((req,res)=>{
+  if(req.url==='/__infl_contact.png'&&req.method==='POST'){
+    const chunks=[];let total=0;
+    req.on('data',b=>{total+=b.length;if(total>16*1024*1024)req.destroy();else chunks.push(b);});
+    req.on('end',()=>{const png=Buffer.concat(chunks);if(!png.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){res.writeHead(400).end();return;}fs.mkdirSync(path.dirname(auditPath),{recursive:true});fs.writeFileSync(auditPath,png);res.writeHead(200).end('saved');});
+    return;
+  }
   if(req.url==='/__infl_test.js'){res.setHeader('Content-Type','application/javascript');res.end(injected);return;}
   const url=new URL(req.url,'http://localhost'),file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname));
   if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}
@@ -13,9 +104,9 @@ const server=http.createServer((req,res)=>{
   });
 });
 server.listen(0,'127.0.0.1',()=>{
-  const chrome=spawn(process.argv[2]||process.env.CHROME_BIN||'chromium',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--virtual-time-budget=20000','--dump-dom','http://127.0.0.1:'+server.address().port+'/']);
+  const chrome=spawn(process.argv[2]||process.env.CHROME_BIN||'chromium',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--virtual-time-budget=40000','--dump-dom','http://127.0.0.1:'+server.address().port+'/']);
   let output='',stderr='';chrome.stdout.on('data',b=>output+=b);chrome.stderr.on('data',b=>stderr+=b);
   const timer=setTimeout(()=>chrome.kill('SIGKILL'),90000);
   chrome.on('error',err=>{clearTimeout(timer);server.close();console.error(err);process.exitCode=1;});
-  chrome.on('close',code=>{clearTimeout(timer);server.close();const tag='<pre id="infl-test-result">',start=output.indexOf(tag),pass=output.includes(tag+'PASS_INFLATE_BROWSER</pre>');if(!pass||code!==0){console.error(start<0?'No test result':output.slice(start,start+2000),stderr.slice(-3000));process.exitCode=1;}else console.log('PASS_INFLATE_BROWSER: built-in sprite, WebGL, PNG, GLB, tabs');});
+  chrome.on('close',code=>{clearTimeout(timer);server.close();const tag='<pre id="infl-test-result">',start=output.indexOf(tag),pass=output.includes(tag+'PASS_INFLATE_BROWSER</pre>');if(!pass||code!==0){console.error(start<0?'No test result':output.slice(start,start+12000),stderr.slice(-3000));process.exitCode=1;}else console.log('PASS_INFLATE_BROWSER: polar bear + highland cow, 64/128px topology, head, motion, GLB and contact sheet');});
 });
