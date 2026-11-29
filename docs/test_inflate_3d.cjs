@@ -100,7 +100,7 @@ const tests = function tests(C){
   assert(times[10]<15,"128x128 disk median exceeds 15ms: "+times[10]);
   // Exact EDT, including diagonal and out-of-grid distances.
   const dm=Uint8Array.from({length:25},()=>1);dm[0]=0;const dt=C.edt(dm,5,5);
-  assert(Math.abs(dt[6]-Math.SQRT2)<1e-6&&dt[12]===3&&dt[0]===0,"exact Euclidean distance");
+  assert(Math.abs(dt[6]-Math.SQRT2)<1e-6&&Math.abs(dt[12]-Math.sqrt(8))<1e-6&&dt[0]===0,"exact Euclidean distance");
   const two=labels.slice();for(let i=0;i<two.length;i++)if(two[i]===2)two[i]=1;else if(two[i]===4)two[i]=3;
   const inferred=C.build(rgba,two,w,h),near=inferred.find(p=>p.id===1),far=inferred.find(p=>p.id===2);
   assert(far.inferred&&far.pivot[0]-near.pivot[0]===3&&far.offset===-near.offset,"far limb depth and x shift");
