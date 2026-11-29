@@ -10,7 +10,7 @@ use diypets::catalog::{
 use diypets::deskpet_xml::DeskpetPack;
 use diypets::settings::{
     MAX_ACTIVE_PETS, PET_SIZE_MAX, PET_SIZE_MIN, Settings, WALK_SPEED_MAX, WALK_SPEED_MIN,
-    catalog_icons_dir, find_pack_icon, find_pack_xml, pack_search_dirs, resolve_project_root,
+    catalog_icons_dir, find_pack_icon, pack_search_dirs, resolve_project_root,
     sibling_binary, thumb_cache_dir, user_packs_dir,
 };
 use diypets::studio_model::Archetype;
@@ -217,6 +217,10 @@ fn load_best_thumbnail(
         }
     }
 
+    if let Some(img) = diypets::catalog::builtin_icon(id) {
+        return Some(fit_thumbnail(img));
+    }
+
     let cached_path = cache_dir.join(format!("{id}_v2.png"));
     if let Some(dir) = pack_dir {
         let xml_path = dir.join("deskpet.xml");
@@ -257,6 +261,9 @@ fn load_startup_icon(active_pack: &str) -> Option<Arc<egui::IconData>> {
         && let Ok(img) = image::open(&icon_path)
     {
         return Some(rgba_to_egui_icon(&img.to_rgba8()));
+    }
+    if let Some(img) = diypets::catalog::builtin_icon(active_pack) {
+        return Some(rgba_to_egui_icon(&img));
     }
     default_app_icon(64).map(|sq| {
         Arc::new(egui::IconData {
@@ -1468,10 +1475,10 @@ impl eframe::App for MyApp {
                 Ok(()) => {
                     if let Some(pet) = self.pets.iter_mut().find(|p| p.id == del_id) {
                         pet.user_downloaded = false;
-                        pet.installed = find_pack_xml(&del_id).is_some();
+                        pet.installed = is_pack_installed(&del_id);
                     }
                     self.settings.extra_pets.retain(|p| p != &del_id);
-                    if self.settings.pet_pack == del_id && find_pack_xml(&del_id).is_none() {
+                    if self.settings.pet_pack == del_id && !is_pack_installed(&del_id) {
                         self.settings.pet_pack = "highland_cow".to_string();
                     }
                     changed = true;
@@ -1501,6 +1508,20 @@ impl eframe::App for MyApp {
 }
 
 fn main() -> Result<(), eframe::Error> {
+    if std::env::args().nth(1).as_deref() == Some("--check-builtins") {
+        let catalog = load_embedded_catalog();
+        let mut seen = std::collections::HashSet::new();
+        for id in diypets::catalog::BUILTIN_IDS {
+            let entry = catalog.iter().find(|e| e.id == *id && e.is_made_by_sm());
+            let icon = load_best_thumbnail(id, None, entry, &thumb_cache_dir());
+            if entry.is_none() || !is_pack_installed(id) || icon.is_none_or(|i| !seen.insert(i.into_raw())) {
+                eprintln!("Missing or duplicate built-in metadata/thumbnail: {id}");
+                std::process::exit(1);
+            }
+            println!("{id} installed");
+        }
+        return Ok(());
+    }
     let settings = Settings::load_sanitized(&Settings::default_path());
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([960.0, 660.0])

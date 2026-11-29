@@ -30,6 +30,7 @@ try {
     if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
         throw "SHA-256 verification failed; no files installed."
     }
+    Write-Host "SHA-256 verification passed"
     $stage = Join-Path $temp "extract"
     Expand-Archive -LiteralPath $zip -DestinationPath $stage
     foreach ($bin in @("diypets.exe","diypets-settings.exe","diypets-creator.exe")) {

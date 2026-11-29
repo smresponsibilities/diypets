@@ -37,7 +37,50 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
 
-const DEFAULT_XML_DATA: &str = include_str!("../../assets/highland_cow/deskpet.xml");
+// Only this executable links the compressed built-in XMLs.
+fn embedded_pack(id: &str) -> Result<Option<DeskpetPack>, String> {
+    use std::io::Read;
+    let bytes: &[u8] = match id {
+        "highland_cow" => include_bytes!(concat!(env!("OUT_DIR"), "/highland_cow.xml.gz")),
+        "dog" => include_bytes!(concat!(env!("OUT_DIR"), "/dog.xml.gz")),
+        "polar_bear" => include_bytes!(concat!(env!("OUT_DIR"), "/polar_bear.xml.gz")),
+        "goat" => include_bytes!(concat!(env!("OUT_DIR"), "/goat.xml.gz")),
+        "stegosaurus" => include_bytes!(concat!(env!("OUT_DIR"), "/stegosaurus.xml.gz")),
+        _ => return Ok(None),
+    };
+    let mut xml = String::new();
+    flate2::read::GzDecoder::new(bytes)
+        .read_to_string(&mut xml)
+        .map_err(|e| format!("Cannot decompress built-in {id}: {e}"))?;
+    // DeskpetPack owns its parsed frames; the XML buffer is dropped on return.
+    DeskpetPack::parse(&xml).map(Some)
+}
+
+fn load_requested_pack(pack_id: &str) -> Result<DeskpetPack, String> {
+    if let Some(xml_path) = find_pack_xml(pack_id)
+        && let Ok(xml_data) = std::fs::read_to_string(&xml_path)
+        && let Ok(pack) = DeskpetPack::parse(&xml_data)
+    {
+        return Ok(pack);
+    }
+    embedded_pack(pack_id)?.ok_or_else(|| format!("Pack not installed: {pack_id}"))
+}
+
+fn verify_builtins() -> Result<(), String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut seen = std::collections::HashSet::new();
+    for id in diypets::catalog::BUILTIN_IDS {
+        let pack = load_requested_pack(id)?;
+        let mut hash = DefaultHasher::new();
+        pack.frames.hash(&mut hash);
+        let fingerprint = hash.finish();
+        if !seen.insert(fingerprint) {
+            return Err(format!("Duplicate built-in sprite payload: {id}"));
+        }
+        println!("{id} {fingerprint:016x}");
+    }
+    Ok(())
+}
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SETTINGS_POLL_MS: u64 = 500;
 const WINDOW_SCAN_MS: u64 = 80;
@@ -103,13 +146,13 @@ mod scaling_tests {
 }
 
 fn load_pack(pack_id: &str) -> DeskpetPack {
-    if let Some(xml_path) = find_pack_xml(pack_id)
-        && let Ok(xml_data) = std::fs::read_to_string(&xml_path)
-        && let Ok(pack) = DeskpetPack::parse(&xml_data)
-    {
-        return pack;
+    match load_requested_pack(pack_id) {
+        Ok(pack) => pack,
+        Err(err) => {
+            logging::warn(&format!("{err}; using Highland Cow"));
+            embedded_pack("highland_cow").expect("valid embedded XML").expect("embedded Highland Cow")
+        }
     }
-    DeskpetPack::parse(DEFAULT_XML_DATA).unwrap()
 }
 
 fn pet_icon(id: &str, pack: &DeskpetPack) -> Option<image::RgbaImage> {
@@ -1620,7 +1663,7 @@ impl ApplicationHandler for DeskpetApp {
 
             let menu = Menu::new();
             let add_pet = Submenu::new("Add Pet to Herd (+1)", true);
-            let mut installed_ids: Vec<String> = Vec::new();
+            let mut installed_ids: Vec<String> = diypets::catalog::BUILTIN_IDS.iter().map(|id| (*id).to_string()).collect();
             for dir in pack_search_dirs() {
                 if let Ok(entries) = std::fs::read_dir(dir) {
                     for e in entries.flatten() {
@@ -2410,6 +2453,13 @@ fn main() {
             env!("DIYPETS_TARGET"),
             env!("DIYPETS_PROFILE")
         );
+        return;
+    }
+    if args.get(1).map(String::as_str) == Some("--check-builtins") {
+        if let Err(e) = verify_builtins() {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
         return;
     }
     if args.get(1).map(String::as_str) == Some("doctor") {
