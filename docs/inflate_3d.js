@@ -198,23 +198,39 @@ const Inflate3D = (function makeCore(){
       let seed=visible[id],inferred=false;
       if(infer&&(id===2||id===4)&&!bounds(seed,w,h)){seed=visible[id-1];inferred=true;}
       const b=bounds(seed,w,h);if(!b)continue;
-      const m=id===0?shape:seed;
-      const geom=mesh(m,w,h,depth);
-      const p=pivots[id]||[id===5?(b.l+b.r)/2:(b.l+b.r)/2,id===5?(b.t+b.b)/2:b.t+Math.min(2,b.height/3)];
-      const z=id===1||id===3?span*offset:id===2||id===4?-span*offset:0;
-      out.push({id,name:names[id],inferred,pivot:[p[0]+.5-w/2,h/2-p[1]-.5,z],offset:z,geometry:geom,texture:nearestFill(rgba,seed,w,h)});
+      const m=id===0?shape:seed.slice();
+      // Extend each leg into the body at its attachment. This is deliberate
+      // joint overlap, not a screen-space patch or a deforming skin.
+      if(id>=1&&id<=4){
+        const overlap=Math.max(3,Math.round(b.height*.32));
+        for(let y=Math.max(0,b.t-overlap);y<b.t;y++)for(let x=b.l;x<=b.r;x++){
+          let connected=false;
+          for(let j=b.t;j<=Math.min(b.b,b.t+2);j++)if(seed[j*w+x])connected=true;
+          if(connected&&shape[y*w+x])m[y*w+x]=1;
+        }
+      }
+      const geom=mesh(m,w,h,depth),texture=nearestFill(rgba,seed,w,h);
+      const p=pivots[id]||pivots[inferred?id-1:-1]||[(b.l+b.r)/2,id===5?(b.t+b.b)/2:b.t+Math.min(2,b.height/3)];
+      const z=id===1||id===3?span*offset:id===2||id===4?-span*offset:0,shift=inferred?3:0;
+      if(inferred){
+        for(let j=0;j<geom.position.length;j+=3)geom.position[j]+=shift;
+        for(let j=0;j<geom.uv.length;j+=2)geom.uv[j]=clamp((b.l+b.r+1)/w-geom.uv[j],0,1);
+        for(let j=0;j<texture.length;j+=4)for(let k=0;k<3;k++)texture[j+k]=Math.round(texture[j+k]*.82);
+      }
+      out.push({id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture});
     }
     return out;
   }
   function pose(part,mode,phase,span){
     const leg=part.id>=1&&part.id<=4,sign=[0,1,-1,-1,1,1][part.id];
-    const bob=mode==="hop"?Math.round(Math.max(0,Math.sin(phase/2))*span*.13):mode==="walk"?Math.round((1-Math.cos(phase*2))*span*.009):Math.round((1-Math.cos(phase))*span*.007);
+    const bob=mode==="hop"?Math.round(Math.max(0,Math.sin(phase/2))*span*.13):Math.round(Math.sin(phase)*1.5);
     const angle=leg?(mode==="walk"?sign*.40*Math.sin(phase):mode==="hop"?sign*.19*Math.sin(phase/2):0):part.id===5?.12*Math.sin(phase):0;
-    return {angle,bob};
+    const zSplay=leg?Math.sign(part.offset)*Math.abs(Math.sin(angle))*1.5:0;
+    return {angle,bob,zSplay};
   }
   function transform(part,mode,phase,span){
-    const {angle,bob}=pose(part,mode,phase,span),[x,y,z]=part.pivot,c=Math.cos(angle),s=Math.sin(angle);
-    return new Float32Array([c,s,0,0,-s,c,0,0,0,0,1,0,x-c*x+s*y,y-s*x-c*y+bob,z,1]);
+    const {angle,bob,zSplay}=pose(part,mode,phase,span),[x,y,z]=part.pivot,c=Math.cos(angle),s=Math.sin(angle);
+    return new Float32Array([c,s,0,0,-s,c,0,0,0,0,1,0,x-c*x+s*y,y-s*x-c*y+bob,z+zSplay,1]);
   }
   function outline(rgba,w,h){
     const out=new Uint8ClampedArray(rgba);
@@ -236,7 +252,7 @@ const Inflate3D = (function makeCore(){
     const span=Math.max(w,h),scale=1/span;
     g.nodes.push({name:"Mascot",children:[]});g.scenes[0].nodes.push(0);
     const channels=[],samplers=[],times=Float32Array.from({length:9},(_,i)=>i/8),time=accessor(times,"SCALAR",5126,undefined,true);
-    function animate(node,path,values,type){const output=accessor(Float32Array.from(values),type,5126);channels.push({sampler:samplers.length,target:{node,path}});samplers.push({input:time,output,interpolation:"LINEAR"});}
+    function animate(node,path,values,type){const output=accessor(Float32Array.from(values),type,5126);channels.push({sampler:samplers.length,target:{node,path}});samplers.push({input:time,output,interpolation:node===0?"STEP":"LINEAR"});}
     const bobs=[];for(let i=0;i<=8;i++)bobs.push(0,pose(parts[0],mode,i*Math.PI/4,span).bob*scale,0);animate(0,"translation",bobs,"VEC3");
     parts.forEach((p,i)=>{
       const {position,normal,uv,indices}=p.geometry,local=new Float32Array(position.length);
@@ -245,7 +261,7 @@ const Inflate3D = (function makeCore(){
       g.materials.push({name:p.name,pbrMetallicRoughness:{baseColorTexture:{index:i},metallicFactor:0,roughnessFactor:1}});
       g.meshes.push({name:p.name,primitives:[{attributes:{POSITION:accessor(local,"VEC3",5126,34962,true),NORMAL:accessor(normal,"VEC3",5126,34962),TEXCOORD_0:accessor(uv,"VEC2",5126,34962)},indices:accessor(indices,"SCALAR",5125,34963),material:i}]});
       const node=g.nodes.length;g.nodes[0].children.push(node);g.nodes.push({name:p.name,mesh:i,translation:p.pivot.map(x=>x*scale)});
-      const q=[];for(let j=0;j<=8;j++){const a=pose(p,mode,j*Math.PI/4,span).angle/2;q.push(0,0,Math.sin(a),Math.cos(a));}animate(node,"rotation",q,"VEC4");
+      const q=[],translations=[];for(let j=0;j<=8;j++){const state=pose(p,mode,j*Math.PI/4,span),a=state.angle/2;q.push(0,0,Math.sin(a),Math.cos(a));translations.push(p.pivot[0]*scale,p.pivot[1]*scale,(p.pivot[2]+state.zSplay)*scale);}animate(node,"rotation",q,"VEC4");if(p.id>=1&&p.id<=4)animate(node,"translation",translations,"VEC3");
     });
     g.animations.push({name:mode,samplers,channels});g.buffers[0].byteLength=len;
     const raw=new TextEncoder().encode(JSON.stringify(g)),jl=(raw.length+3)&~3,bl=(len+3)&~3,buf=new ArrayBuffer(12+8+jl+8+bl),d=new DataView(buf),bytes=new Uint8Array(buf);
