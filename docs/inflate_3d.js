@@ -175,9 +175,10 @@ const Inflate3D = (function makeCore(){
   // wall. Blend its height into each overlapping closed shell at the socket,
   // tapering strictly to zero at the shell's exterior contour.
   function jointField(mask,body,w,h,c,bodyField){
-    const local=cachedField(mask,w,h,c),union=Uint8Array.from(mask,(v,i)=>+(v||body[i]));
+    const local=cachedField(mask,w,h,c),overlap=Uint8Array.from(mask,(v,i)=>+(v&&body[i]));
+    if(!overlap.some(Boolean))return local;
+    const union=Uint8Array.from(mask,(v,i)=>+(v||body[i]));
     const shared=cachedField(union,w,h,1),distance=edt(mask,w,h);
-    const overlap=Uint8Array.from(mask,(v,i)=>+(v&&body[i]));
     // Distance to overlap in Euclidean pixels (zero inside overlap).
     const outside=Uint8Array.from(overlap,v=>1-v),toSocket=edt(outside,w,h);
     for(let i=0;i<local.length;i++)if(mask[i]){
@@ -269,11 +270,13 @@ const Inflate3D = (function makeCore(){
         for(let j=0;j<geom.uv.length;j+=2)geom.uv[j]=clamp((b.l+b.r+1)/w-geom.uv[j],0,1);
         for(let j=0;j<texture.length;j+=4)for(let k=0;k<3;k++)texture[j+k]=Math.round(texture[j+k]*.82);
       }
-      const part={id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture,inflation:c,socketY:h/2-b.t+.5};
+      const part={id,name:names[id],inferred,pivot:[p[0]+.5-w/2+shift,h/2-p[1]-.5,z],offset:z,geometry:geom,texture,inflation:c,socketY:h/2-b.t+.5,freeY:h/2-b.t+.5-Math.max(3,b.height*.35)};
       part.joint=out.length;
       skinWeights(part);
       out.push(part);
     }
+    const envelope=depthEnvelope(out[0].geometry,w,h);
+    for(const p of out)if(p.id>=1&&p.id<=4){p.clearanceContext={envelope,w,h};refreshClearance(p);}
     return out;
   }
   // Mesh3D stores typed geometry and four-component skin attributes.
@@ -305,8 +308,49 @@ const Inflate3D = (function makeCore(){
       for(let i=0;i<n;i++){let v=adj[i].length*u[i];for(const j of adj[i])v-=u[j];lap[i]=v;}
       for(const i of free){let grad=adj[i].length*lap[i];for(const j of adj[i])grad-=lap[j];u[i]=clamp(u[i]-step*grad,0,1);}
     }
-    for(let i=0;i<n;i++){joints[i*4+1]=part.joint;weights[i*4+1]=u[i];weights[i*4]=1-weights[i*4+1];}
+    for(let i=0;i<n;i++){weights[i*4+1]=u[i];joints[i*4+1]=weights[i*4+1]>0?part.joint:0;weights[i*4]=1-weights[i*4+1];}
     g.joints=joints;g.weights=weights;return g;
+  }
+  // Conservative projected triangle depth envelope for the torso. Every
+  // touched grid cell receives the largest absolute depth of its triangles.
+  function depthEnvelope(g,w,h){
+    const out=new Float32Array(w*h),p=g.position,idx=g.indices;
+    for(let k=0;k<idx.length;k+=3){
+      const a=idx[k]*3,b=idx[k+1]*3,c=idx[k+2]*3;
+      const l=Math.max(0,Math.floor(Math.min(p[a],p[b],p[c])+w/2)),r=Math.min(w-1,Math.floor(Math.max(p[a],p[b],p[c])+w/2));
+      const t=Math.max(0,Math.floor(h/2-Math.max(p[a+1],p[b+1],p[c+1]))),bt=Math.min(h-1,Math.floor(h/2-Math.min(p[a+1],p[b+1],p[c+1])));
+      const z=Math.max(Math.abs(p[a+2]),Math.abs(p[b+2]),Math.abs(p[c+2]),.001);
+      for(let y=t;y<=bt;y++)for(let x=l;x<=r;x++)out[y*w+x]=Math.max(out[y*w+x],z);
+    }
+    return out;
+  }
+  // Bound the swept XY projection of every fully rigid distal triangle over
+  // the ENTIRE allowed [-.4,+.4] rotation arc. A radius*half-angle expansion
+  // is conservative by the chord-length bound, including intermediate poses.
+  // Intentional attachment/socket overlap is excluded. The returned outward
+  // translation clears the torso envelope by 0.25 px throughout the arc.
+  function refreshClearance(part){
+    if(!part.clearanceContext)return 0;
+    const {envelope,w,h}=part.clearanceContext,g=part.geometry,p=g.position,idx=g.indices,weights=g.weights;
+    const [px,py]=part.pivot,side=Math.sign(part.offset),step=.05,half=step/2;
+    const rotations=Array.from({length:16},(_,i)=>{const a=-.4+(i+.5)*step;return [Math.cos(a),Math.sin(a)];});
+    let required=0,triangles=0;
+    for(let k=0;k<idx.length;k+=3){
+      const ia=idx[k],ib=idx[k+1],ic=idx[k+2],a=ia*3,b=ib*3,c=ic*3;
+      if(weights[ia*4+1]<1||weights[ib*4+1]<1||weights[ic*4+1]<1||Math.max(p[a+1],p[b+1],p[c+1])>part.freeY)continue;
+      triangles++;
+      const ax=p[a]-px,ay=p[a+1]-py,bx=p[b]-px,by=p[b+1]-py,cx=p[c]-px,cy=p[c+1]-py;
+      const pad=half*Math.max(Math.hypot(ax,ay),Math.hypot(bx,by),Math.hypot(cx,cy))+1e-5;
+      const minDepth=Math.abs(part.offset)+Math.min(side*p[a+2],side*p[b+2],side*p[c+2]);
+      for(const [cs,sn] of rotations){
+        const x0=ax*cs-ay*sn,x1=bx*cs-by*sn,x2=cx*cs-cy*sn,y0=ax*sn+ay*cs,y1=bx*sn+by*cs,y2=cx*sn+cy*cs;
+        const l=Math.max(0,Math.floor(px+w/2+Math.min(x0,x1,x2)-pad)),r=Math.min(w-1,Math.floor(px+w/2+Math.max(x0,x1,x2)+pad));
+        const t=Math.max(0,Math.floor(h/2-py-Math.max(y0,y1,y2)-pad)),bt=Math.min(h-1,Math.floor(h/2-py-Math.min(y0,y1,y2)+pad));
+        for(let y=t;y<=bt;y++)for(let x=l;x<=r;x++){const z=envelope[y*w+x];if(z>0)required=Math.max(required,z+.25-minDepth);}
+      }
+    }
+    part.clearance=Math.max(0,required);part.clearanceTriangles=triangles;
+    return part.clearance;
   }
   // Skeleton3D: joint index zero is the body/root, other joints are direct
   // children. Bind pivots are in mascot pixel-space, Y up.
@@ -333,7 +377,7 @@ const Inflate3D = (function makeCore(){
     const leg=part.id>=1&&part.id<=4,sign=[0,1,-1,-1,1,1][part.id];
     const bob=mode==="hop"?Math.round(Math.max(0,Math.sin(phase/2))*span*.13):Math.round(Math.sin(phase)*1.5);
     const angle=leg?(mode==="walk"?sign*.40*Math.sin(phase):mode==="hop"?sign*.19*Math.sin(phase/2):0):part.id===5&&mode==="hop"?.08*Math.sin(phase):0;
-    const zSplay=leg?Math.sign(part.offset)*Math.abs(Math.sin(angle))*1.5:0;
+    const zSplay=leg?Math.sign(part.offset)*((part.clearance||0)+Math.abs(Math.sin(angle))*1.5):0;
     return {angle,bob,zSplay};
   }
   function transform(part,mode,phase,span){
@@ -380,6 +424,7 @@ const Inflate3D = (function makeCore(){
       ibm.set([1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1],i*16);
       if(i){const node=g.nodes.length;jointNodes.push(node);g.nodes[0].children.push(node);g.nodes.push({name:parts[i].name+" bone",translation:[x,y,z]});}
     }
+    if(parts.length===1)delete g.nodes[0].children;
     g.skins.push({name:"Mascot skeleton",skeleton:0,joints:jointNodes,inverseBindMatrices:accessor(ibm,"MAT4",5126)});
     const channels=[],samplers=[],times=Float32Array.from({length:9},(_,i)=>i/8),time=accessor(times,"SCALAR",5126,undefined,true);
     function animate(node,path,values,type){
@@ -411,6 +456,6 @@ const Inflate3D = (function makeCore(){
     d.setUint32(0,0x46546c67,true);d.setUint32(4,2,true);d.setUint32(8,buf.byteLength,true);d.setUint32(12,jl,true);d.setUint32(16,0x4e4f534a,true);bytes.fill(32,20,20+jl);bytes.set(raw,20);d.setUint32(20+jl,bl,true);d.setUint32(24+jl,0x004e4942,true);
     let at=28+jl;for(const c of chunks){bytes.set(c,at);at+=c.length;}return buf;
   }
-  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,cachedField,cacheStats,clearFieldCache,jointField,mesh,build,inflationDefaults,skinWeights,skeleton,skinMatrices,skinPoint,pose,transform,outline,repairPinholes,glb};
+  return {names,colors,bounds,alphaMask,edt,segment,paint,nearestFill,relax,poisson,cachedField,cacheStats,clearFieldCache,jointField,mesh,build,inflationDefaults,skinWeights,depthEnvelope,refreshClearance,skeleton,skinMatrices,skinPoint,pose,transform,outline,repairPinholes,glb};
 })();
 if (typeof module !== 'undefined') module.exports = Inflate3D;
