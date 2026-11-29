@@ -1,0 +1,21 @@
+name: 3D mascot inflator
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/inflate-3d.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check docs/inflate_3d.js && node --check docs/inflate_3d_ui.js
+      - run: node docs/test_inflate_3d.cjs
+      - run: node docs/test_inflate_3d_browser.cjs "$(command -v google-chrome || command -v chromium)"
