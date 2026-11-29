@@ -50,13 +50,17 @@ const Inflate3D = (function makeCore(){
     return out;
   }
   function poisson(mask,w,h,iterations=40){
-    const z=new Float32Array(mask.length),active=[];
-    for(let i=0;i<mask.length;i++)if(mask[i])active.push(i);
-    for(let k=0;k<iterations;k++)for(const i of active){
-      const x=i%w,y=(i/w)|0;
-      const n=(x?z[i-1]:0)+(x+1<w?z[i+1]:0)+(y?z[i-w]:0)+(y+1<h?z[i+w]:0);
-      z[i]+=.0+1.65*((n+1)*.25-z[i]);
+    // Zero-padded ghost cells avoid modulo and boundary branches in the hot loop.
+    const stride=w+2,grid=new Float32Array(stride*(h+2)),active=new Int32Array(mask.length);
+    let count=0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mask[y*w+x])active[count++]=(y+1)*stride+x+1;
+    for(let k=0;k<iterations;k++)for(let j=0;j<count;j++){
+      const i=active[j];
+      const n=grid[i-1]+grid[i+1]+grid[i-stride]+grid[i+stride];
+      grid[i]=grid[i]*(-.65)+(n+1)*.4125;
     }
+    const z=new Float32Array(mask.length);
+    for(let y=0;y<h;y++)z.set(grid.subarray((y+1)*stride+1,(y+1)*stride+1+w),y*w);
     return z;
   }
   // Marching triangles on pixel centers. The shared center resolves diagonal saddles
