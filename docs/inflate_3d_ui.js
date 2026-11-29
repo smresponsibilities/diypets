@@ -63,7 +63,16 @@
     for(let i=1;i<=n;i++)C.paint(labels,brushMask,w,h,a[0]+(p[0]-a[0])*i/n,a[1]+(p[1]-a[1])*i/n,+$("brush").value,+$("part").value);
     drag.p=p;mark();
   });
-  for(const event of ["pointerup","pointercancel","lostpointercapture"])editor.addEventListener(event,()=>drag=null);
+  function finishDrag(){
+    const previous=drag;drag=null;
+    if(previous?.kind!=="pivot"||dirty||!renderer)return;
+    const {gl}=renderer;
+    for(const e of gpu){const p=e.part;if(p.id!==previous.part&&!(p.inferred&&p.id===previous.part+1&&!pivots[p.id]))continue;
+      C.skinWeights(p);C.refreshClearance(p);gl.bindBuffer(gl.ARRAY_BUFFER,e.buffers[3]);gl.bufferData(gl.ARRAY_BUFFER,p.geometry.weights,gl.STATIC_DRAW);
+    }
+    draw(0);redraw();
+  }
+  for(const event of ["pointerup","pointercancel","lostpointercapture"])editor.addEventListener(event,finishDrag);
   $("tool").onchange=$("part").onchange=redraw;
   function initRenderer(){
     const gl=canvas.getContext("webgl",{alpha:true,antialias:false,preserveDrawingBuffer:true,premultipliedAlpha:false});
@@ -167,7 +176,7 @@
   $("glb").onclick=async()=>{
     if(dirty||!parts.length)return;
     try{
-      const snapshot=parts.map(p=>({...p,pivot:p.pivot.slice()})),sw=w,sh=h,mode=$("motion").value;
+      const snapshot=parts.map(p=>({...p,pivot:p.pivot.slice(),geometry:{...p.geometry,joints:p.geometry.joints.slice(),weights:p.geometry.weights.slice()}})),sw=w,sh=h,mode=$("motion").value;
       const pngs=await Promise.all(snapshot.map(async p=>new Uint8Array(await (await blob(textureCanvas(p.texture,sw,sh))).arrayBuffer())));
       download(new Blob([C.glb(snapshot,pngs,sw,sh,mode)],{type:"model/gltf-binary"}),"diypets-"+mode+".glb");
     }catch(e){status("GLB export failed: "+e.message);}
@@ -184,7 +193,7 @@
   });
   // Read-only capture helpers for the real-mascot browser regression.
   panel.captureInflator=(kind)=>{if(dirty)throw Error("Rebuild first");const old=[$("shade").value,yaw,pitch];try{if(kind==="input")return textureCanvas(rgba,w,h);if(kind==="sheet")return bakeSheet(128,"walk");$("shade").value=kind==="normal"?"2":"1";yaw=kind==="normal"?0:.62;pitch=kind==="normal"?0:.22;draw(0);const c=makeCanvas(canvas.width,canvas.height);c.getContext("2d").drawImage(canvas,0,0);return c;}finally{[$("shade").value,yaw,pitch]=old;draw(0);}};
-  panel.inflatorState=()=>({cache:C.cacheStats(),pivots:parts.map(p=>({id:p.id,x:screenPivot(p)[0],y:screenPivot(p)[1],clearance:p.clearance||0,checkedTriangles:p.clearanceTriangles||0})),w,h});
+  panel.inflatorState=()=>({cache:C.cacheStats(),pivots:parts.map(p=>({id:p.id,x:screenPivot(p)[0],y:screenPivot(p)[1],clearance:p.clearance||0,checkedTriangles:p.clearanceTriangles||0,inflation:p.inflation})),w,h});
   const tabs=[$("tab2"),$("tab3")];
   function setTab(on){
     active=on;panel.hidden=!on;document.getElementById("gif-maker").hidden=on;
