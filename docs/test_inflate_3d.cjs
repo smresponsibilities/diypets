@@ -93,9 +93,16 @@ const tests = function tests(C){
   const disk=Uint8Array.from({length:side*side},(_,i)=>+((i%side-64)**2+((i/side|0)-64)**2<55**2));
   const diskFast=C.poisson(disk,side,side),diskRef=C.relax(disk,side,side,80,1.65);
   const diskRelativeError=heightError(diskFast,diskRef);
+  const diskConvergedError=heightError(diskFast,C.relax(disk,side,side,1000,1.65));
+  assert(diskConvergedError<.02,"broad disk vs converged reference exceeds 2%: "+diskConvergedError);
+  let pointwiseError=0;for(let i=0;i<fast.length;i++)if(reference[i]>0)pointwiseError=Math.max(pointwiseError,Math.abs(Math.sqrt(fast[i]/reference[i])-1));
+  assert(pointwiseError<.02,"limb-mask pointwise error exceeds 2%");
   const now=()=>Number(process.hrtime.bigint())/1e6,times=[];
   for(let i=0;i<8;i++)C.poisson(disk,side,side);
-  for(let i=0;i<21;i++){const t=now();C.poisson(disk,side,side);times.push(now()-t);}
+  const limbTimes=[];
+  for(let i=0;i<21;i++){let t=now();C.poisson(disk,side,side);times.push(now()-t);t=now();C.poisson(bench,side,side);limbTimes.push(now()-t);}
+  limbTimes.sort((a,b)=>a-b);
+  assert(limbTimes[10]<15,"128x128 limb median exceeds 15ms: "+limbTimes[10]);
   times.sort((a,b)=>a-b);
   assert(times[10]<15,"128x128 disk median exceeds 15ms: "+times[10]);
   // Exact EDT, including diagonal and out-of-grid distances.
@@ -105,6 +112,6 @@ const tests = function tests(C){
   const inferred=C.build(rgba,two,w,h),near=inferred.find(p=>p.id===1),far=inferred.find(p=>p.id===2);
   assert(far.inferred&&far.pivot[0]-near.pivot[0]===3&&far.offset===-near.offset,"far limb depth and x shift");
   for(let i=0;i<near.texture.length;i+=4)assert(far.texture[i]===Math.round(near.texture[i]*.82),"far ambient shade");
-  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,diskVsCold80RelativeHeightError:diskRelativeError};
+  return {manifoldMeshes:count,syntheticParts:parts.length,glbBytes:glb.byteLength,accessorsAudited:audit.accessors,poissonMedianMs:times[10],poissonWorstMs:times[20],limbMaskRelativeHeightError:relativeError,limbMaskMaxPointwiseError:pointwiseError,limbMaskMedianMs:limbTimes[10],diskVsConvergedRelativeHeightError:diskConvergedError,diskVsCold80RelativeHeightError:diskRelativeError};
 };
 console.log('PASS', tests(C));
