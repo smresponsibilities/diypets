@@ -83,7 +83,7 @@ Add to Claude Desktop, Cursor, or Claude Code (`mcp.json`):
 | `set_follow_cursor` | Toggle cursor-following play mode. |
 | `list_herd` | Return active mascot count and pack IDs. |
 
-The headless stdio bridge can initialize and list tools without a display. Desktop reactions require the running desktop app.
+The headless stdio bridge can initialize and list tools without a display. Desktop reactions require the running desktop app. The local HTTP endpoint accepts non-browser loopback clients and rejects unrelated browser origins (including other localhost ports); use the stdio transport for browser-based MCP inspectors via their local proxy. Close running DIYPets executables before upgrading on Windows.
 
 ## Building & testing
 

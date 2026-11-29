@@ -16,7 +16,11 @@ if ($Version -eq "latest") {
 $archive = "diypets-x86_64-pc-windows-msvc.zip"
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("diypets-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $temp | Out-Null
+$previousProtocol = [Net.ServicePointManager]::SecurityProtocol
 try {
+    if ($PSVersionTable.PSEdition -eq "Desktop") {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    }
     $zip = Join-Path $temp $archive
     $checksum = "$zip.sha256"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zip
@@ -35,6 +39,18 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $stage $asset))) { throw "Missing bundled asset: $asset" }
     }
     $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+    # Preflight all existing executables before touching any installed assets.
+    foreach ($bin in @("diypets.exe","diypets-settings.exe","diypets-creator.exe")) {
+        $existing = Join-Path $InstallDir $bin
+        if (Test-Path -LiteralPath $existing -PathType Leaf) {
+            try {
+                $handle = [System.IO.File]::Open($existing, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+                $handle.Dispose()
+            } catch {
+                throw "Cannot upgrade '$existing'. Close running DIYPets before upgrading and ensure the install directory is writable. $($_.Exception.Message)"
+            }
+        }
+    }
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Get-ChildItem -LiteralPath $stage -Force | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $InstallDir -Recurse -Force
@@ -50,5 +66,6 @@ try {
     Write-Host "Installed DIYPets to $InstallDir"
     Write-Host "Verify: & '$(Join-Path $InstallDir 'diypets.exe')' --version"
 } finally {
+    if ($PSVersionTable.PSEdition -eq "Desktop") { [Net.ServicePointManager]::SecurityProtocol = $previousProtocol }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }

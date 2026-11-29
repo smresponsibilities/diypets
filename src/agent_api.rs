@@ -655,6 +655,9 @@ fn read_bounded_http_request(stream: &mut TcpStream) -> ReadRequestOutcome {
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
+                if n > MAX_MCP_HTTP_BYTES - buf.len() {
+                    return ReadRequestOutcome::TooLarge;
+                }
                 buf.extend_from_slice(&chunk[..n]);
                 let separator = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| (i, 4))
                     .or_else(|| buf.windows(2).position(|w| w == b"\n\n").map(|i| (i, 2)));
@@ -1042,13 +1045,22 @@ pub fn process_stdio_mcp_line(line: &str) -> Option<String> {
             .and_then(|s| s.as_str())
             .map(|s| s.trim())
             .filter(|s| !s.is_empty());
-        let msg = if std::net::TcpStream::connect_timeout(
+        if v.get("id").is_none() {
+            return None;
+        }
+        let (msg, is_error) = if std::net::TcpStream::connect_timeout(
             &"127.0.0.1:3721".parse().unwrap(),
             std::time::Duration::from_millis(150),
         )
         .is_ok()
         {
-            "DIYPets desktop app is already running on 127.0.0.1:3721.".to_string()
+            ("DIYPets desktop app is already running on 127.0.0.1:3721.".to_string(), false)
+        } else if cfg!(target_os = "linux")
+            && ["DISPLAY", "WAYLAND_DISPLAY"].iter().all(|key| {
+                std::env::var_os(key).is_none_or(|value| value.is_empty())
+            })
+        {
+            ("DIYPets cannot launch a desktop app without a display session.".to_string(), true)
         } else if let Ok(exe) = std::env::current_exe() {
             let mut cmd = std::process::Command::new(exe);
             if let Some(p) = pet {
@@ -1058,17 +1070,17 @@ pub fn process_stdio_mcp_line(line: &str) -> Option<String> {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             match cmd.spawn() {
-                Ok(child) => format!("Launched DIYPets desktop app (pid {}).", child.id()),
-                Err(e) => format!("Failed to launch DIYPets desktop app: {}", e),
+                Ok(child) => (format!("Started DIYPets desktop process (pid {}).", child.id()), false),
+                Err(e) => (format!("Failed to launch DIYPets desktop app: {}", e), true),
             }
         } else {
-            "Could not resolve current diypets binary path.".to_string()
+            ("Could not resolve current diypets binary path.".to_string(), true)
         };
         return Some(
             serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "result": { "content": [{ "type": "text", "text": msg }] }
+                "result": { "isError": is_error, "content": [{ "type": "text", "text": msg }] }
             })
             .to_string(),
         );

@@ -8,9 +8,13 @@ $beforeUserPath = [Environment]::GetEnvironmentVariable("Path","User")
 $beforeSessionPath = $env:Path
 $oldArch = $env:PROCESSOR_ARCHITECTURE
 $oldWow = $env:PROCESSOR_ARCHITEW6432
+$oldTls = [Net.ServicePointManager]::SecurityProtocol
+Write-Host "Testing PowerShell $($PSVersionTable.PSVersion)"
 function Invoke-WebRequest {
     param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
     if (-not $Uri.StartsWith("https://github.com/smresponsibilities/diypets/releases/download/v0.4.1/")) { throw "Unexpected URL: $Uri" }
+    if ($PSVersionTable.PSEdition -eq "Desktop" -and [Net.ServicePointManager]::SecurityProtocol -ne [Net.SecurityProtocolType]::Tls12) { throw "TLS 1.2 was not selected" }
+    if (-not $UseBasicParsing) { throw "UseBasicParsing was not specified" }
     Copy-Item -LiteralPath (Join-Path $fixtures ([System.IO.Path]::GetFileName($Uri))) -Destination $OutFile
 }
 try {
@@ -33,6 +37,17 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $destination $file) -PathType Leaf)) { throw "Missing installed file: $file" }
     }
     if ([Environment]::GetEnvironmentVariable("Path","User") -ne $beforeUserPath -or $env:Path -ne $beforeSessionPath) { throw "NoModifyPath did not preserve PATH" }
+    if ([Net.ServicePointManager]::SecurityProtocol -ne $oldTls) { throw "TLS settings were not restored" }
+    # Keep an executable exclusively locked while upgrading. Assets must remain untouched.
+    $marker = Join-Path $destination "assets\dog\deskpet.xml"
+    Set-Content -LiteralPath $marker -Value "original-install"
+    $lock = [System.IO.File]::Open((Join-Path $destination "diypets-settings.exe"), [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+    try {
+        $failed = $false
+        try { & (Join-Path $root "install.ps1") -Version v0.4.1 -InstallDir $destination -NoModifyPath }
+        catch { if ($_.Exception.Message -notmatch "Close running DIYPets before upgrading") { throw }; $failed = $true }
+        if (-not $failed -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne "original-install") { throw "Locked-file upgrade was not rejected before asset changes" }
+    } finally { $lock.Dispose() }
     Set-Content -LiteralPath "$zip.sha256" -Value ("0" * 64) -Encoding ascii
     $rejected = Join-Path $temp "rejected"
     $failed = $false
