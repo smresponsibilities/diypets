@@ -2,6 +2,7 @@ pub mod agent_api;
 pub mod agent_hooks;
 pub mod autostart;
 pub mod bubble;
+pub mod builtin_packs;
 pub mod catalog;
 pub mod deskpet_state;
 pub mod deskpet_xml;

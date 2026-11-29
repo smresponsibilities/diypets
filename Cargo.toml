@@ -58,7 +58,11 @@ path = "src/bin/diypets_settings.rs"
 name = "diypets-creator"
 path = "src/bin/diypets_creator.rs"
 
+[build-dependencies]
+miniz_oxide = "0.8"
+
 [dependencies]
+miniz_oxide = "0.8"
 image = { version = "0.25", default-features = false, features = ["png"] }
 softbuffer = "0.4"
 winit = "0.30"

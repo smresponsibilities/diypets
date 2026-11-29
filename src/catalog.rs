@@ -33,7 +33,7 @@ pub fn load_embedded_catalog() -> Vec<CatalogEntry> {
 }
 
 pub fn is_pack_installed(id: &str) -> bool {
-    find_pack_xml(id).is_some()
+    crate::builtin_packs::is_builtin(id) || find_pack_xml(id).is_some()
 }
 
 pub fn is_user_downloaded(id: &str) -> bool {

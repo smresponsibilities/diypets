@@ -25,6 +25,8 @@ bash diypets-install.sh
 
 Both installers verify the published SHA-256 checksum and retain bundled assets. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
 
+All five built-in mascots and their preview icons are embedded for binary-only installs. Community packs remain on-demand.
+
 From source via Cargo:
 ```bash
 cargo install diypets
