@@ -1,6 +1,7 @@
 // Run: node docs/test_inflate_3d_browser.cjs [chromium executable]
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const root=__dirname;
+const {auditGLB}=require('./test_inflate_3d.cjs');
 function browserTest(){
   const $=id=>document.getElementById("infl-"+id),assert=(v,msg)=>{if(!v)throw Error(msg);};
   const wait=async(fn,msg)=>{for(let i=0;i<500;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+"; "+$("status").textContent);};
@@ -65,12 +66,14 @@ function browserTest(){
             const j=(i+1)%8;motion.push(diff(frames[i],frames[j],n,lowerStart,n,st[j].top-st[i].top));
             if(n===128)tile(sheet,422+i*138,y+30,"WALK "+(i+1),i*n,0,n,n);
           }
-          check(Math.max(...motion)>=40,name+" "+n+" lower-body motion <40px");
+          check(Math.min(...motion)>=40,name+" "+n+" lower-body motion <40px");
           results.push({name,size:n,islands:st.map(m=>m.islands),holePixels:st.map(m=>m.holes.flat().length),baseline:rest.bottom,motion,head});
         }
         blobs.length=0;$("glb").click();const glb=await wait(()=>blobs.find(b=>b.type==="model/gltf-binary"),"GLB "+name);
         const buf=await glb.arrayBuffer(),d=new DataView(buf);assert(d.getUint32(0,true)===0x46546c67&&d.getUint32(8,true)===buf.byteLength,"GLB header");
-        const j=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,d.getUint32(12,true))));assert(j.meshes.length>=5&&j.animations.length===1,"GLB separate parts and animation");
+        const audited=auditGLB(buf),j=audited.g;assert(j.meshes.length>=5&&j.animations.length===1&&audited.joints>=5,"GLB separate parts and skeletal animation");
+        results.push({name,glbJoints:audited.joints,glbAccessors:audited.accessors,glbBytes:buf.byteLength});
+        const saved=await fetch("/__infl_glb/"+name,{method:"POST",body:glb});assert(saved.ok,"save verified real GLB");
         for(const im of j.images){const v=j.bufferViews[im.bufferView],offset=28+d.getUint32(12,true)+v.byteOffset;const tex=await createImageBitmap(new Blob([buf.slice(offset,offset+v.byteLength)],{type:"image/png"}));assert(tex.width>0,"embedded PNG decodes");tex.close();}
       }
       $("auto").click();assert($("png").disabled&&$("glb").disabled,"stale exports blocked");$("build").click();assert(!$("png").disabled,"rebuild");
@@ -86,12 +89,17 @@ function browserTest(){
     await fetch("/__infl_result",{method:"POST",body:out.textContent+"\n"+JSON.stringify(results)});
   })().catch(async e=>{out.textContent="FAIL_INFLATE_BROWSER: "+e.stack;await fetch("/__infl_result",{method:"POST",body:out.textContent});});
 }
-const injected='('+browserTest.toString()+')();';
+const injected=auditGLB.toString()+'\n('+browserTest.toString()+')();';
 const types={'.html':'text/html','.js':'application/javascript','.png':'image/png','.css':'text/css','.svg':'image/svg+xml'};
 const auditPath=path.resolve(root,'../target/visual-audit/inflate_3d_real_mascots.png');
 let finish;
 const completed=new Promise(resolve=>finish=resolve);
 const server=http.createServer((req,res)=>{
+  if(req.method==='POST'&&['/__infl_glb/polar_bear','/__infl_glb/highland_cow'].includes(req.url)){
+    const chunks=[];let total=0;
+    req.on('data',b=>{total+=b.length;if(total>32*1024*1024)req.destroy();else chunks.push(b);});
+    req.on('end',()=>{try{const glb=Buffer.concat(chunks);auditGLB(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength));fs.mkdirSync(path.dirname(auditPath),{recursive:true});fs.writeFileSync(path.join(path.dirname(auditPath),req.url.split('/').pop()+'.glb'),glb);res.writeHead(200).end('saved');}catch(e){res.writeHead(400).end(e.message);}});return;
+  }
   if(req.url==='/__infl_result'&&req.method==='POST'){
     let value='';req.on('data',b=>{value+=b;if(value.length>100000)req.destroy();});
     req.on('end',()=>{res.writeHead(200).end('received');finish(value);});return;
@@ -127,7 +135,7 @@ server.listen(0,'127.0.0.1',async()=>{
     const result=await completed;
     if(!result.startsWith('PASS_INFLATE_BROWSER\n'))throw Error(result);
     console.log('REAL_MASCOT_RESULTS',result.slice('PASS_INFLATE_BROWSER\n'.length));
-    if(!fs.existsSync(auditPath))throw Error('Missing visual audit PNG');
+    if(!fs.existsSync(auditPath)||!["polar_bear","highland_cow"].every(n=>fs.existsSync(path.join(path.dirname(auditPath),n+".glb"))))throw Error("Missing visual audit or real GLB files");
     console.log('PASS_INFLATE_BROWSER: polar bear + highland cow, 64/128px topology, head, motion, GLB and contact sheet');
   }catch(e){console.error(e.message,stderr.slice(-1200));process.exitCode=1;}
   finally{
