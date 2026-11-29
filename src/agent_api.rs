@@ -1045,9 +1045,7 @@ pub fn process_stdio_mcp_line(line: &str) -> Option<String> {
             .and_then(|s| s.as_str())
             .map(|s| s.trim())
             .filter(|s| !s.is_empty());
-        if v.get("id").is_none() {
-            return None;
-        }
+        v.get("id")?;
         let (msg, is_error) = if std::net::TcpStream::connect_timeout(
             &"127.0.0.1:3721".parse().unwrap(),
             std::time::Duration::from_millis(150),
