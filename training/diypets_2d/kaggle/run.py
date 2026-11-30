@@ -66,6 +66,7 @@ def main(payload, config):
         matches=list(Path('/kaggle/input').rglob('ckpt_latest.pt'))
         if len(matches)!=1: raise RuntimeError('resume requires exactly one attached ckpt_latest.pt')
         args.extend(['--resume',matches[0]])
+    if config.get('warm_start'): args.append('--warm-start')
     # Trainer gets a bounded grace period for its final atomic checkpoint.
     try: run(*args,until=min(end,deadline+120))
     except subprocess.TimeoutExpired:
@@ -82,7 +83,7 @@ def main(payload, config):
     except (subprocess.SubprocessError,OSError,RuntimeError) as exc:
         print('Final visual audit incomplete:',str(exc),flush=True)
         (work/'final_audit_failure.json').write_text(json.dumps({'reason':str(exc)}))
-    archive_previews(work,'final')
+    if (work/'val_final.png').is_file(): archive_previews(work,'final')
     # FP32 is a temporary parity reference; never publish it in /kaggle/working.
     try:
         run(sys.executable,src/'03_export_onnx.py','--checkpoint',ck,'--sprites',sprites,'--output',work,'--fp32-temp',root/'diypets-2d-pro-fp32.onnx',until=end-30)
