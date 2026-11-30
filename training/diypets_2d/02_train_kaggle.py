@@ -13,6 +13,7 @@ from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
 from flow_matching import JiTFlowMatchingLoss,sample_animation_heun
 from dataclasses import asdict
 from datetime import timedelta
+from pilot_utils import archive_previews,output_budget,update_nonfinite
 from training_utils import augment,ms_ssim_loss,gradient_magnitude,update_ema
 
 def rgba(a): return torch.from_numpy(np.array(a,dtype=np.uint8,copy=True)).permute(2,0,1).float()/255
@@ -93,34 +94,55 @@ def sprite_frame(path):
     canvas=Image.new('RGBA',(128,128)); canvas.paste(im,((128-im.width)//2,112-im.height)); return rgba(canvas)
 
 def train(a):
-    world=int(os.environ.get('WORLD_SIZE','1')); rank=int(os.environ.get('RANK','0')); local=int(os.environ.get('LOCAL_RANK','0')); cuda=torch.cuda.is_available(); device=torch.device('cuda',local) if cuda else torch.device('cpu')
+    os.environ.setdefault('NCCL_IB_DISABLE','1')
+    os.environ.setdefault('TORCH_NCCL_ASYNC_ERROR_HANDLING','1')
+    os.environ.setdefault('OMP_NUM_THREADS','2')
+    world=int(os.environ.get('WORLD_SIZE','1')); rank=int(os.environ.get('RANK','0')); local=int(os.environ.get('LOCAL_RANK','0'))
+    cuda=torch.cuda.is_available(); device=torch.device('cuda',local) if cuda else torch.device('cpu')
     if cuda: torch.cuda.set_device(local)
-    if world>1: dist.init_process_group('nccl' if cuda else 'gloo',timeout=timedelta(hours=2))
+    torch.set_num_threads(2)
+    try:
+        if world>1: dist.init_process_group('nccl' if cuda else 'gloo',timeout=timedelta(minutes=20))
+        _train(a,world,rank,local,cuda,device)
+        if cuda: torch.cuda.synchronize(device)
+    finally:
+        if dist.is_initialized(): dist.destroy_process_group()
+
+def _train(a,world,rank,local,cuda,device):
     torch.manual_seed(a.seed); random.seed(a.seed+rank); np.random.seed(a.seed+rank)
-    cfg=DIYPets2DProConfig(); raw=DIYPets2DPro(cfg).to(device); ema=copy.deepcopy(raw).eval().requires_grad_(False) if rank==0 else None
+    cfg=DIYPets2DProConfig(); raw=DIYPets2DPro(cfg).to(device)
+    ema=copy.deepcopy(raw).eval().requires_grad_(False) if rank==0 else None
+    # The launcher pre-caches DINO; sequential rank loading also protects
+    # direct torchrun invocations from a shared cache download race.
     if world>1 and rank!=0: dist.barrier()
     bridge=DINOv2SemanticBridge(cfg.dino_dim,True).to(device).eval()
     if world>1 and rank==0: dist.barrier()
     criterion=JiTFlowMatchingLoss().to(device)
-    # Fixed validation objective: annealing REPA must not make best-EMA comparisons artificially easier.
     val_criterion=JiTFlowMatchingLoss(w_repa=0.,cfg_drop_prob=0.).to(device).eval()
     print('rank',rank,'student parameters',sum(p.numel() for p in raw.parameters()),'frozen teacher parameters',sum(p.numel() for p in bridge.parameters()),flush=True)
-    opt=torch.optim.AdamW(raw.parameters(),lr=a.lr,betas=(.9,.95),weight_decay=.01); scaler=torch.amp.GradScaler('cuda',enabled=cuda); start=0; offset=0; best=float('inf')
+    opt=torch.optim.AdamW(raw.parameters(),lr=a.lr,betas=(.9,.95),weight_decay=.01)
+    scaler=torch.amp.GradScaler('cuda',enabled=cuda)
+    ds=Sprites(a.dataset); val=Sprites(a.dataset,True)
+    sampler=DistributedSampler(ds,num_replicas=world,rank=rank,shuffle=True,seed=a.seed)
+    # A changed external dataset can change offsets; never silently resume
+    # into a different sample order.
+    digest=hashlib.sha256()
+    for path,key,m in ds.items: digest.update(json.dumps([path.name,key,m],sort_keys=True).encode())
+    fingerprint=digest.hexdigest()
+    out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
+    deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
+    start=offset=steps=0; best=float('inf'); micro=min(a.microbatch,a.batch)
     resume=a.resume or ('/kaggle/input/diypets-2d-train/ckpt_latest.pt' if Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt').is_file() else None)
     if resume:
         ck=torch.load(resume,map_location='cpu',weights_only=True)
-        if ck.get('schema_version')!=3: raise ValueError('checkpoint is not a Pro schema-3 checkpoint')
-        best=ck.get('best_val',float('inf'))
-        raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler']); start=ck['epoch']; offset=ck.get('batch_offset',0)
-        if ema is not None: ema.load_state_dict(ck.get('ema',ck['model']))
-        print('Resume:',resume,'epoch',start,'batch',offset,flush=True)
-    # Manual DDP gradient reduction after local accumulation avoids deadlock
-    # if one rank hits OOM before the other rank enters a gradient collective.
-    ds=Sprites(a.dataset); val=Sprites(a.dataset,True); sampler=DistributedSampler(ds,num_replicas=world,rank=rank,shuffle=True,seed=a.seed)
-    out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
-    deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
-    effective=min(a.batch,int(ck.get('effective_batch',a.batch))) if resume else a.batch; micro=min(a.microbatch,effective)
-    if resume: del ck
+        if ck.get('schema_version')!=3 or 'optimizer' not in ck: raise ValueError('resumable Pro checkpoint required')
+        if ck.get('dataset_fingerprint') not in (None,fingerprint) or ck.get('effective_batch',a.batch)!=a.batch: raise ValueError('resume dataset/batch mismatch; preserve previous dataset order')
+        raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler'])
+        start=ck['epoch']; offset=ck.get('batch_offset',0); best=ck.get('best_val',float('inf')); steps=ck.get('steps',0)
+        micro=min(micro,ck.get('microbatch',micro))
+        if ema is not None: ema.load_state_dict(ck['ema'])
+        del ck
+        print('Resume',resume,'epoch',start,'batch',offset,flush=True)
     def any_rank(flag):
         t=torch.tensor(int(flag),device=device)
         if world>1: dist.all_reduce(t,op=dist.ReduceOp.MAX)
@@ -128,56 +150,94 @@ def train(a):
     def save(epoch,batch_offset=0,name='ckpt_latest.pt'):
         if rank!=0: return
         tmp=out/(name+'.tmp')
-        torch.save(dict(epoch=epoch,batch_offset=batch_offset,model=raw.state_dict(),ema=ema.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=effective,actions=list(ACTIONS),schema_version=3,config=asdict(cfg),best_val=best),tmp); os.replace(tmp,out/name)
-    stopped=False
+        common=dict(epoch=epoch,ema=ema.state_dict(),actions=list(ACTIONS),schema_version=3,config=asdict(cfg),best_val=best,steps=steps)
+        # Best is inference-only FP32 EMA, not a second ~2GB optimizer checkpoint.
+        if name=='ckpt_latest.pt':
+            common.update(batch_offset=batch_offset,model=raw.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=a.batch,microbatch=micro,dataset_fingerprint=fingerprint)
+        try: torch.save(common,tmp); os.replace(tmp,out/name)
+        finally: tmp.unlink(missing_ok=True)
+    def diag(reason,epoch,batch,streak):
+        if rank==0:
+            (out/'training_diagnostic.json').write_text(json.dumps(dict(reason=reason,epoch=epoch,batch=batch,nonfinite_streak=streak,successful_steps=steps),indent=2))
+    def audit(epoch,early=False):
+        if rank!=0 or time.time()>=deadline: return
+        from visual_audit import visual_audit
+        # Rank 1 is waiting at a collective: reserve <20min for audit.
+        if cuda: torch.cuda.empty_cache()
+        visual_audit(ema,bridge,a.sprites,out,epoch,device,lock=not a.no_palette_lock,deadline=min(deadline,time.time()+480),early=early)
+        if not early: archive_previews(out,epoch)
+        print('output budget',output_budget(out),flush=True)
+    streak=0; stopped=False; last_save=time.time(); session_steps=0; pilot_logged=False; session_start=time.monotonic()
     for epoch in range(start,a.epochs):
-        raw.train(); totals=torch.zeros(2,device=device); sampler.set_epoch(epoch)
+        raw.train(); criterion.train(); sampler.set_epoch(epoch); epoch_start=time.monotonic()
+        totals=torch.zeros(2,device=device)
         warm=max(1,math.ceil(a.epochs*.05)); lr=a.lr*((epoch+1)/warm if epoch<warm else .5*(1+math.cos(math.pi*(epoch-warm)/max(1,a.epochs-warm))))
-        criterion.train()
         for g in opt.param_groups: g['lr']=lr
-        # Keep the physical loader batch fixed so resume offsets remain stable.
         dl=DataLoader(ds,batch_size=a.batch,sampler=sampler,num_workers=a.workers,pin_memory=cuda,drop_last=False,generator=torch.Generator().manual_seed(a.seed+epoch*world+rank))
         for bi,batch in enumerate(dl):
             if epoch==start and bi<offset: continue
             if any_rank(time.time()>=deadline):
-                save(epoch,bi); stopped=True; break
-            begin=0
-            while begin<len(batch[0]):
-                opt.zero_grad(set_to_none=True); failed=False; local_loss=0.
-                n=min(effective,len(batch[0])-begin)
+                if steps: save(epoch,bi)
+                diag('session_deadline',epoch,bi,streak); stopped=True; break
+            step_start=time.monotonic()
+            while True:
+                opt.zero_grad(set_to_none=True); oom=False; bad=False; local_loss=0.; n=len(batch[0])
                 try:
-                    # Effective batch 16 sequences/GPU, memory-bounded microbatches.
-                    for lo in range(begin,begin+n,micro):
-                        sub=tuple(v[lo:min(lo+micro,begin+n)] for v in batch)
+                    for lo in range(0,n,micro):
+                        sub=tuple(v[lo:min(lo+micro,n)] for v in batch)
                         with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda): loss=forward(raw,sub,device,bridge,criterion,epoch,a.epochs)
-                        if not torch.isfinite(loss): raise FloatingPointError('nonfinite loss')
+                        if not torch.isfinite(loss): bad=True; break
                         weight=len(sub[0])/n; scaler.scale(loss*weight).backward(); local_loss+=float(loss.detach())*weight
-                except torch.cuda.OutOfMemoryError:
-                    failed=True
-                if any_rank(failed):
+                except torch.cuda.OutOfMemoryError: oom=True
+                if any_rank(oom):
                     opt.zero_grad(set_to_none=True)
                     if cuda: torch.cuda.empty_cache()
-                    if micro>1: micro=max(1,micro//2)
-                    elif effective>8: effective=8
-                    else: raise RuntimeError('OOM at minimum microbatch')
-                    print('Coordinated OOM backoff:',effective,micro,flush=True); continue
-                # All ranks successfully completed backward. Synchronize gradients.
-                if world>1:
-                    # Bounded collectives avoid an extra full-size gradient allocation.
-                    for p in raw.parameters():
-                        if p.grad is None: raise RuntimeError('missing gradient')
-                        dist.all_reduce(p.grad); p.grad.div_(world)
-                scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(raw.parameters(),1)
-                old_scale=scaler.get_scale(); scaler.step(opt); scaler.update()
-                if ema is not None and scaler.get_scale()>=old_scale: update_ema(ema,raw)
-                totals+=torch.tensor([local_loss,1],device=device)
-                begin+=n
+                    if micro>1: micro=max(1,micro//2); print('Coordinated OOM backoff: microbatch',micro,flush=True); continue
+                    diag('OOM at microbatch 1',epoch,bi,streak)
+                    if steps: save(epoch,bi)
+                    stopped=True; break
+                # All ranks agree before entering gradient collectives.
+                bad=any_rank(bad)
+                if not bad:
+                    missing=any_rank(any(p.grad is None for p in raw.parameters()))
+                    if missing: raise RuntimeError('missing gradient; abort before reduction')
+                    if world>1:
+                        for p in raw.parameters(): dist.all_reduce(p.grad); p.grad.div_(world)
+                    scaler.unscale_(opt)
+                    norm=torch.nn.utils.clip_grad_norm_(raw.parameters(),1)
+                    bad=any_rank(not bool(torch.isfinite(norm)))
+                    if bad and cuda: scaler.update(new_scale=max(scaler.get_scale()/2,1.))
+                if bad:
+                    opt.zero_grad(set_to_none=True); streak=update_nonfinite(streak,True)
+                    if rank==0: print('nonfinite optimizer attempt',streak,'epoch',epoch+1,'batch',bi,flush=True)
+                    if streak>=5:
+                        diag('five_consecutive_nonfinite_attempts',epoch,bi,streak)
+                        if steps: save(epoch,bi)
+                        stopped=True
+                    break
+                scaler.step(opt); scaler.update(); streak=update_nonfinite(streak,False)
+                if ema is not None: update_ema(ema,raw)
+                steps+=1; session_steps+=1; totals+=torch.tensor([local_loss,1],device=device)
+                break
+            if stopped: break
+            if session_steps==10 and streak==0 and not pilot_logged:
+                pilot_logged=True
+                peak=torch.tensor(torch.cuda.max_memory_allocated(device) if cuda else 0,device=device,dtype=torch.int64)
+                if world>1: dist.all_reduce(peak,op=dist.ReduceOp.MAX)
+                elapsed=time.monotonic()-session_start; sec=elapsed/session_steps
+                if rank==0: print(json.dumps(dict(pilot_step=10,step_seconds=time.monotonic()-step_start,mean_step_seconds=sec,peak_vram_bytes=int(peak),projected_minutes_per_epoch=sec*len(dl)/60,projected_hours_80_epochs=sec*len(dl)*80/3600)),flush=True)
+                save(epoch,bi+1); last_save=time.time()
+                if start==0 and epoch==0: audit(1,early=True)
+                if world>1: dist.barrier()
+            if any_rank(time.time()-last_save>=1200):
+                if steps: save(epoch,bi+1)
+                last_save=time.time()
             if bi%25==0 and rank==0: print('epoch',epoch+1,'batch',bi,'loss',local_loss,'lr',lr,flush=True)
-        if stopped:
-            print('Graceful time guard reached; checkpoint saved',flush=True); break
+        if stopped: break
         if world>1: dist.all_reduce(totals)
         if rank==0:
-            save(epoch+1)
+            if not steps: raise RuntimeError('No finite optimizer steps')
+            save(epoch+1); last_save=time.time()
             ema.eval(); losses=[]
             vl=DataLoader(val,batch_size=1,num_workers=0,pin_memory=cuda)
             with torch.no_grad(),torch.random.fork_rng(devices=[local] if cuda else []):
@@ -186,24 +246,22 @@ def train(a):
                     if time.time()>=deadline: break
                     with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda):
                         loss=forward(ema,batch,device,bridge,val_criterion,epoch,a.epochs)
+                    if not torch.isfinite(loss): diag('nonfinite_validation',epoch,i,streak); break
                     losses.append(float(loss))
                     if i+1>=a.val_batches: break
             if losses:
-                score=float(np.mean(losses)); report=dict(epoch=epoch+1,train_loss=(totals[0]/totals[1].clamp_min(1)).item(),val_loss=score,lr=lr,effective_batch_per_gpu=effective,microbatch=micro,peak_vram_bytes=torch.cuda.max_memory_allocated(device) if cuda else 0); print(json.dumps(report),flush=True)
+                score=float(np.mean(losses)); report=dict(epoch=epoch+1,train_loss=(totals[0]/totals[1].clamp_min(1)).item(),val_loss=score,lr=lr,effective_batch_per_gpu=a.batch,microbatch=micro,minutes_per_epoch=(time.monotonic()-epoch_start)/60,peak_vram_bytes=torch.cuda.max_memory_allocated(device) if cuda else 0)
+                print(json.dumps(report),flush=True)
                 with (out/'metrics.jsonl').open('a') as f: f.write(json.dumps(report)+'\n')
                 if len(losses)==min(a.val_batches,len(vl)) and score<best:
                     best=score; save(epoch+1,name='ckpt_best_ema.pt')
                 save(epoch+1)
-            if (epoch+1)%5==0 and time.time()<deadline:
-                from visual_audit import visual_audit
-                visual_audit(ema,bridge,a.sprites,out,epoch+1,device,lock=not a.no_palette_lock,deadline=deadline)
+            if epoch==0 or (epoch+1)%5==0: audit(epoch+1)
         if world>1: dist.barrier()
-        if any_rank(time.time()>=deadline): stopped=True; break
-    if rank==0 and not (out/'ckpt_latest.pt').exists(): save(start,offset)
-    if rank==0 and not (out/'ckpt_best_ema.pt').exists():
-        # No completed validation in this session; latest is not a validated best.
-        print('No validated best EMA checkpoint in this session; exporting latest EMA',flush=True)
-    if world>1: dist.destroy_process_group()
+        last_save=time.time()
+        if any_rank(time.time()>=deadline): break
+    if rank==0 and steps and not (out/'ckpt_latest.pt').exists(): save(start,offset)
+    if rank==0: print('Training stopped; successful optimizer steps:',steps,flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=2); p.add_argument('--workers',type=int,default=4); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=10.5); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
+    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=2); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
