@@ -81,6 +81,7 @@ def audit(output, count=216, seed=1729):
     (output/'gap_audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2),flush=True)
     if totals['unwanted_holes'] != 0: raise AssertionError('unwanted_pinholes != 0')
+    if totals['frames_with_multiple_opaque_islands'] != 0: raise AssertionError('multiple_islands != 0')
     return report
 
 if __name__=='__main__':
