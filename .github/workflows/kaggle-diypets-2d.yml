@@ -70,6 +70,13 @@ jobs:
           name: onnx-validation
           path: /tmp/diypets-onnx/
           if-no-files-found: warn
+      - name: Verify Kaggle CLI dependencies (no authentication or submission)
+        run: |
+          python -m venv /tmp/diypets-kaggle-cli
+          source /tmp/diypets-kaggle-cli/bin/activate
+          python -m pip install -U kaggle six
+          python -c "import six; print('six', six.__version__)"
+          kaggle --version
       - name: Test self-contained kernel bundle
         run: |
           python training/diypets_2d/kaggle/build_kernel.py --username ci-test
@@ -112,7 +119,9 @@ jobs:
             echo "::error::Missing KAGGLE_USERNAME or KAGGLE_API_TOKEN repository secret"
             exit 1
           fi
-          python -m pip install -U kaggle
+          python -m pip install -U kaggle six
+          python -c "import six; print('six', six.__version__)"
+          kaggle --version
           python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --resume-dataset "$RESUME_DATASET"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
