@@ -7,7 +7,7 @@ from scipy.ndimage import binary_dilation, binary_fill_holes, label, generate_bi
 
 CROSS = generate_binary_structure(2, 1)
 
-def classify_gaps(parts, torso_center_y):
+def classify_gaps(parts, torso_center_y, return_defects=False):
     """Four-connected holes: arches must be >=12px, below torso center,
     outside head/torso scanline interiors, and touch two distinct leg IDs.
     All other holes are conservatively classified as defects."""
@@ -19,6 +19,7 @@ def classify_gaps(parts, torso_center_y):
     components, n = label(holes, structure=CROSS)
     c = Counter(enclosed_components=int(n), enclosed_pixels=int(holes.sum()), legitimate_arches=0,
                 unwanted_holes=0, micro_pinholes=0, other_unwanted_holes=0, arch_pixels=0, unwanted_pixels=0)
+    defects=np.zeros_like(opaque)
     if n:
         core = np.zeros_like(opaque)
         for group in ((1,), (2,3,4)):
@@ -33,11 +34,25 @@ def classify_gaps(parts, torso_center_y):
             if arch:
                 c['legitimate_arches'] += 1; c['arch_pixels'] += area
             else:
+                defects |= h
                 c['unwanted_holes'] += 1; c['unwanted_pixels'] += area
                 c['micro_pinholes' if area<12 else 'other_unwanted_holes'] += 1
     assert c['enclosed_components']==c['legitimate_arches']+c['unwanted_holes']
     assert c['enclosed_pixels']==c['arch_pixels']+c['unwanted_pixels']
-    return dict(c)
+    return (dict(c),defects) if return_defects else dict(c)
+
+def seal_defects(rgba, parts, torso_center_y):
+    """Fill only classified defects with nearest opaque color and semantic label."""
+    from scipy.ndimage import distance_transform_edt
+    rgba=rgba.copy(); parts=parts.copy()
+    for _ in range(8):
+        counts,defects=classify_gaps(parts,torso_center_y,True)
+        if not counts['unwanted_holes']: return rgba,parts
+        nearest=distance_transform_edt(parts==0,return_distances=False,return_indices=True)
+        y,x=nearest[:,defects]
+        rgba[defects]=rgba[y,x]; parts[defects]=parts[y,x]
+    if classify_gaps(parts,torso_center_y)['unwanted_holes']: raise RuntimeError('unwanted_pinholes != 0')
+    return rgba,parts
 
 def audit(output, count=216, seed=1729):
     if count<1: raise ValueError('count must be positive')
@@ -58,12 +73,14 @@ def audit(output, count=216, seed=1729):
                          frames_with_multiple_opaque_islands=int((sizes>=2).sum()>1))
                 totals.update(m); by_action[action].update(m)
             if (i,action) in selected: previews.append(d.sample(c,action,'pixel',0))
+    totals['unwanted_pinholes']=totals['unwanted_holes']
     report=dict(identities=count,seed=seed,style='pixel',phases_per_action=8,min_arch_area_px=12,connectivity=4,
-                historical_frames_with_enclosed_gaps=1129 if count==216 and seed==1729 else None,
+                historical_frames_with_enclosed_gaps=1129,
                 totals=dict(totals),by_action={a:dict(v) for a,v in by_action.items()})
     d.qa(previews,output/'dataset_qa_preview.png')
     (output/'gap_audit.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(report,indent=2),flush=True)
+    if totals['unwanted_holes'] != 0: raise AssertionError('unwanted_pinholes != 0')
     return report
 
 if __name__=='__main__':
