@@ -23,7 +23,13 @@ def main(payload, config):
         generator.extend(['--external','--registry',src/'asset_registry.json'])
     except (subprocess.SubprocessError,OSError) as exc:
         print('Optional Blender/acquisition dependencies unavailable; original procedural dataset only:',str(exc),flush=True)
-    subprocess.run([str(x) for x in generator],cwd=root,env=env if '--external' in generator else None,check=True)
+    try:
+        subprocess.run([str(x) for x in generator],cwd=root,env=env if '--external' in generator else None,check=True,timeout=2700)
+    except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
+        if '--external' not in generator: raise
+        print('External factory failed; rebuild clean procedural dataset',flush=True)
+        shutil.rmtree(data,ignore_errors=True)
+        run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'])
     for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png'):
         shutil.copy2(data/name,work/name)
     args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch']]
