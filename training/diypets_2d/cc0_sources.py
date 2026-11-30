@@ -22,12 +22,15 @@ class Links(HTMLParser):
 
 def get(url,limit=LIMIT):
     if urllib.parse.urlparse(url).scheme!='https': raise ValueError('HTTPS required')
-    req=urllib.request.Request(url,headers={'User-Agent':'DIYPets-CC0-Factory/1.0'})
-    with urllib.request.urlopen(req,timeout=30) as r:
-        if urllib.parse.urlparse(r.geturl()).scheme!='https': raise ValueError('insecure redirect')
-        data=r.read(limit+1)
-    if len(data)>limit: raise ValueError('download limit exceeded')
-    return data
+    import requests
+    data=bytearray()
+    with requests.get(url,headers={'User-Agent':'DIYPets-CC0-Factory/1.0'},timeout=(10,30),stream=True) as r:
+        r.raise_for_status()
+        if any(urllib.parse.urlparse(x.url).scheme!='https' for x in [*r.history,r]): raise ValueError('insecure redirect')
+        for chunk in r.iter_content(65536):
+            data.extend(chunk)
+            if len(data)>limit: raise ValueError('download limit exceeded')
+    return bytes(data)
 
 def page_cc0(url):
     raw=get(url,2_000_000); s=raw.decode('utf-8','replace'); parser=Links(); parser.feed(s)
