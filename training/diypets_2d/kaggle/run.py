@@ -1,50 +1,76 @@
-"""Kaggle entry script; build_kernel.py appends a self-contained code payload."""
-import base64, io, os, shutil, subprocess, sys, zipfile, time
+"""Single-process preparation, bounded pilot, and lean Kaggle outputs."""
+import base64, io, os, shutil, subprocess, sys, zipfile, time, json
 from pathlib import Path
 
 def main(payload, config):
+    # Must precede torch import and NCCL initialization.
+    os.environ.update(NCCL_IB_DISABLE='1',TORCH_NCCL_ASYNC_ERROR_HANDLING='1',OMP_NUM_THREADS='2',MKL_NUM_THREADS='2')
     import torch
-    deadline=time.time()+10.5*3600
+    hours=float(os.environ.get('MAX_SESSION_HOURS',config.get('hours',3.0)))
+    if not .5<=hours<=10.5: raise ValueError('MAX_SESSION_HOURS must be in [0.5,10.5]')
+    end=time.time()+hours*3600
+    # Reserve at least 20 minutes (30 on the normal pilot) for full EMA export.
+    deadline=end-min(1800,max(1200,hours*3600*.2))
     os.environ['DIYPETS_DEADLINE']=str(deadline)
     if torch.cuda.device_count()!=2 or any('T4' not in torch.cuda.get_device_name(i) for i in range(2)):
-        raise RuntimeError('This run requires exactly two T4 GPUs; refusing to silently train on another accelerator')
+        raise RuntimeError('Exactly two T4 GPUs required')
+    print('GPU inventory:',[torch.cuda.get_device_name(i) for i in range(2)],'session hours',hours,flush=True)
     work=Path('/kaggle/working'); work.mkdir(exist_ok=True)
-    root=Path('/kaggle/temp/diypets'); root.mkdir(parents=True,exist_ok=True)
+    root=Path('/tmp/diypets_data'); root.mkdir(parents=True,exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(base64.b64decode(payload))) as z:
         for member in z.infolist():
             if not (root/member.filename).resolve().is_relative_to(root.resolve()): raise ValueError('unsafe bundle path')
         z.extractall(root)
     src=root/'training/diypets_2d'; data=root/'dataset'; sprites=root/'docs/sprites'
-    def run(*args): subprocess.run([str(x) for x in args],cwd=root,check=True)
-    # Optional acquisition dependencies isolated from PyTorch's environment.
-    deps=root/'cc0deps'; env=dict(os.environ); env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
-    generator=[sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1']
+    sys.path.insert(0,str(src))
+    from pilot_utils import run_bounded,merge_external,output_budget
+    os.environ['TORCH_HOME']=str(root/'torch_cache')
+    def run(*args,until=deadline,env=None):
+        run_bounded(args,timeout=until-time.time(),cwd=root,env=env)
+    # Complete teacher download before workers start. No CUDA context here.
+    run(sys.executable,'-c',"import sys; sys.path.insert(0,"+repr(str(src))+"); from model_pro import DINOv2SemanticBridge; m=DINOv2SemanticBridge(); print('Pretrained DINOv2 cached:',sum(p.numel() for p in m.parameters()),flush=True)",until=min(deadline,time.time()+300))
+    # Install export packages before training; no install may consume reserved export time.
+    run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2','onnxconverter-common>=1.14,<2',until=min(deadline,time.time()+300))
+    # External acquisition AND rendering are optional and isolated in a separate
+    # process group. A timeout never forces procedural data to be regenerated.
+    deps=root/'cc0deps'; external=root/'external'; env=dict(os.environ)
+    env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
+    env['HOME']=str(root/'external_home'); Path(env['HOME']).mkdir(exist_ok=True)
+    ext_end=min(deadline,time.time()+300)
+    external_ok=False
     try:
-        subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--target',str(deps),'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6'],check=True,timeout=360)
-        subprocess.run([sys.executable,'-c',"import bpy, objaverse, gdown; print(\'Headless Blender\', bpy.app.version_string)"],env=env,check=True,timeout=60)
-        generator.extend(['--external','--registry',src/'asset_registry.json'])
+        run(sys.executable,'-m','pip','install','--disable-pip-version-check','--target',deps,'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6','requests',until=ext_end,env=env)
+        run(sys.executable,'-c',"import bpy, objaverse, gdown; print('Headless Blender',bpy.app.version_string)",until=ext_end,env=env)
+        run(sys.executable,src/'01_build_cc0_dataset.py','--output',external,'--count',0,'--palettes',1,'--external','--registry',src/'asset_registry.json',until=ext_end,env=env)
+        external_ok=True
     except (subprocess.SubprocessError,OSError) as exc:
-        print('Optional Blender/acquisition dependencies unavailable; original procedural dataset only:',str(exc),flush=True)
-    try:
-        subprocess.run([str(x) for x in generator],cwd=root,env=env if '--external' in generator else None,check=True,timeout=7200)
-    except (subprocess.CalledProcessError,subprocess.TimeoutExpired):
-        if '--external' not in generator: raise
-        print('External factory failed; rebuild clean procedural dataset',flush=True)
-        shutil.rmtree(data,ignore_errors=True)
-        run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1')
+        print('External stage unavailable or exceeded 300s; using procedural-only:',str(exc),flush=True)
+        shutil.rmtree(external,ignore_errors=True)
+    run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1')
+    if external_ok: merge_external(data,external)
     for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png','source_counts.json'):
         shutil.copy2(data/name,work/name)
-    args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch']]
+    print('Dataset source counts:',(data/'source_counts.json').read_text(),flush=True)
+    args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch'],'--workers',2,'--hours',hours]
     auto=Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt')
     if auto.is_file(): args.extend(['--resume',auto])
     elif config['resume']:
         matches=list(Path('/kaggle/input').rglob('ckpt_latest.pt'))
         if len(matches)!=1: raise RuntimeError('resume requires exactly one attached ckpt_latest.pt')
         args.extend(['--resume',matches[0]])
-    # Install export dependencies before training so the time guard reserves export time.
-    run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2','onnxconverter-common>=1.14,<2')
-    run(*args)
-    # Prefer independently validated EMA, otherwise export the latest EMA.
-    best=work/'ckpt_best_ema.pt'; ck=best if best.is_file() else work/'ckpt_latest.pt'
-    print('Exporting Pro EMA from',ck,flush=True)
-    run(sys.executable,src/'03_export_onnx.py','--checkpoint',ck,'--sprites',sprites,'--output',work)
+    # Trainer gets a bounded grace period for its final atomic checkpoint.
+    try: run(*args,until=min(end,deadline+120))
+    except subprocess.TimeoutExpired:
+        print('Training subprocess exceeded grace; preserving last atomic checkpoint',flush=True)
+        (work/'launcher_timeout.json').write_text(json.dumps({'stage':'train','reason':'deadline exceeded'}))
+    best=work/'ckpt_best_ema.pt'; latest=work/'ckpt_latest.pt'
+    if not latest.is_file(): raise RuntimeError('No completed training checkpoint; do not claim a successful pilot')
+    ck=best if best.is_file() else latest
+    # FP32 is a temporary parity reference; never publish it in /kaggle/working.
+    try:
+        run(sys.executable,src/'03_export_onnx.py','--checkpoint',ck,'--sprites',sprites,'--output',work,'--fp32-temp',root/'diypets-2d-pro-fp32.onnx',until=end-30)
+    except (subprocess.SubprocessError,OSError) as exc:
+        print('Export did not complete; preserving checkpoint:',str(exc),flush=True)
+        (work/'diypets-2d-pro-fp16.onnx').unlink(missing_ok=True)
+        (work/'export_failure.json').write_text(json.dumps({'reason':str(exc)}))
+    print('Final output budget:',output_budget(work),flush=True)
