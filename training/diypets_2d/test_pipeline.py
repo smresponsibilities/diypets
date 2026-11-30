@@ -68,3 +68,34 @@ def test_triangle_occlusion_and_hidden_torso():
     assert np.array_equal(f[:,:,3],t[:,:,3]) and np.any(t[:,:,3])
     label=role('RearLeg.L',np.array([-.2,.2,.1]),np.zeros(3),1)
     assert type(label) is int and label==7
+
+def test_gap_classification_threshold_and_anatomy():
+    from audit_gaps import classify_gaps
+    # 12-pixel arch enclosed by two different legs, below torso center.
+    mask=np.zeros((24,24),np.uint8)
+    mask[10:16,5:11]=5; mask[10:16,10:12]=7
+    mask[11:14,6:10]=0
+    a=classify_gaps(mask,9)
+    assert a['legitimate_arches']==1 and a['arch_pixels']==12
+    assert a['unwanted_holes']==0
+    # Area 11 is a defect regardless of limb region.
+    mask[11,6]=5
+    a=classify_gaps(mask,9)
+    assert a['micro_pinholes']==1 and a['legitimate_arches']==0
+    # Large head or torso hole is not an arch.
+    for part in (1,2):
+        mask=np.zeros((24,24),np.uint8); mask[4:13,4:13]=part
+        mask[6:10,6:10]=0
+        a=classify_gaps(mask,3)
+        assert a['other_unwanted_holes']==1 and a['legitimate_arches']==0
+    # Exterior-connected gap is not a hole.
+    mask[6:10,:7]=0
+    assert classify_gaps(mask,3)['enclosed_components']==0
+
+def test_gap_audit_preview(tmp_path):
+    from audit_gaps import audit
+    report=audit(tmp_path,count=8)
+    assert report['totals']['frames']==8*3*8
+    assert report['totals']['enclosed_components']==report['totals']['legitimate_arches']+report['totals']['unwanted_holes']
+    assert Image.open(tmp_path/'dataset_qa_preview.png').size==(512,2560)
+    assert json.loads((tmp_path/'gap_audit.json').read_text())==report
