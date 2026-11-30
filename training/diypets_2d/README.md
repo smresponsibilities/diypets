@@ -27,9 +27,15 @@ independent legal guarantee; inspect the manifest before redistribution.
 The built-in mascots are intended as original CC0 data. No repository
 sprites participate in the training dataset; they are audit inputs only.
 Review dataset_qa_preview.png and LICENSE_MANIFEST.json before using weights.
-Procedural geometric simplification and anatomically enclosed gaps remain
-quality limitations; the output invariant metrics are diagnostic, not a
-guarantee that learned output is valid.
+Procedural geometric simplification remains a quality limitation. Run
+`python training/diypets_2d/audit_gaps.py --output qa` to reproduce the full
+216-identity, 5,184-frame pixel-art QA cohort. Four-connected enclosed components
+are classified as limb arches only when area >=12 pixels, entirely below the
+projected torso center, outside semantic head/torso scanline interiors, and
+adjacent to at least two leg classes. All other components are unwanted holes.
+The audit reports component, pixel, and affected-frame counts separately; the
+historical 1,129 was affected frames, not hole components. These are heuristic
+quality metrics, not a guarantee that learned output is valid.
 
 ## Local validation
 ```sh
@@ -45,10 +51,16 @@ to avoid unsupported CPU ConvInteger kernels. Model size and parity targets
 must be measured, not assumed. The smoke export uses random weights.
 
 ## Kaggle Free run
-Create repository Actions secrets `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` (new Kaggle API token, not the legacy key). The workflow
-is configured for manual dispatch; GitHub requires the workflow to be on the
-default branch for the Run workflow UI. This branch must not be merged without
-review. Alternatively from a clean feature-branch checkout with the Kaggle CLI:
+Create repository Actions secrets `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` (new Kaggle API token, not the legacy key). On the same-repository draft PR from `feat/diypets-2d-model` to `main`, add the
+`run-kaggle` label from GitHub Mobile to request training (create the repository
+label first if absent). Removing and re-adding it requests another run.
+Opening or synchronizing the PR runs CPU validation only; the label event runs
+CPU validation again and launches only on success. Forks and unrelated labels
+cannot launch. Label defaults are 20 total epochs, 216 identities, batch 4,
+no resume dataset. CI publishes `dataset-qa` and `onnx-validation` artifacts,
+including available diagnostics on failure. Manual dispatch remains available
+where GitHub permits it; no merge is required for the PR-label path. Do not
+merge without review. Alternatively from a clean feature-branch checkout:
 ```sh
 python -m pip install -U kaggle
 # Set KAGGLE_API_TOKEN securely in your environment before pushing.
