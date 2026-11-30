@@ -240,11 +240,12 @@ def _train(a,world,rank,local,cuda,device):
             if not steps: raise RuntimeError('No finite optimizer steps')
             save(epoch+1); last_save=time.time()
             ema.eval(); losses=[]
+            val_deadline=min(deadline,time.time()+300)
             vl=DataLoader(val,batch_size=1,num_workers=0,pin_memory=cuda)
             with torch.no_grad(),torch.random.fork_rng(devices=[local] if cuda else []):
                 torch.manual_seed(4242)
                 for i,batch in enumerate(vl):
-                    if time.time()>=deadline: break
+                    if time.time()>=val_deadline: break
                     with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda):
                         loss=forward(ema,batch,device,bridge,val_criterion,epoch,a.epochs)
                     if not torch.isfinite(loss): diag('nonfinite_validation',epoch,i,streak); break
