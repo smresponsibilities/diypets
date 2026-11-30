@@ -79,7 +79,7 @@ def sources(registry):
                 digest=hashlib.sha256(data).hexdigest()
                 if e.get('sha256',digest)!=digest: raise ValueError('hash mismatch')
                 v=from_png(data,e)
-                rec=dict(uid='sprite-'+hashlib.sha256(e['page'].encode()).hexdigest(),url=e['url'],
+                rec=dict(uid='sprite-'+hashlib.sha256((e['page']+'|'+e['url']).encode()).hexdigest(),url=e['url'],
                          license='CC0-1.0',license_url=e['page'],license_evidence_sha256=evidence,sha256=digest)
                 yield rec,e['action'],'native',v
             except Exception as exc: print('Sprite skipped',e.get('url'),exc,flush=True)

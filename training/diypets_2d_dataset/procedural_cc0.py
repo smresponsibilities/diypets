@@ -124,3 +124,18 @@ def sequences(c):
     for a in ACTIONS:
         style=STYLES[c['seed']%len(STYLES)]
         yield a,style,sample(c,a,style,0)
+
+def sample(c,action,style,palette):
+    c=dict(c)
+    if palette: c['color'],c['accent']=c['accent'],c['color']
+    rest=geometry(c,'idle',0); g0=normalize(rest,rest)
+    kw=dict(outline=c['outline'],colors=c['colors']); frame0,mask=render(g0,style,**kw); torso,_=render(g0,style,True,**kw)
+    frames=[render(normalize(geometry(c,action,i/8),rest),style,**kw)[0] for i in range(8)]
+    if style.startswith('pixel') or style=='cel':
+        # One exact palette shared by rest, every target phase and torso.
+        colors=np.unique(frame0[frame0[:,:,3]>0,:3],axis=0).astype(np.int32)
+        for img in frames+[torso]:
+            fg=img[:,:,3]>0; pixels=img[fg,:3].astype(np.int32)
+            if len(pixels) and len(colors): img[fg,:3]=colors[((pixels[:,None]-colors[None])**2).sum(2).argmin(1)].astype(np.uint8)
+    return frame0,np.concatenate(frames,axis=1),mask,joints(g0),torso
+
