@@ -32,6 +32,10 @@ def test_dataset_manifest_and_tar(tmp_path):
     a,b=t.Sprites(tmp_path),t.Sprites(tmp_path,True)
     assert {m['uid'] for _,_,m in a.items}.isdisjoint({m['uid'] for _,_,m in b.items})
     assert len(a)+len(b)==12*len(d.ACTIONS)*len(d.STYLES)
+    ref,seq,act,parts,joints,torso=b[0]
+    assert ref.shape==(4,128,128) and seq.shape==(8,4,128,128)
+    assert ref.min()>=-1 and seq.max()<=1 and torso.min()>=-1
+    assert 0<=act<len(d.ACTIONS) and parts.shape==(128,128) and joints.shape==(9,128,128)
 
 def test_invariants():
     f=torch.zeros(2,4,128,128); f[:,3,20:30,20:30]=1; f[:,3,22:25,22:25]=0
@@ -136,3 +140,20 @@ def test_palette_lock_and_strict_metrics():
     assert np.array_equal(locked,ref)
     assert strict_metrics([locked]*8,ref,ref[:,:,3]>0)['strict_pass']
     assert not strict_metrics([locked]*8,ref,np.zeros((128,128),bool))['strict_pass']
+
+def test_pro_temporal_wrap_and_teacher():
+    from model_pro import DIYPets2DProConfig,CircularTemporalAttention,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    torch.set_num_threads(2)
+    cfg=DIYPets2DProConfig.tiny_ci()
+    temporal=CircularTemporalAttention(32,4,8).eval()
+    with torch.no_grad():
+        temporal.proj.weight.normal_(std=.02)
+        x=torch.randn(8,32,4,4); y=temporal(x,8)
+        assert torch.allclose(temporal(x.roll(1,0),8),y.roll(1,0),atol=1e-5)
+    bridge=DINOv2SemanticBridge(cfg.dino_dim,False)
+    assert not bridge.pretrained and all(not p.requires_grad for p in bridge.parameters())
+    assert bridge(torch.zeros(2,4,128,128)).shape==(2,256,128)
+    loss=JiTFlowMatchingLoss()
+    assert loss.compute_repa_weight(0,80)==.5
+    assert loss.compute_repa_weight(80,80)==0
