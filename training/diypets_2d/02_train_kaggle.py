@@ -19,12 +19,13 @@ def heatmaps(j):
 
 class Sprites(Dataset):
     def __init__(self,root,validation=False):
-        self.items=[]; self.root=Path(root); self.validation=validation
+        self.items=[]; self.offsets={}; self.root=Path(root); self.validation=validation
         manifest=json.loads((self.root/'LICENSE_MANIFEST.json').read_text()); allowed={a['uid'] for a in manifest['assets'] if a['license']=='CC0-1.0'}
         if len(allowed)!=len(manifest['assets']): raise ValueError('non-CC0 or duplicate asset in manifest')
         for path in sorted(self.root.glob('shard-*.tar')):
             with tarfile.open(path) as t:
                 for m in t:
+                    if m.isfile(): self.offsets[(path,m.name)]=(m.offset_data,m.size)
                     if m.name.endswith('/meta.json'):
                         meta=json.load(t.extractfile(m)); uid=meta['uid']
                         if uid not in allowed: raise ValueError('unverified asset')
@@ -34,8 +35,9 @@ class Sprites(Dataset):
     def __len__(self): return len(self.items)
     def __getitem__(self,i):
         path,key,m=self.items[i]
-        with tarfile.open(path) as t:
-            def read(name): return t.extractfile(key+'/'+name).read()
+        with path.open('rb') as t:
+            def read(name):
+                offset,size=self.offsets[(path,key+'/'+name)]; t.seek(offset); return t.read(size)
             def img(name): return Image.open(io.BytesIO(read(name)))
             rest=rgba(img('frame_0.png')); strip=rgba(img('frames_0_to_7.png')); parts=torch.from_numpy(np.array(img('part_mask_0.png'),copy=True)).long(); torso=rgba(img('torso_inpaint_0.png')); joints=heatmaps(json.loads(read('joints_0.json')))
         k=i%8 if self.validation else random.randrange(8); l=(k+1)%8
@@ -74,12 +76,16 @@ def invariants(frames):
     masks=frames[:,3].detach().cpu().numpy()>=.5; islands=[]; cracks=[]; bottoms=[]
     for m in masks:
         labels,n=label(m); counts=np.bincount(labels.ravel())[1:]; islands.append(int((counts>=2).sum())); cracks.append(int((binary_fill_holes(m)&~m).sum())); ys=np.where(m)[0]; bottoms.append(int(ys.max()) if len(ys) else -1)
-    return np.array([np.mean(np.array(islands)>1),np.mean(cracks),np.std(bottoms),np.mean(np.array(bottoms)<0)])
+    return np.array([np.mean(np.array(islands)>1),np.mean(cracks),np.std(bottoms),np.mean(np.array(bottoms)<0),np.mean(islands)])
 
 def sprite_frame(path):
     im=Image.open(path).convert('RGBA'); w,h=im.size
     if w==9*h: im=im.crop((0,0,h,h))
-    im.thumbnail((128,128),Image.Resampling.NEAREST); canvas=Image.new('RGBA',(128,128)); canvas.paste(im,((128-im.width)//2,128-im.height)); return rgba(canvas)
+    bounds=im.getchannel('A').getbbox()
+    if not bounds: raise ValueError('empty audit sprite')
+    im=im.crop(bounds); scale=min(72/im.height,120/im.width)
+    im=im.resize((max(1,round(im.width*scale)),max(1,round(im.height*scale))),Image.Resampling.NEAREST)
+    canvas=Image.new('RGBA',(128,128)); canvas.paste(im,((128-im.width)//2,112-im.height)); return rgba(canvas)
 
 @torch.no_grad()
 def audit(model,root,out,epoch,device):
@@ -116,9 +122,17 @@ def train(a):
             raw.eval(); metrics=[]; losses=[]
             with torch.no_grad():
                 for i,batch in enumerate(vl):
-                    loss,f=forward(raw,batch,device); losses.append(loss.item()); metrics.extend(invariants(pair) for pair in f.reshape(-1,2,4,128,128))
+                    loss,f=forward(raw,batch,device); losses.append(loss.item())
+                    # Audit complete 8-phase cycles, not just adjacent training pairs.
+                    if i<min(8,a.val_batches):
+                        rests,acts=batch[0].to(device),batch[1].to(device)
+                        for rest,act in zip(rests,acts):
+                            cycle=[]
+                            for phases in torch.arange(8,device=device).float().div(8).split(4):
+                                cycle.append(raw(coordinates(rest[None].expand(len(phases),-1,-1,-1)),act.expand(len(phases)),phases)[0])
+                            metrics.append(invariants(torch.cat(cycle)))
                     if i+1>=a.val_batches: break
-            mean=np.mean(metrics,axis=0); report=dict(epoch=epoch+1,train_loss=(totals[0]/totals[1]).item(),val_loss=float(np.mean(losses)),multi_island_rate=float(mean[0]),crack_pixels=float(mean[1]),baseline_jitter_px=float(mean[2]),empty_rate=float(mean[3])); print(json.dumps(report),flush=True)
+            mean=np.mean(metrics,axis=0); report=dict(epoch=epoch+1,train_loss=(totals[0]/totals[1]).item(),val_loss=float(np.mean(losses)),multi_island_rate=float(mean[0]),crack_pixels=float(mean[1]),baseline_jitter_px=float(mean[2]),empty_rate=float(mean[3]),mean_opaque_island_count=float(mean[4])); print(json.dumps(report),flush=True)
             with (out/'metrics.jsonl').open('a') as f: f.write(json.dumps(report)+'\n')
             tmp=out/'ckpt_latest.tmp'; torch.save(dict(epoch=epoch+1,model=raw.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict()),tmp); os.replace(tmp,out/'ckpt_latest.pt')
             if (epoch+1)%5==0: audit(raw,a.sprites,out,epoch+1,device)
