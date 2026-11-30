@@ -3,12 +3,13 @@ import argparse,base64,io,json,os,zipfile
 from pathlib import Path
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--username',required=True); p.add_argument('--epochs',type=int,default=20); p.add_argument('--count',type=int,default=216); p.add_argument('--batch',type=int,default=4); p.add_argument('--resume-dataset',default=''); a=p.parse_args()
-    if not 1<=a.epochs<=100 or not 200<=a.count<=1000 or not 1<=a.batch<=8: p.error('invalid training bounds')
+    p=argparse.ArgumentParser(); p.add_argument('--username',required=True); p.add_argument('--epochs',type=int,default=60); p.add_argument('--count',type=int,default=1200); p.add_argument('--batch',type=int,default=32); p.add_argument('--resume-dataset',default=''); a=p.parse_args()
+    if not 1<=a.epochs<=100 or not 200<=a.count<=2000 or not 1<=a.batch<=32: p.error('invalid training bounds')
     if not a.username or '/' in a.username: p.error('invalid Kaggle username')
     kernel=Path(__file__).resolve().parent; root=kernel.parents[2]
-    files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py','cc0_sources.py','blender_assets.py','asset_registry.json')]
-    files.extend(root/'docs/sprites'/x for x in ('polar_bear.png','highland_cow.png'))
+    files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py','cc0_sources.py','blender_assets.py','asset_registry.json','audit_gaps.py','training_utils.py','visual_audit.py')]
+    files.extend(sorted((root/'docs/sprites').glob('*.png')))
+    if len(files)<16: raise ValueError('missing real mascot PNGs')
     archive=io.BytesIO()
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
         for f in files: z.write(f,f.relative_to(root).as_posix())
