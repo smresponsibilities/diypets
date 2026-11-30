@@ -131,7 +131,7 @@ def train(a):
     if cuda: torch.cuda.set_device(local)
     torch.set_num_threads(2)
     try:
-        if world>1: dist.init_process_group('nccl' if cuda else 'gloo',timeout=timedelta(minutes=20))
+        if world>1: dist.init_process_group('nccl' if cuda else 'gloo',timeout=timedelta(minutes=20),**({'device_id':device} if cuda else {}))
         _train(a,world,rank,local,cuda,device)
         if cuda: torch.cuda.synchronize(device)
     finally:
@@ -150,7 +150,7 @@ def _train(a,world,rank,local,cuda,device):
     val_criterion=JiTFlowMatchingLoss(w_repa=0.,cfg_drop_prob=0.).to(device).eval()
     print('rank',rank,'student parameters',sum(p.numel() for p in raw.parameters()),'frozen teacher parameters',sum(p.numel() for p in bridge.parameters()),flush=True)
     opt=torch.optim.AdamW(raw.parameters(),lr=a.lr,betas=(.9,.95),weight_decay=.01)
-    scaler=torch.amp.GradScaler('cuda',enabled=cuda)
+    scaler=torch.amp.GradScaler('cuda',enabled=cuda,init_scale=8192.0)
     ds=Sprites(a.dataset); val=Sprites(a.dataset,True)
     sampler=DistributedSampler(ds,num_replicas=world,rank=rank,shuffle=True,seed=a.seed)
     # A changed external dataset can change offsets; never silently resume
@@ -168,7 +168,8 @@ def _train(a,world,rank,local,cuda,device):
         if ck.get('dataset_fingerprint') not in (None,fingerprint) or ck.get('effective_batch',a.batch)!=a.batch: raise ValueError('resume dataset/batch mismatch; preserve previous dataset order')
         raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler'])
         start=ck['epoch']; offset=ck.get('batch_offset',0); best=ck.get('best_val',float('inf')); steps=ck.get('steps',0)
-        micro=min(micro,ck.get('microbatch',micro))
+        # Re-probe the requested microbatch on resume; old pilot used 2.
+        micro=min(a.microbatch,a.batch)
         if ema is not None: ema.load_state_dict(ck['ema'])
         del ck
         print('Resume',resume,'epoch',start,'batch',offset,flush=True)
@@ -295,4 +296,4 @@ def _train(a,world,rank,local,cuda,device):
     if rank==0: print('Training stopped; successful optimizer steps:',steps,flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=2); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
+    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=8); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
