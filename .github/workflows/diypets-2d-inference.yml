@@ -1,0 +1,77 @@
+name: DIYPets 2D inference
+on:
+  push:
+    branches: [feat/diypets-2d-inference]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/diypets-ai-runtime/**'
+      - 'crates/diypets-creator/**'
+      - 'crates/Cargo.toml'
+      - 'scripts/*diypets_2d*.py'
+      - 'scripts/export_dinov2_onnx.py'
+      - '.github/workflows/diypets-2d-inference.yml'
+permissions:
+  contents: read
+concurrency:
+  group: inference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  inference:
+    if: github.event_name == 'push' || github.head_ref == 'feat/diypets-2d-inference'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      DIYPETS_EP: cpu
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install fixture dependencies
+        run: python -m pip install numpy pillow onnx onnxruntime
+      - name: Isolated default runtime tree
+        shell: bash
+        run: |
+          # main currently calls the desktop runner package diypets.
+          cargo tree --manifest-path Cargo.toml -p diypets --locked > runner-tree.txt
+          if grep -Ei '(^|[^a-zA-Z0-9_-])(ort(-sys)?|onnxruntime[^ ]*|diypets-ai-runtime) v' runner-tree.txt; then exit 1; fi
+      - name: Build and unit tests
+        run: |
+          cargo test --manifest-path crates/Cargo.toml -p diypets-ai-runtime
+          cargo check --manifest-path crates/Cargo.toml -p diypets-creator --no-default-features
+          cargo build --manifest-path crates/Cargo.toml -p diypets-creator --features ai-onnx
+      - name: Provider feature compilation
+        shell: bash
+        run: |
+          cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,cuda
+          if [ "$RUNNER_OS" = Windows ]; then cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,directml; fi
+          if [ "$RUNNER_OS" = macOS ]; then cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,coreml; fi
+      - name: Fixture export and independent Python parity
+        shell: bash
+        run: |
+          python scripts/export_dinov2_onnx.py --tiny-mock --output target/inference-models
+          exe=crates/target/debug/diypets-creator
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
+          python scripts/test_diypets_2d_parity.py --creator "$exe" --model-dir target/inference-models --out target/inference-parity
+          python scripts/benchmark_diypets_2d.py --creator "$exe" --model-dir target/inference-models --out target/inference-benchmark --actions walk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inference-${{ matrix.os }}
+          path: |
+            runner-tree.txt
+            crates/Cargo.lock
+            target/inference-parity/parity.json
+            target/inference-benchmark/contact_sheet_*.png
+            target/inference-benchmark/preview_*.gif
+            target/inference-benchmark/summary.*
