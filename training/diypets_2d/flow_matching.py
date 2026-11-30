@@ -48,7 +48,11 @@ class JiTFlowMatchingLoss(nn.Module):
             ref=dino_bridge(ref_rgba)
             dino=torch.where(drop[:,None,None],torch.zeros_like(ref),ref)
             teacher=dino_bridge(target_seq.flatten(0,1)).reshape(b,t,256,-1) if rw>0 else None
+        # Always retain the projector graph after REPA annealing, even at epoch 64+.
         out=model(xt,time,ref_rgba,act,dino,return_repa=True)
+        if not all(bool(torch.isfinite(v).all()) for v in out.values()):
+            # Avoid BCE's invalid-input exception before ranks can agree to skip.
+            return dict(loss=xt.new_tensor(float('nan')))
         # BCE, loss reductions, and gradient arithmetic must run in FP32 outside AMP.
         with torch.autocast(device_type=device.type,enabled=False):
             pred=out['x0_pred'].float(); tgt=target_seq.float()
