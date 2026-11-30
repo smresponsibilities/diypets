@@ -14,7 +14,7 @@ from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
 from flow_matching import JiTFlowMatchingLoss,sample_animation_heun
 from dataclasses import asdict
 from datetime import timedelta
-from pilot_utils import archive_previews,output_budget,update_nonfinite
+from pilot_utils import archive_previews,output_budget,update_nonfinite,indexed_shards,resolve_checkpoint
 from training_utils import augment,ms_ssim_loss,gradient_magnitude,update_ema
 
 def rgba(a): return torch.from_numpy(np.array(a,dtype=np.uint8,copy=True)).permute(2,0,1).float()/255
@@ -31,29 +31,47 @@ class Sprites(Dataset):
         self.items=[]; self.offsets={}; self.root=Path(root); self.validation=validation
         manifest=json.loads((self.root/'LICENSE_MANIFEST.json').read_text()); allowed={a['uid'] for a in manifest['assets'] if a['license']=='CC0-1.0'}
         if len(allowed)!=len(manifest['assets']): raise ValueError('non-CC0 or duplicate asset in manifest')
-        legacy=sorted(self.root.glob('shard-*.tar')); modern=sorted(self.root.glob('shard_*.tar'))
+        legacy=sorted(self.root.glob('shard-*.tar'))
+        modern=(self.root/'dataset_index.json').is_file()
         if legacy and modern: raise ValueError('mixed shard layouts')
+        if not modern and any(self.root.glob('shard_*')): raise ValueError('missing modern dataset index')
         self.separator='.' if modern else '/'
         if modern:
             index=json.loads((self.root/'dataset_index.json').read_text())
-            if index.get('schema_version')!=1 or index.get('status')!='complete' or index.get('ready_to_freeze') is not True: raise ValueError('dataset not ready to freeze')
-            if {x['name']:x['bytes'] for x in index['shards']}!={p.name:p.stat().st_size for p in modern}: raise ValueError('shard inventory mismatch')
-        count=0; tier_counts=dict.fromkeys(TIERS,0); self.tiers=[]
-        for path in legacy+modern:
+            shards=indexed_shards(self.root,index)
+        else: shards=legacy
+        count=0; tier_counts=dict.fromkeys(TIERS,0); self.tiers=[]; seen_keys=set()
+        for path in shards:
             records=[]
-            with tarfile.open(path,'r:') as t:
-                for m in t:
-                    if not m.isfile(): continue
-                    if (path,m.name) in self.offsets: raise ValueError('duplicate tar member')
-                    self.offsets[(path,m.name)]=(m.offset_data,m.size)
-                    suffix=self.separator+'meta.json'
-                    if m.name.endswith(suffix):
-                        meta=json.load(t.extractfile(m)); uid=meta['uid']; key=m.name[:-len(suffix)]
-                        if uid not in allowed: raise ValueError('unverified asset')
-                        act=meta['action']
-                        if type(act) is not int or not 0<=act<len(ACTIONS) or ('action_name' in meta and meta['action_name']!=ACTIONS[act]): raise ValueError('action schema mismatch')
-                        if modern and any(type(meta.get(k)) is not bool for k in self.FLAGS): raise ValueError('missing supervision flags')
-                        records.append((path,key,meta))
+            suffix=self.separator+'meta.json'
+            def register(name,location,metadata=None):
+                # PR18 emits unique, zero-padded numerical sample keys. Kaggle
+                # may add an extraction prefix; canonicalize only modern keys.
+                if modern: name=Path(name).name
+                if (path,name) in self.offsets: raise ValueError('duplicate shard member: '+name)
+                self.offsets[(path,name)]=location
+                if not name.endswith(suffix): return
+                meta=metadata; uid=meta['uid']; key=name[:-len(suffix)]
+                if modern:
+                    if key in seen_keys: raise ValueError('duplicate sample key: '+key)
+                    seen_keys.add(key)
+                if uid not in allowed: raise ValueError('unverified asset')
+                act=meta['action']
+                if type(act) is not int or not 0<=act<len(ACTIONS) or ('action_name' in meta and meta['action_name']!=ACTIONS[act]): raise ValueError('action schema mismatch')
+                if modern and any(type(meta.get(k)) is not bool for k in self.FLAGS): raise ValueError('missing supervision flags')
+                records.append((path,key,meta))
+            if path.is_dir():
+                for member in sorted(path.rglob('*')):
+                    if not member.is_file(): continue
+                    if not member.resolve().is_relative_to(path.resolve()): raise ValueError('extracted member escapes shard')
+                    register(member.name,member,json.loads(member.read_text()) if member.name.endswith(suffix) else None)
+            else:
+                with tarfile.open(path,'r:') as t:
+                    for m in t:
+                        if not m.isfile(): continue
+                        register(m.name,(m.offset_data,m.size),json.load(t.extractfile(m)) if m.name.endswith(suffix) else None)
+            if modern: records.sort(key=lambda row:row[1])
+            if not records: raise ValueError('empty shard: '+path.name)
             for path,key,meta in records:
                 def exists(name): return (path,key+self.separator+name) in self.offsets
                 if not all(exists(n) for n in ('frame_0.png','frames_0_to_7.png')): raise ValueError('missing sprite sequence')
@@ -66,12 +84,23 @@ class Sprites(Dataset):
         if modern and count!=index['total_samples']: raise ValueError('sample count mismatch')
         if modern and 'tiers' in index and tier_counts!=index['tiers']: raise ValueError('tier count mismatch')
         if not self.items: raise ValueError('empty split')
+    def fingerprint(self):
+        digest=hashlib.sha256()
+        for path,key,m in self.items:
+            name=path.name+'.tar' if path.is_dir() else path.name
+            digest.update(json.dumps([name,key,m],sort_keys=True).encode())
+        return digest.hexdigest()
     def __len__(self): return len(self.items)
     def __getitem__(self,i):
         path,key,m=self.items[i]; flags=[m.get(k,True) for k in self.FLAGS]
-        with path.open('rb') as t:
+        from contextlib import nullcontext
+        with (nullcontext(None) if path.is_dir() else path.open('rb')) as t:
             def read(name):
-                offset,size=self.offsets[(path,key+self.separator+name)]; t.seek(offset); return t.read(size)
+                location=self.offsets[(path,key+self.separator+name)]
+                if t is None: return location.read_bytes()
+                offset,size=location; t.seek(offset); blob=t.read(size)
+                if len(blob)!=size: raise ValueError('truncated shard member: '+name)
+                return blob
             def img(name): return Image.open(io.BytesIO(read(name)))
             rest=rgba(img('frame_0.png').convert('RGBA')); strip=rgba(img('frames_0_to_7.png').convert('RGBA'))
             parts=torch.from_numpy(np.array(img('part_mask_0.png'),copy=True)).long() if flags[0] else torch.zeros(128,128,dtype=torch.long)
@@ -160,9 +189,7 @@ def _train(a,world,rank,local,cuda,device):
     if rank==0: print('TIER SAMPLER STARTUP',json.dumps(sampler.summary()),flush=True)
     # A changed external dataset can change offsets; never silently resume
     # into a different sample order.
-    digest=hashlib.sha256()
-    for path,key,m in ds.items: digest.update(json.dumps([path.name,key,m],sort_keys=True).encode())
-    fingerprint=digest.hexdigest()
+    fingerprint=ds.fingerprint()
     if world>1:
         contracts=[None]*world
         dist.all_gather_object(contracts,(fingerprint,sampler.contract,sampler.counts))
@@ -170,7 +197,7 @@ def _train(a,world,rank,local,cuda,device):
     out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
     deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
     start=offset=steps=0; best=float('inf'); micro=min(a.microbatch,a.batch)
-    resume=a.resume or ('/kaggle/input/diypets-2d-train/ckpt_latest.pt' if Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt').is_file() else None)
+    resume=a.resume or resolve_checkpoint('/kaggle/input',os.environ.get('DIYPETS_RESUME_DATASET',''),a.warm_start)
     if a.warm_start and not resume: raise ValueError('warm start requires attached checkpoint')
     if resume:
         ck=torch.load(resume,map_location='cpu',weights_only=True)
