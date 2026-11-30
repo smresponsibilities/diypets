@@ -33,10 +33,18 @@ def fit(im, scale=None):
     if scale is None:
         scale=max(1,min(4,120//im.width,108//im.height))
     if im.width*scale>128 or im.height*scale>112:
-        raise ValueError(f"native tile cannot fit without fractional resizing: {im.size}")
+        # Already-upscaled tiles may be reduced by an exact integer block scale.
+        g=grid(im)
+        if g>1 and im.width%g==0 and im.height%g==0:
+            smaller=im.resize((im.width//g,im.height//g),Image.Resampling.NEAREST)
+            if smaller.resize(im.size,Image.Resampling.NEAREST).tobytes()==im.tobytes():return fit(smaller)
+        # A 128px authored tile is already valid model input. Use an integral
+        # placement with no resizing if there is not enough baseline margin.
+        if im.width<=128 and im.height<=128:scale=1
+        else:raise ValueError(f"native tile cannot fit without fractional resizing: {im.size}")
     im=im.resize((im.width*scale,im.height*scale),Image.Resampling.NEAREST)
     out=Image.new("RGBA",(128,128))
-    out.paste(im,((128-im.width)//2,112-im.height));return out
+    out.paste(im,((128-im.width)//2,max(0,112-im.height)));return out
 
 def grid(im):
     a=np.array(im);a[a[:,:,3]==0]=0

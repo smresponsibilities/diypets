@@ -54,7 +54,7 @@ pub fn lock_grid(im:&mut RgbaImage,grid:Grid) {
         by+=s;
     }
 }
-fn dark(p:&Rgba<u8>)->bool { 299*p[0] as u32+587*p[1] as u32+114*p[2] as u32<85000 }
+fn dark(p:&Rgba<u8>)->bool { 299*u32::from(p[0])+587*u32::from(p[1])+114*u32::from(p[2]) < 85000 }
 fn boundary(im:&RgbaImage,x:u32,y:u32,s:i32)->bool {
     [(s,0),(-s,0),(0,s),(0,-s)].iter().any(|&(dx,dy)|{
         let (a,b)=(x as i32+dx,y as i32+dy);

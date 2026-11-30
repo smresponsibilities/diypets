@@ -65,11 +65,25 @@ impl Model {
     pub fn load(registry: &Registry, id: &str) -> Result<Self> {
         let (spec, path) = registry.verified_path(id)?;
         let request = std::env::var("DIYPETS_EP").unwrap_or_else(|_| "auto".into());
-        let mut builder = Session::builder(environment()?)?.with_execution_providers(providers(&request)?).map_err(|e| anyhow::anyhow!("{e}"))?;
-        if !matches!(request.as_str(), "cpu" | "auto") {
-            builder = builder.with_disable_cpu_fallback().map_err(|e| anyhow::anyhow!("{e}"))?;
-        }
-        let session = builder.commit_from_file(path)?;
+        let open = |provider: &str| -> Result<Session> {
+            let mut builder = Session::builder(environment()?)?
+                .with_execution_providers(providers(provider)?).map_err(|e| anyhow::anyhow!("{e}"))?;
+            if provider == "directml" || (provider == "auto" && cfg!(all(feature="directml",target_os="windows"))) {
+                builder = builder.with_memory_pattern(false).map_err(|e| anyhow::anyhow!("{e}"))?;
+            }
+            if !matches!(provider, "cpu" | "auto") {
+                builder = builder.with_disable_cpu_fallback().map_err(|e| anyhow::anyhow!("{e}"))?;
+            }
+            Ok(builder.commit_from_file(&path)?)
+        };
+        let session = match open(&request) {
+            Ok(session) => session,
+            Err(e) if request == "auto" => {
+                eprintln!("Auto execution provider failed ({e}); retrying CPU");
+                open("cpu").context("CPU fallback failed")?
+            }
+            Err(e) => return Err(e).with_context(|| format!("failed to initialize requested EP {request}")),
+        };
         validate(session.inputs(), &spec.inputs)?;
         validate(session.outputs(), &spec.outputs)?;
         Ok(Self { session, spec: spec.clone() })

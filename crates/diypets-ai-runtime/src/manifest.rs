@@ -55,3 +55,24 @@ impl Registry {
         Ok((spec, p))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validates_hash_and_rejects_tampering() {
+        let root=std::env::temp_dir().join(format!("diypets-manifest-test-{}",std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file=root.join("model.onnx");
+        std::fs::write(&file,b"fixture").unwrap();
+        let hash=format!("{:x}",Sha256::digest(b"fixture"));
+        let manifest=serde_json::json!({"schema_version":1,"models":{"model":{"file":"model.onnx","sha256":hash,"inputs":{"x":{"dtype":"f32","shape":[1]}},"outputs":{"y":{"dtype":"f32","shape":[1]}}}}});
+        std::fs::write(root.join("model_manifest.json"),serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let r=Registry::load(Some(&root)).unwrap();
+        assert!(r.verified_path("model").is_ok());
+        assert!(r.verified_path("unknown").is_err());
+        std::fs::write(&file,b"tampered").unwrap();
+        assert!(r.verified_path("model").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use image::{RgbaImage, Rgba, GrayImage, Luma};
 use ort::value::Tensor;
 use rand::{SeedableRng, rngs::StdRng};
@@ -30,7 +30,7 @@ impl Animator {
         let rgb = preprocess_dino(sprite)?;
         let v = self.encoder.float_input("pixel_values", &[1,3,224,224], &rgb)?;
         let outputs = self.encoder.session.run(ort::inputs!["pixel_values" => v])?;
-        floats(&outputs["x_norm_patchtokens"], &[1,256,768])
+        floats(outputs.get("x_norm_patchtokens").context("missing x_norm_patchtokens")?, &[1,256,768])
     }
     pub fn animate(&mut self, sprite: &RgbaImage, action: i64, options: Options, noise: Option<&[f32]>) -> Result<Heads> {
         let tokens = self.encode_dino_tokens(sprite)?;
@@ -74,10 +74,10 @@ impl Denoiser for Model {
         let d = Tensor::from_array(([1usize], vec![action]))?;
         let e = self.float_input("dino_tokens", &[1,256,768], tokens)?;
         let o = self.session.run(ort::inputs!["noisy_rgba"=>a, "flow_t"=>b, "reference_rgba"=>c, "action_id"=>d, "dino_tokens"=>e])?;
-        Ok(Heads { clean: floats(&o["x0_pred"], &[1,8,4,128,128])?,
-            parts: floats(&o["part_logits"], &[1,10,128,128])?,
-            joints: floats(&o["joint_heatmaps"], &[1,9,128,128])?,
-            torso: floats(&o["torso_rgba"], &[1,4,128,128])? })
+        Ok(Heads { clean: floats(o.get("x0_pred").context("missing x0_pred")?, &[1,8,4,128,128])?,
+            parts: floats(o.get("part_logits").context("missing part_logits")?, &[1,10,128,128])?,
+            joints: floats(o.get("joint_heatmaps").context("missing joint_heatmaps")?, &[1,9,128,128])?,
+            torso: floats(o.get("torso_rgba").context("missing torso_rgba")?, &[1,4,128,128])? })
     }
 }
 fn guided(model: &mut impl Denoiser, x: &[f32], t:f32, r:&[f32], a:i64, ctx:&[f32], zero:&[f32], cfg:f32) -> Result<Heads> {
