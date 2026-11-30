@@ -29,12 +29,15 @@ def get(url,limit=LIMIT):
     import time
     deadline=time.monotonic()+60
     with requests.get(url,headers={'User-Agent':'DIYPets-CC0-Factory/1.0'},timeout=(10,30),stream=True) as r:
+        print('HTTP RESPONSE',r.status_code,r.url,r.headers.get('Content-Type',''),flush=True)
         r.raise_for_status()
         if any(urllib.parse.urlparse(x.url).scheme!='https' for x in [*r.history,r]): raise ValueError('insecure redirect')
         for chunk in r.iter_content(65536):
             if time.monotonic()>deadline: raise TimeoutError('download wall-time limit')
+            if not data: print('HTTP MAGIC',url,chunk[:4].hex(),flush=True)
             data.extend(chunk)
             if len(data)>limit: raise ValueError('download limit exceeded')
+    if url.lower().endswith('.zip') and not zipfile.is_zipfile(__import__('io').BytesIO(data)): raise ValueError('non-ZIP response; magic '+bytes(data[:4]).hex())
     return bytes(data)
 
 def page_cc0(url):

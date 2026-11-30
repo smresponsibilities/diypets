@@ -38,8 +38,11 @@ def worker(tier,spool,registry_path):
                 except Exception as e:
                     stats['source_errors']+=1; report(); print('Rig rejected',rec['uid'],str(e),flush=True)
     else:
-        from ingest_2d_cc0 import sources
-        for rec,a,style,v in sources(reg): save(rec,a,style,v)
+        from tier_b_live import accepted_sources,Report
+        diagnostic=Report(spool)
+        try:
+            for rec,a,style,v in accepted_sources(diagnostic): save(rec,a,style,v)
+        finally: diagnostic.finish()
     report()
 
 def summary(p,stats,elapsed,status):
@@ -48,6 +51,7 @@ def summary(p,stats,elapsed,status):
                 tier_a_sequences_rendered=p.tiers['A'],
                 tier_b_sheets_ingested=sum(1 for a in p.assets.values() if a['tier']=='B'),
                 tier_b_sequences_ingested=p.tiers['B'],
+                tier_b_identities=len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')}),
                 elapsed_seconds=round(elapsed,1),status=status)
 
 def write_preview(p):
@@ -102,7 +106,7 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=1800,pre
             print('PREFLIGHT START '+json.dumps(dict(deadline_seconds=round(cutoff-start),required_per_tier=6)),flush=True)
             while True:
                 drain()
-                if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and stats.get('blender_version'):
+                if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
                     passed=True; result=publish(p,stats,start,'passed')
                     if preflight_only: break
                 now=time.monotonic()
@@ -113,7 +117,7 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=1800,pre
         finally:
             for c in children.values(): stop(c)
             if len(children)==2: drain()
-        if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and stats.get('blender_version'):
+        if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
             passed=True
         if not result: result=publish(p,stats,start,'passed' if passed else 'failed')
         print('EXTERNAL FINAL '+json.dumps(summary(p,stats,time.monotonic()-start,'passed' if passed else 'failed'),sort_keys=True),flush=True)

@@ -1,0 +1,273 @@
+{
+  "version": 1,
+  "metadata": {
+    "url": "https://huggingface.co/datasets/nyuuzyou/OpenGameArt-CC0/resolve/9c26738cbece58950c8208debb0d3f257fa7c975/2D_Art.jsonl.zst",
+    "sha256": null
+  },
+  "sources": [
+    {
+      "id": "scratchio",
+      "page": "https://opengameart.org/content/animated-wild-animals",
+      "url": "https://opengameart.org/sites/default/files/All.zip",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "wild",
+      "cells": {
+        "Bear": [
+          64,
+          33
+        ],
+        "Boar": [
+          64,
+          40
+        ],
+        "Deer": [
+          72,
+          52
+        ],
+        "Fox": [
+          64,
+          36
+        ],
+        "Rabbit": [
+          32,
+          26
+        ],
+        "Wolf": [
+          64,
+          40
+        ]
+      }
+    },
+    {
+      "id": "rmazanek-dog",
+      "page": "https://opengameart.org/content/dog-3",
+      "url": "https://opengameart.org/sites/default/files/dog_medium.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "grid",
+      "identity": "rmazanek-dog",
+      "cell": [
+        60,
+        38
+      ],
+      "rows": [
+        [
+          "pet_react",
+          4
+        ],
+        [
+          "walk",
+          6
+        ],
+        [
+          "run",
+          5
+        ],
+        [
+          "sit",
+          3
+        ],
+        [
+          "idle",
+          4
+        ],
+        [
+          "idle",
+          4
+        ]
+      ]
+    },
+    {
+      "id": "jason-white_0",
+      "page": "https://opengameart.org/content/dog-spritesheets",
+      "url": "https://opengameart.org/sites/default/files/spritesheet_white_0.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "grid",
+      "identity": "jason-dog",
+      "grid_columns": 6,
+      "rows": [
+        [
+          "idle",
+          null
+        ],
+        [
+          "walk",
+          null
+        ],
+        [
+          "run",
+          null
+        ],
+        [
+          "hop",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          "pet_react",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "jason-black_0",
+      "page": "https://opengameart.org/content/dog-spritesheets",
+      "url": "https://opengameart.org/sites/default/files/spritesheet_black_0.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "grid",
+      "identity": "jason-dog",
+      "grid_columns": 6,
+      "rows": [
+        [
+          "idle",
+          null
+        ],
+        [
+          "walk",
+          null
+        ],
+        [
+          "run",
+          null
+        ],
+        [
+          "hop",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          "pet_react",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "jason-brown",
+      "page": "https://opengameart.org/content/dog-spritesheets",
+      "url": "https://opengameart.org/sites/default/files/spritesheet_brown.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "grid",
+      "identity": "jason-dog",
+      "grid_columns": 6,
+      "rows": [
+        [
+          "idle",
+          null
+        ],
+        [
+          "walk",
+          null
+        ],
+        [
+          "run",
+          null
+        ],
+        [
+          "hop",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          "pet_react",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "alizard-run",
+      "page": "https://opengameart.org/content/pixel-wolf",
+      "url": "https://opengameart.org/sites/default/files/wolf_run.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "strip",
+      "identity": "alizard-wolf",
+      "cell": [
+        66,
+        66
+      ],
+      "action": "run",
+      "count": 5
+    },
+    {
+      "id": "alizard-jump",
+      "page": "https://opengameart.org/content/pixel-wolf",
+      "url": "https://opengameart.org/sites/default/files/wolf_jump.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "strip",
+      "identity": "alizard-wolf",
+      "cell": [
+        66,
+        66
+      ],
+      "action": "hop",
+      "count": 4
+    },
+    {
+      "id": "alizard-tail",
+      "page": "https://opengameart.org/content/pixel-wolf",
+      "url": "https://opengameart.org/sites/default/files/wolf_tail.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "strip",
+      "identity": "alizard-wolf",
+      "cell": [
+        66,
+        66
+      ],
+      "action": "idle",
+      "count": 2
+    },
+    {
+      "id": "alizard-sit",
+      "page": "https://opengameart.org/content/pixel-wolf",
+      "url": "https://opengameart.org/sites/default/files/wolf_sit.png",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "strip",
+      "identity": "alizard-wolf",
+      "cell": [
+        66,
+        66
+      ],
+      "action": "sit",
+      "count": 4
+    },
+    {
+      "id": "shepardskin",
+      "page": "https://opengameart.org/content/dog-sprites",
+      "url": "https://opengameart.org/sites/default/files/dog.zip",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "frame_archive",
+      "identity": "shepardskin-dog",
+      "native_only": true
+    },
+    {
+      "id": "pzuh",
+      "page": "https://opengameart.org/content/cat-dog-free-sprites",
+      "url": "https://opengameart.org/sites/default/files/CatnDog.zip",
+      "license": "CC0-1.0",
+      "sha256": null,
+      "kind": "frame_archive",
+      "identity_prefix": "pzuh",
+      "species": [
+        "cat",
+        "dog"
+      ]
+    }
+  ]
+}

@@ -7,12 +7,18 @@ from PIL import Image
 from cc0_sources import verified_file,page_cc0,get,pack_links,kenney_pinned,verify_kenney_archive
 from procedural_cc0 import ACTIONS
 
+def raw_alpha_check(f):
+    alpha=f[...,3]
+    border=np.concatenate((alpha[0],alpha[-1],alpha[1:-1,0],alpha[1:-1,-1]))
+    if not alpha.any(): raise ValueError('empty raw cell')
+    if alpha.min()==255 or np.mean(border==0)<.05: raise ValueError('opaque raw background: less than 5% transparent perimeter')
+
 def union_place(frames,action=None):
     a=np.asarray(frames,dtype=np.uint8).copy()
     if a.ndim!=4 or a.shape[-1]!=4 or len(a)<2: raise ValueError('invalid frames')
     if np.any(~np.isin(a[...,3],[0,255])): raise ValueError('nonbinary alpha')
     a[a[...,3]==0]=0
-    if any(not f[...,3].any() or f[...,3].all() or any(f[y,x,3] for y,x in ((0,0),(0,-1),(-1,0),(-1,-1))) for f in a): raise ValueError('empty or opaque frame/corner')
+    for f in a: raw_alpha_check(f)
     yy,xx=np.where(np.any(a[...,3]>0,axis=0))
     x0,x1,y0,y1=xx.min(),xx.max()+1,yy.min(),yy.max()+1
     a=a[:,y0:y1,x0:x1]; h,w=a.shape[1:3]
@@ -22,12 +28,12 @@ def union_place(frames,action=None):
         low=a[:,::k,::k]
         if np.array_equal(a,np.repeat(np.repeat(low,k,1),k,2)):
             native=k; a=low; break
-    h,w=a.shape[1:3]; scale=min(4,126//h,126//w)
+    h,w=a.shape[1:3]; scale=min(126//h,126//w)
     if action in ('idle','walk'):
         bottoms=[int(np.where(f[...,3])[0].max()) for f in a]
         jitter=max(bottoms)-min(bottoms)
         if jitter: scale=min(scale,2//jitter)
-    if scale<1: raise ValueError('union foreground exceeds 126px on native grid')
+    if scale<1: raise ValueError('union exceeds canvas or native foot baseline jitter exceeds 2px')
     a=np.repeat(np.repeat(a,scale,1),scale,2)
     out=np.zeros((8,128,128,4),np.uint8)
     h,w=a.shape[1:3]; x=(128-w)//2; y=127-h
@@ -109,49 +115,27 @@ def inferred_action(name):
     if 'react' in tokens or 'howl' in tokens: found.append('pet_react')
     return found[0] if len(set(found))==1 else None
 
-def hf_entries(limit=200,max_pages=74):
-    import requests
-    repo='nyuuzyou/OpenGameArt-CC0'
+def hf_entries(limit=200):
+    from tier_b_live import metadata_rows
     n=0
-    for page in range(max_pages):
-        response=requests.get('https://datasets-server.huggingface.co/rows',params=dict(dataset=repo,config='default',split='2d_art',offset=page*100,length=100),timeout=(10,20))
-        response.raise_for_status()
-        rows=response.json().get('rows',[])
-        if not rows: break
-        for item_row in rows:
-            row=item_row['row']
-            if set(row.get('licenses') or [])!={'CC0'}: continue
-            tags=' '.join([row.get('title',''),*(row.get('tags') or [])]).lower()
-            if not re.search(r'animal|creature|character|cat|dog|monster|quadruped|pet',tags): continue
-            if re.search(r'fan.?art|pokemon|nintendo|disney|mario|sonic|tileset|top.?down',tags): continue
-            items=row.get('files') or []
-            if isinstance(items,dict): items=[dict(zip(items.keys(),v)) for v in zip(*items.values())]
-            for item in items:
-                url=item.get('url','')
-                if not url.lower().endswith('.png'): continue
-                action=inferred_action(item.get('name','')) or inferred_action(row.get('title',''))
-                if action and urlparse(row.get('url','')).hostname=='opengameart.org':
-                    yield dict(page=row['url'],url=url,action=action)
-                    n+=1
-                    if n>=limit: return
+    for row in metadata_rows():
+        if set(row.get('licenses') or [])!={'CC0'}: continue
+        tags=' '.join([row.get('title',''),*(row.get('tags') or [])]).lower()
+        if not re.search(r'animal|creature|character|cat|dog|monster|quadruped|pet',tags): continue
+        if re.search(r'fan.?art|pokemon|nintendo|disney|mario|sonic|tileset|top.?down',tags): continue
+        items=row.get('files') or []
+        if isinstance(items,dict): items=[dict(zip(items.keys(),v)) for v in zip(*items.values())]
+        for item in items:
+            url=item.get('url','')
+            action=inferred_action(item.get('name','')) or inferred_action(row.get('title',''))
+            if url.lower().endswith('.png') and action and urlparse(row.get('url','')).hostname=='opengameart.org':
+                yield dict(page=row['url'],url=url,action=action)
+                n+=1
+                if n>=limit: return
 def sources(registry):
-    def ingest(entries):
-        for e in entries:
-            try:
-                if e['action'] not in ACTIONS: raise ValueError('unknown action')
-                data,evidence=verified_file(e['page'],e['url'])
-                digest=hashlib.sha256(data).hexdigest()
-                if e.get('sha256',digest)!=digest: raise ValueError('hash mismatch')
-                v=from_png(data,e)
-                rec=dict(uid='sprite-'+hashlib.sha256((e['page']+'|'+e['url']).encode()).hexdigest(),url=e['url'],
-                         license='CC0-1.0',license_url=e['page'],license_evidence_sha256=evidence,sha256=digest)
-                yield rec,e['action'],'native',v
-            except Exception as exc: print('Sprite skipped',e.get('url'),exc,flush=True)
-    yield from ingest(registry.get('sprite_packs',[]))
-    yield from archive_sources(registry.get('sprite_archives',[]))
-    try: yield from ingest(hf_entries())
-    except Exception as exc: print('HF discovery skipped',exc,flush=True)
-
+    from tier_b_live import accepted_sources
+    yield from accepted_sources()
+    
 def archive_sources(entries):
     """Recheck a publisher's exact CC0 page and linked archive; use explicitly
     named action strips or consecutively numbered separate frames only."""

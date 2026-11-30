@@ -8,7 +8,7 @@ def main(payload):
         root=Path(d)
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(payload))) as z: z.extractall(root)
         # Kaggle already ships the scientific stack. Do not replace it or pip-install bpy.
-        deps={'numpy':'numpy<2','PIL':'Pillow','scipy':'scipy','requests':'requests','objaverse':'objaverse==0.1.7'}
+        deps={'numpy':'numpy<2','PIL':'Pillow','scipy':'scipy','requests':'requests','zstandard':'zstandard>=0.23,<1','objaverse':'objaverse==0.1.7'}
         missing=[req for module,req in deps.items() if importlib.util.find_spec(module) is None]
         try:
             if missing: subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check',*missing],check=True,timeout=90)

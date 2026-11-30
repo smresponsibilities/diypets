@@ -22,8 +22,8 @@ class Tests(unittest.TestCase):
         a=np.zeros((8,32,40,4),np.uint8)
         for i in range(8): a[i,8:24,8+2*(i%2):24+2*(i%2)]=255
         f,n,s=union_place(a)
-        self.assertEqual(n,2); self.assertEqual(s,4)
-        self.assertEqual(np.where(f[1,:,:,3])[1].min()-np.where(f[0,:,:,3])[1].min(),4)
+        self.assertEqual(n,2); self.assertEqual(s,14)
+        self.assertEqual(np.where(f[1,:,:,3])[1].min()-np.where(f[0,:,:,3])[1].min(),14)
         self.assertEqual(np.where(f[0,:,:,3])[0].max(),126)
     def test_slicer(self):
         a=np.zeros((16,128,4),np.uint8); a.reshape(16,8,16,4)[3:13,:,3:13]=255
@@ -125,18 +125,20 @@ class Tests(unittest.TestCase):
         frames=slice_sheet(Image.fromarray(a))
         self.assertEqual(len(frames),4)
         self.assertEqual(union_place(frames)[0].shape,(8,128,128,4))
-        from ingest_2d_cc0 import hf_entries
-        from unittest.mock import Mock
-        response=Mock(); response.json.return_value={'rows':[{'row':dict(licenses=['CC0'],title='cat walk',tags=['animal'],url='https://opengameart.org/content/cat',files=[dict(url='https://opengameart.org/sites/default/files/cat.png',name='walk')])}]}
-        with patch('requests.get',return_value=response):
-            self.assertEqual(len(list(hf_entries(limit=1,max_pages=1))),1)
+        from ingest_2d_cc0 import hf_entries,raw_alpha_check
+        row=dict(licenses=['CC0'],title='cat walk',tags=['animal'],url='https://opengameart.org/content/cat',files=[dict(url='https://opengameart.org/sites/default/files/cat.png',name='walk')])
+        with patch('tier_b_live.metadata_rows',return_value=iter([row])):
+            self.assertEqual(len(list(hf_entries(limit=1))),1)
+        with self.assertRaises(ValueError): raw_alpha_check(np.full((16,16,4),255,np.uint8))
+        tight=np.zeros((16,16,4),np.uint8); tight[:8,:8]=255
+        raw_alpha_check(tight)
     def test_rectangular_strip(self):
         from ingest_2d_cc0 import candidate_grid
         a=np.zeros((24,80,4),np.uint8)
         for k in range(4): a[7:20,k*20+4+k%2:k*20+16+k%2]=255
         v=candidate_grid(Image.fromarray(a),'walk')
         self.assertEqual(v.shape,(8,128,128,4))
-        self.assertEqual(np.where(v[2,:,:,3])[1].min()-np.where(v[0,:,:,3])[1].min(),4)
+        self.assertEqual(np.where(v[2,:,:,3])[1].min()-np.where(v[0,:,:,3])[1].min(),9)
         with self.assertRaises(ValueError): candidate_grid(Image.fromarray(np.full((24,80,4),255,np.uint8)),'walk')
     def test_role_fallback(self):
         from blender_assets import resolve_roles
