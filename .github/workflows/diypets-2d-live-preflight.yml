@@ -1,0 +1,43 @@
+name: DIYPets 2D Live External Preflight
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'training/diypets_2d_dataset/**'
+      - '.github/workflows/diypets-2d-live-preflight.yml'
+permissions:
+  contents: read
+concurrency:
+  group: diypets-dataset-live-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  live-external:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/diypets-2d-dataset'
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      HF_HUB_ETAG_TIMEOUT: '10'
+      HF_HUB_DOWNLOAD_TIMEOUT: '20'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r training/diypets_2d_dataset/requirements.txt 'gdown>=5,<6' 'objaverse==0.1.7' 'datasets>=3,<5' huggingface_hub
+      - name: Live external preflight without Kaggle
+        run: python training/diypets_2d_dataset/pack_shards.py --output live-output --live-preflight
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-external-preflight
+          path: |
+            live-output/preflight_external_qa.png
+            live-output/dataset_index.json
+            live-output/LICENSE_MANIFEST.json
+          if-no-files-found: warn

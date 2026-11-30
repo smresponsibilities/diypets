@@ -70,7 +70,9 @@ def hf_entries(limit=200):
         tags=' '.join([row.get('title',''),*(row.get('tags') or [])]).lower()
         if not re.search(r'animal|creature|character|cat|dog|monster|quadruped|pet',tags): continue
         if re.search(r'fan.?art|pokemon|nintendo|disney|mario|sonic|tileset|top.?down',tags): continue
-        for item in row.get('files') or []:
+        items=row.get('files') or []
+        if isinstance(items,dict): items=[dict(zip(items.keys(),v)) for v in zip(*items.values())]
+        for item in items:
             if not item['url'].lower().endswith('.png'): continue
             action=inferred_action(item.get('name','')) or inferred_action(row.get('title',''))
             if action and urlparse(row['url']).hostname=='opengameart.org':
@@ -117,9 +119,32 @@ def archive_sources(entries):
                     digest=hashlib.sha256(b).hexdigest()
                     record=dict(uid='archive-'+hashlib.sha256((url+'#'+info.filename).encode()).hexdigest(),url=url,member=info.filename,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,archive_sha256=archive_sha)
                     try:
-                        v=from_png(b,{})
+                        width=entry.get('action_widths',{}).get(action)
+                        v=from_png(b,dict(cell_width=width,cell_height=entry.get('cell_height')) if width else {})
                     except (ValueError,OSError):
-                        match=re.match(r'^(.*?)[_ -]?(\d+)$',path.stem)
+                        match=re.match(r'^(.*?)[_ -]?(\d+)
+                        if match:
+                            key=(str(path.parent),match.group(1),action)
+                            groups.setdefault(key,[]).append((int(match.group(2)),info.filename,b))
+                        continue
+                    yield record,action,'native',v
+                for (parent,stem,action),members in sorted(groups.items()):
+                    try:
+                        members.sort(); nums=[m[0] for m in members]
+                        if not 2<=len(nums)<=32 or nums!=list(range(nums[0],nums[0]+len(nums))): continue
+                        frames=[]
+                        for _,_,b in members:
+                            im=Image.open(io.BytesIO(b))
+                            if im.width*im.height>4_000_000 or ('A' not in im.getbands() and 'transparency' not in im.info): raise ValueError('invalid frame')
+                            frames.append(np.array(im.convert('RGBA')))
+                        f,_,_=union_place(frames)
+                        hashes=[dict(member=n,sha256=hashlib.sha256(b).hexdigest()) for _,n,b in members]
+                        digest=hashlib.sha256(''.join(x['sha256'] for x in hashes).encode()).hexdigest()
+                        rec=dict(uid='archive-'+hashlib.sha256((url+'#'+parent+'/'+stem).encode()).hexdigest(),url=url,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,hash_kind='ordered member digests',members=hashes,archive_sha256=archive_sha)
+                        yield rec,action,'native',(f[0],np.concatenate(f,1),None,None,None)
+                    except (ValueError,OSError) as exc: print('Archive animation rejected',stem,exc,flush=True)
+        except Exception as exc: print('Sprite archive skipped',entry.get('page'),exc,flush=True)
+,path.stem)
                         if match:
                             key=(str(path.parent),match.group(1),action)
                             groups.setdefault(key,[]).append((int(match.group(2)),info.filename,b))

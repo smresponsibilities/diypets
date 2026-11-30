@@ -53,7 +53,7 @@ def summary(p,stats,elapsed,status):
 def write_preview(p):
     sheet=Image.new('RGB',(2*3*260,2*284),(30,30,30)); d=ImageDraw.Draw(sheet)
     for row,tier in enumerate('AB'):
-        for col,(a,s) in enumerate(p.previews[tier][:6]):
+        for col,(a,s) in enumerate(p.first_external[tier][:6]):
             x=(col%6)*260; y=row*284
             f=Image.fromarray(s[:,384:512]).resize((256,256),Image.Resampling.NEAREST)
             bg=Image.new('RGB',(256,256)); b=ImageDraw.Draw(bg)

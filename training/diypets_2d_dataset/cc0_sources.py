@@ -65,34 +65,6 @@ def candidates(root):
             if key not in result or p.suffix.lower()=='.glb': result[key]=p
     return list(result.values())
 
-def pack_assets(root):
-    # Publisher-linked Google Drive folder; only this individually CC0 pack.
-    try:
-        import subprocess,sys
-        s,digest,_=page_cc0(QUATERNIUS)
-        if QUATERNIUS_FOLDER not in html.unescape(s): raise ValueError('publisher download link changed')
-        dest=root/'quaternius'; dest.mkdir(parents=True,exist_ok=True)
-        subprocess.run([sys.executable,'-m','gdown','--folder',QUATERNIUS_FOLDER,'-O',str(dest),'--quiet'],check=True,timeout=180)
-        for archive in sorted(dest.rglob('*.zip')):
-            if archive.stat().st_size<=LIMIT: unpack(archive.read_bytes(),archive.with_suffix(''))
-        found=candidates(dest); print('Quaternius downloaded unique GLB/FBX identities:',len(found),flush=True)
-        for path in found[:24]:
-            yield path,dict(uid='quaternius:'+path.relative_to(dest).as_posix(),url=QUATERNIUS_FOLDER,license=CC0,license_url=QUATERNIUS,license_evidence_sha256=digest,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source='quaternius',forward='-Y')
-    except Exception as exc: print('Quaternius skipped:',str(exc),flush=True)
-    # Kenney's own OpenGameArt upload; verify both pages before requesting the ZIP.
-    try:
-        _,digest,_=page_cc0(KENNEY)
-        s,mirror_digest,links=page_cc0(KENNEY_MIRROR)
-        if not re.search(r'Kenney',s,re.I): raise ValueError('missing publisher')
-        urls=[urllib.parse.urljoin(KENNEY_MIRROR,x) for x in links if 'kenney_mini-characters' in x and x.lower().endswith('.zip')]
-        urls=[u for u in urls if urllib.parse.urlparse(u).hostname=='opengameart.org']
-        if len(set(urls))!=1: raise ValueError('publisher archive link ambiguous')
-        url=urls[0]; blob=get(url); dest=root/'kenney'; unpack(blob,dest)
-        found=candidates(dest); print('Kenney downloaded unique GLB/FBX identities:',len(found),flush=True)
-        for path in found[:24]:
-            yield path,dict(uid='kenney:'+path.relative_to(dest).as_posix(),url=url,license=CC0,license_url=KENNEY,license_evidence_sha256=digest,mirror_license_evidence_sha256=mirror_digest,archive_sha256=hashlib.sha256(blob).hexdigest(),sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source='kenney',forward='-Y')
-    except Exception as exc: print('Kenney skipped:',str(exc),flush=True)
-
 def objaverse_eligible(a):
     if a.get('license')!='cc0': return False
     try: animated=int(a.get('animationCount',0))>0
@@ -143,16 +115,25 @@ def additional_packs(root,registry):
             links=[urllib.parse.urljoin(page,x) for x in links]
             dest=root/hashlib.sha256(page.encode()).hexdigest()[:16]; dest.mkdir(parents=True,exist_ok=True)
             urls=pack_links(page,links)
+            if entry.get('filename'):
+                urls=[u for u in urls if urllib.parse.unquote(urllib.parse.urlparse(u).path).rsplit('/',1)[-1]==entry['filename']]
+            if entry.get('expected_path'):
+                urls=[u for u in urls if urllib.parse.urlparse(u).path==entry['expected_path']]
+            if len(urls)>1 and (entry.get('filename') or entry.get('expected_path')): raise ValueError('ambiguous pinned download')
             if not urls: raise ValueError('no directly licensed download link')
             for url in sorted(set(urls))[:2]:
+                archive_sha=None
                 if 'drive.google.com/drive/folders/' in url:
                     subprocess.run([sys.executable,'-m','gdown','--folder',url,'-O',str(dest),'--quiet'],timeout=75,check=True)
-                else: unpack(get(url),dest)
+                else:
+                    blob=get(url); archive_sha=hashlib.sha256(blob).hexdigest(); unpack(blob,dest)
                 for z in sorted(dest.rglob('*.zip'))[:8]:
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
                 for path in candidates(dest)[:12]:
                     if path.stat().st_size>LIMIT: continue
-                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source=page,forward=entry.get('forward','-Y'))
+                    try: dependencies=gltf_dependencies(path,dest)
+                    except ValueError as exc: print('Unsafe glTF rejected',path,exc,flush=True); continue
+                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
                 if candidates(dest): break
         except Exception as exc: print('Pack rejected',page,exc,flush=True)
 
@@ -175,3 +156,17 @@ def pack_links(page,links):
         if u.scheme!='https' or u.hostname not in approved.get(host,set()): continue
         if u.path.lower().endswith('.zip') or (u.hostname=='drive.google.com' and '/drive/folders/' in u.path): result.append(url)
     return sorted(set(result))
+
+def gltf_dependencies(path,root):
+    if path.suffix.lower()!='.gltf': return []
+    obj=json.loads(path.read_text()); found=[]
+    for row in obj.get('buffers',[])+obj.get('images',[]):
+        uri=row.get('uri')
+        if not uri or uri.startswith('data:'): continue
+        u=urllib.parse.urlparse(uri)
+        candidate=(path.parent/urllib.parse.unquote(u.path)).resolve()
+        if u.scheme or u.netloc or u.query or u.fragment or not candidate.is_relative_to(root.resolve()) or not candidate.is_file(): raise ValueError('external or missing glTF dependency')
+        if candidate.stat().st_size>LIMIT: raise ValueError('oversized glTF dependency')
+        with candidate.open('rb') as h: digest=hashlib.file_digest(h,'sha256').hexdigest()
+        found.append(dict(path=candidate.relative_to(root.resolve()).as_posix(),sha256=digest))
+    return found

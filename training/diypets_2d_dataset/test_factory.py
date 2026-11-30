@@ -102,11 +102,23 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Packer(d,2); p.emit('B',rec(),'walk','native',fixture())
             p.tiers['A']=6
-            p.previews['A']=[('idle',fixture()[1])]*6
+            p.first_external['A']=[('idle',fixture()[1])]*6
             v=summary(p,dict(blender_version='Blender 4.2.17',tier_a_models_fetched=2),7,'passed')
             self.assertEqual((v['tier_a_models_fetched'],v['tier_a_sequences_rendered'],v['tier_b_sheets_ingested']),(2,6,1))
             write_preview(p); self.assertTrue((Path(d)/'preflight_external_qa.png').is_file())
             p.close()
+    def test_publisher_links(self):
+        from cc0_sources import Links,pack_links
+        p=Links(); p.feed('<button onclick="window.open(\'https://drive.google.com/drive/folders/abc?usp=sharing\')">Download</button><a href="https://evil.example/pack.zip">bad</a>')
+        self.assertEqual(pack_links('https://quaternius.com/packs/x.html',p.links),['https://drive.google.com/drive/folders/abc?usp=sharing'])
+    def test_gltf_dependencies(self):
+        from cc0_sources import gltf_dependencies
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); (root/'tex.png').write_bytes(b'abc'); p=root/'x.gltf'
+            p.write_text(json.dumps(dict(images=[dict(uri='tex.png')])))
+            self.assertEqual(gltf_dependencies(p,root)[0]['sha256'],hashlib.sha256(b'abc').hexdigest())
+            p.write_text(json.dumps(dict(images=[dict(uri='../other.png')])))
+            with self.assertRaises(ValueError): gltf_dependencies(p,root)
     def test_time_guard(self):
         import time
         with tempfile.TemporaryDirectory() as d,patch.dict('os.environ',{'DIYPETS_SESSION_START':str(time.monotonic()-60)}):

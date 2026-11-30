@@ -65,7 +65,7 @@ class Packer:
         if not 1<=shards<=35: raise ValueError('shard count')
         self.shards=shards; self.tars={}; self.bytes=0; self.n=0; self.assets={}
         self.tiers=Counter(); self.actions=Counter(); self.flags=Counter(); self.rejected=Counter()
-        self.previews={x:[] for x in 'ABC'}; self.rng=random.Random(seed)
+        self.previews={x:[] for x in 'ABC'}; self.first_external={x:[] for x in 'AB'}; self.rng=random.Random(seed)
     def emit(self,tier,rec,a,style,v):
         if tier not in 'ABC' or len(tier)!=1: raise ValueError('tier')
         if rec.get('license')!='CC0-1.0' or not rec.get('url') or not rec.get('uid') or len(rec.get('sha256',''))!=64: raise ValueError('unverified provenance')
@@ -91,6 +91,7 @@ class Packer:
         self.tiers[tier]+=1; self.actions[a]+=1
         for k in FLAGS: self.flags[k+('=true' if meta[k] else '=false')]+=1
         pool=self.previews[tier]; item=(a,v[1].copy())
+        if tier in 'AB' and len(self.first_external[tier])<6: self.first_external[tier].append(item)
         if len(pool)<20: pool.append(item)
         else:
             j=self.rng.randrange(self.tiers[tier])

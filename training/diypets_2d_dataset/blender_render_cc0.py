@@ -39,49 +39,61 @@ def worker(path,record,out):
             (out/(action+'.ready')).touch()
         except Exception as exc: print('clip rejected',action,exc,flush=True)
 
-def load_pose(root,name,style,palette):
+
+def base_pose(root,name):
     from blender_assets import raster
-    from audit_gaps import seal_defects
-    from scipy.ndimage import binary_erosion
     from PIL import Image
     with np.load(root/(name+'.npz'),allow_pickle=False) as z:
         tr=list(zip(z['v'],z['k'],z['c']))
-    rgba,parts=raster(tr,style,palette)
-    # Same camera projection as semantic raster. Keep exact semantic edge coverage,
-    # use Cycles RGB wherever rendered, then quantize/outline on the shared grid.
+    rgba,parts=raster(tr,'raw',0)
     beauty=np.asarray(Image.open(root/(name+'.png')).convert('RGBA'))
+    fg=parts>0; visible=fg&(beauty[...,3]>=128)
+    if not fg.any() or visible.sum()<.75*fg.sum(): raise ValueError('Cycles beauty/semantic mask mismatch')
+    rgba[visible,:3]=beauty[visible,:3]
+    torso=np.asarray([v for v,k,c in tr if k==1])
+    if not len(torso): raise ValueError('missing torso')
+    return rgba,parts,112-torso[...,1].mean()*72
+
+def style_pose(base,style,palette):
+    from audit_gaps import seal_defects
+    from scipy.ndimage import binary_erosion
+    from PIL import Image
+    rgba,parts,center=base
     size={'pixel':64,'pixel96':96}.get(style,128)
     if size!=128:
         ix=np.minimum(127,((np.arange(size)+.5)*128/size).astype(int))
-        beauty=beauty[np.ix_(ix,ix)]; ix=np.arange(128)*size//128; beauty=beauty[np.ix_(ix,ix)]
-    fg=parts>0; visible=fg&(beauty[...,3]>=128)
-    rgba[visible,:3]=beauty[visible,:3][:,[2,0,1] if palette else [0,1,2]]
+        rgba=rgba[np.ix_(ix,ix)]; parts=parts[np.ix_(ix,ix)]
+        ix=np.arange(128)*size//128; rgba=rgba[np.ix_(ix,ix)]; parts=parts[np.ix_(ix,ix)]
+    else: rgba=rgba.copy(); parts=parts.copy()
+    fg=parts>0
     if fg.any():
-        pix=rgba[fg,:3]
+        pix=rgba[fg,:3][:,[2,0,1] if palette else [0,1,2]]
+        if style=='cel': pix=np.minimum(255,((pix.astype(np.int16)+16)//32)*32).astype(np.uint8)
         rgba[fg,:3]=np.asarray(Image.fromarray(pix.reshape(1,-1,3)).quantize(colors=7+8*palette,dither=Image.Dither.NONE).convert('RGB')).reshape(-1,3)
         rgba[fg&~binary_erosion(fg,iterations=1+palette%2),:3]=[25,22,28]
-    torso=np.asarray([v for v,k,c in tr if k==1])
-    if not len(torso): raise ValueError('missing torso')
-    return seal_defects(rgba,parts,112-torso[...,1].mean()*72)
-
+    return seal_defects(rgba,parts,center)
 def render_asset(path,record,timeout=210,binary=None):
     if not binary: raise ValueError('verified Blender CLI required')
     with tempfile.TemporaryDirectory(prefix='diypets-rig-') as d:
         root=Path(d); env=dict(os.environ,CUDA_VISIBLE_DEVICES='',OMP_NUM_THREADS='2',OPENBLAS_NUM_THREADS='2')
         child=subprocess.Popen(command(binary,path,record,root),env=env)
-        end=time.monotonic()+timeout; done=set()
+        end=time.monotonic()+timeout; done=set(); rest=None; torso=None
         try:
             while True:
                 for action in ACTIONS:
                     if action in done or not (root/(action+'.ready')).exists(): continue
                     done.add(action)
                     with np.load(root/'rest.npz',allow_pickle=False) as z: joints=z['j'].tolist()
-                    # First clip supplies six style/palette variants immediately.
+                    # Rasterize each pose once; style variants reuse exact aligned buffers.
+                    try:
+                        if rest is None: rest=base_pose(root,'rest'); torso=base_pose(root,'torso')
+                        poses=[base_pose(root,f'{action}-{i}') for i in range(8)]
+                    except Exception as exc: print('pose rejected',action,exc,flush=True); continue
                     for style in ('pixel','pixel96','pixel128','cel'):
                         for palette in (0,1):
                             try:
-                                f,m=load_pose(root,'rest',style,palette); t,_=load_pose(root,'torso',style,palette)
-                                frames=[load_pose(root,f'{action}-{i}',style,palette)[0] for i in range(8)]
+                                f,m=style_pose(rest,style,palette); t,_=style_pose(torso,style,palette)
+                                frames=[style_pose(pose,style,palette)[0] for pose in poses]
                                 yield action,style+'-'+str(palette),(f,np.concatenate(frames,1),m,joints,t)
                             except Exception as exc: print('sample rejected',action,style,exc,flush=True)
                 if child.poll() is not None: break
