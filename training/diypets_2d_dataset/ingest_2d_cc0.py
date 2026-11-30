@@ -144,25 +144,3 @@ def archive_sources(entries):
                         yield rec,action,'native',(f[0],np.concatenate(f,1),None,None,None)
                     except (ValueError,OSError) as exc: print('Archive animation rejected',stem,exc,flush=True)
         except Exception as exc: print('Sprite archive skipped',entry.get('page'),exc,flush=True)
-,path.stem)
-                        if match:
-                            key=(str(path.parent),match.group(1),action)
-                            groups.setdefault(key,[]).append((int(match.group(2)),info.filename,b))
-                        continue
-                    yield record,action,'native',v
-                for (parent,stem,action),members in sorted(groups.items()):
-                    try:
-                        members.sort(); nums=[m[0] for m in members]
-                        if not 2<=len(nums)<=32 or nums!=list(range(nums[0],nums[0]+len(nums))): continue
-                        frames=[]
-                        for _,_,b in members:
-                            im=Image.open(io.BytesIO(b))
-                            if im.width*im.height>4_000_000 or ('A' not in im.getbands() and 'transparency' not in im.info): raise ValueError('invalid frame')
-                            frames.append(np.array(im.convert('RGBA')))
-                        f,_,_=union_place(frames)
-                        hashes=[dict(member=n,sha256=hashlib.sha256(b).hexdigest()) for _,n,b in members]
-                        digest=hashlib.sha256(''.join(x['sha256'] for x in hashes).encode()).hexdigest()
-                        rec=dict(uid='archive-'+hashlib.sha256((url+'#'+parent+'/'+stem).encode()).hexdigest(),url=url,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,hash_kind='ordered member digests',members=hashes,archive_sha256=archive_sha)
-                        yield rec,action,'native',(f[0],np.concatenate(f,1),None,None,None)
-                    except (ValueError,OSError) as exc: print('Archive animation rejected',stem,exc,flush=True)
-        except Exception as exc: print('Sprite archive skipped',entry.get('page'),exc,flush=True)

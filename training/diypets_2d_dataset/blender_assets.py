@@ -98,9 +98,27 @@ class BlenderRig:
         rigs=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
         if len(rigs)!=1: raise ValueError('expected one skeleton')
         self.rig=rigs[0]; self.meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
-        if not self.meshes or any(not any(m.type=='ARMATURE' and m.object==self.rig for m in o.modifiers) for o in self.meshes): raise ValueError('unweighted or multiple-rig mesh')
+        def attached_bone(o):
+            # Rigid low-poly mesh components can be genuinely skinned by bone
+            # parenting rather than an Armature modifier. Their weight is 1.
+            seen=set()
+            while o.parent is not None and o.name not in seen:
+                seen.add(o.name)
+                if o.parent==self.rig and o.parent_type=='BONE' and o.parent_bone in self.rig.pose.bones: return o.parent_bone
+                o=o.parent
+            return None
+        self.rigid={}
+        for o in self.meshes:
+            mods=[m for m in o.modifiers if m.type=='ARMATURE']
+            if mods:
+                if len(mods)!=1 or mods[0].object!=self.rig: raise ValueError('multiple-rig mesh')
+            else:
+                bone=attached_bone(o)
+                if bone is None: raise ValueError('unweighted mesh without verified bone parent: '+o.name)
+                self.rigid[o.name]=bone
+        if not self.meshes: raise ValueError('no meshes')
         self.actions={}
-        for name,aliases in {'idle':('idle','stand'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}.items():
+        for name,aliases in {'idle':('idle','stand','rest','breath'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}.items():
             found=sorted((a for a in bpy.data.actions if any(x in a.name.lower() for x in aliases)),key=lambda a:(len(a.name),a.name))
             if not found:
                 if name=='idle': raise ValueError('missing canonical action '+name)
@@ -151,8 +169,11 @@ class BlenderRig:
                 weights=[]
                 for v in obj.data.vertices:
                     scores=np.zeros(10)
-                    for g in v.groups:
-                        scores[self.roles.get(obj.vertex_groups[g.group].name,0)]+=g.weight
+                    if obj.name in self.rigid:
+                        scores[self.roles.get(self.rigid[obj.name],0)]=1
+                    else:
+                        for g in v.groups:
+                            scores[self.roles.get(obj.vertex_groups[g.group].name,0)]+=g.weight
                     if scores[1:].sum()==0 or scores[0]>0.5*scores.sum(): raise ValueError('unmapped dominant bone weights')
                     scores[0]=0
                     weights.append(scores)
