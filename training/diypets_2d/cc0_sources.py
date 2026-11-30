@@ -84,7 +84,17 @@ def objaverse_eligible(a):
     try: animated=int(a.get('animationCount',0))>0
     except (TypeError,ValueError): return False
     tags=' '.join(str(x.get('name','')) if isinstance(x,dict) else str(x) for x in (a.get('tags') or [])+(a.get('categories') or []))
-    return animated and bool(re.search(r'\b(animal|animals|character|characters|creature|creatures|quadruped|mascot)\b',tags,re.I))
+    description=' '.join(str(a.get(x,'')) for x in ('name','description'))+' '+tags
+    if re.search(r'fan.?art|pokemon|disney|marvel|minecraft|sonic|nintendo|fnaf',description,re.I): return False
+    return animated and bool(re.search(r'\b(animal|animals|character|characters|creature|creatures|quadruped|mascot|dog|cat|cow|horse|bear|rabbit|sheep|pig|fox|deer|wolf|lion|tiger|panda)\b',tags,re.I))
+
+def discover_objaverse():
+    import objaverse
+    categories=objaverse.load_lvis_annotations()
+    species={'dog','cat','cow','horse','bear','rabbit','sheep','pig','elephant','giraffe','lion','tiger','fox','deer','goat','monkey','zebra','wolf','panda'}
+    uids={u for category,values in categories.items() if category.lower().split('(')[0].strip() in species for u in values}
+    # Fixed, bounded metadata discovery; no object download before the exact CC0 filter.
+    return {u:'-Y' for u in sorted(uids,key=lambda x:hashlib.sha256(x.encode()).hexdigest())[:768]}
 
 def objaverse_assets(root,approved_uids):
     """Only manually reviewed UID candidates; exact license filter BEFORE load_objects."""
@@ -124,7 +134,9 @@ def sources(root,registry=None):
     root=Path(root); root.mkdir(parents=True,exist_ok=True)
     yield from pack_assets(root)
     yield from local_assets(registry)
-    if registry:
-        data=json.loads(Path(registry).read_text())
-        try: yield from objaverse_assets(root,data.get('objaverse_approved',{}))
-        except Exception as exc: print('Objaverse skipped:',str(exc),flush=True)
+    data=json.loads(Path(registry).read_text()) if registry else {}
+    try:
+        selected=discover_objaverse() if data.get('auto_discover_objaverse',False) else {}
+        selected.update(data.get('objaverse_approved',{}))
+        yield from objaverse_assets(root,selected)
+    except Exception as exc: print('Objaverse skipped:',str(exc),flush=True)
