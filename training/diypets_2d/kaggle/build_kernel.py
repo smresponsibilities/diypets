@@ -3,9 +3,10 @@ import argparse,base64,io,json,os,zipfile
 from pathlib import Path
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--username',required=True); p.add_argument('--epochs',type=int,default=80); p.add_argument('--count',type=int,default=1200); p.add_argument('--batch',type=int,default=16); p.add_argument('--hours',type=float,default=3.0); p.add_argument('--resume-dataset',default=''); a=p.parse_args()
-    if not .5<=a.hours<=10.5 or not 1<=a.epochs<=100 or not 200<=a.count<=2000 or not 1<=a.batch<=32: p.error('invalid training bounds')
+    p=argparse.ArgumentParser(); p.add_argument('--username',required=True); p.add_argument('--epochs',type=int,default=80); p.add_argument('--count',type=int,default=1200); p.add_argument('--batch',type=int,default=16); p.add_argument('--hours',type=float,default=3.0); p.add_argument('--resume-dataset',default=''); p.add_argument('--training-dataset',default=''); p.add_argument('--microbatch',type=int,default=8); a=p.parse_args()
+    if not .5<=a.hours<=10.5 or not 1<=a.epochs<=100 or not 200<=a.count<=2000 or not 1<=a.batch<=32 or not 1<=a.microbatch<=a.batch: p.error('invalid training bounds')
     if not a.username or '/' in a.username: p.error('invalid Kaggle username')
+    if a.training_dataset and (len(a.training_dataset.split('/'))!=2 or not a.training_dataset.endswith('/diypets-2d-cc0-dataset')): p.error('training dataset must be owner/diypets-2d-cc0-dataset')
     kernel=Path(__file__).resolve().parent; root=kernel.parents[2]
     files=[root/'training/diypets_2d'/x for x in ('model.py','model_pro.py','flow_matching.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py','cc0_sources.py','blender_assets.py','asset_registry.json','audit_gaps.py','training_utils.py','visual_audit.py','pilot_utils.py')]
     sprites=sorted((root/'docs/sprites').glob('*.png'))
@@ -15,11 +16,11 @@ def main():
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
         for f in files: z.write(f,f.relative_to(root).as_posix())
     payload=base64.b64encode(archive.getvalue()).decode()
-    config=dict(epochs=a.epochs,count=a.count,batch=a.batch,hours=a.hours,resume=bool(a.resume_dataset))
+    config=dict(epochs=a.epochs,count=a.count,batch=a.batch,hours=a.hours,resume=bool(a.resume_dataset),dataset=bool(a.training_dataset),microbatch=a.microbatch)
     template=kernel/'run.py'; text=template.read_text()
     template.write_text(text+'\nif __name__ == "__main__":\n    main('+repr(payload)+', '+repr(config)+')\n')
     meta=kernel/'kernel-metadata.json'; m=json.loads(meta.read_text()); m['id']=a.username+'/diypets-2d-train'
-    if a.resume_dataset: m['dataset_sources']=[a.resume_dataset]
+    m['dataset_sources']=list(dict.fromkeys(x for x in (a.training_dataset,a.resume_dataset) if x))
     meta.write_text(json.dumps(m,indent=2)+'\n')
     print('Kaggle bundle generated: '+str(len(payload))+' encoded bytes; no credentials embedded')
 
