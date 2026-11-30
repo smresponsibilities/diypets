@@ -50,6 +50,8 @@ def summary(p,stats,elapsed,status):
     return dict(blender_version=stats.get('blender_version'),
                 tier_a_models_fetched=int(stats.get('tier_a_models_fetched',0)),
                 tier_a_sequences_rendered=p.tiers['A'],
+                tier_a_identities=sum(1 for a in p.assets.values() if a['tier']=='A'),
+                tier_a_views=dict(p.views),
                 tier_b_sheets_ingested=sum(1 for a in p.assets.values() if a['tier']=='B'),
                 tier_b_sequences_ingested=p.tiers['B'],
                 tier_b_identities=len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')}),
@@ -86,6 +88,7 @@ def stop(child):
 
 def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,preflight_only=False):
     start=time.monotonic(); cutoff=min(deadline,start+preflight_seconds)
+    audit_seconds=int(os.environ.get('DIYPETS_LIVE_AUDIT_SECONDS','0')) if preflight_only else 0
     stats={}; children={}; passed=False; result=None
     with tempfile.TemporaryDirectory(prefix='diypets-external-') as tmp:
         root=Path(tmp)
@@ -109,10 +112,11 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,pr
                 drain()
                 if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
                     passed=True; result=publish(p,stats,start,'passed')
-                    if preflight_only: break
+                    if preflight_only and not audit_seconds: break
                 now=time.monotonic()
                 if not passed and (now>=cutoff or all(c.poll() is not None for c in children.values())):
                     break
+                if passed and preflight_only and audit_seconds and now>=min(deadline,start+audit_seconds): break
                 if passed and (now>=min(deadline,start+external_seconds) or all(c.poll() is not None for c in children.values()) or (p.tiers['A']>=3000 and p.tiers['B']>=150)): break
                 time.sleep(.25)
         finally:

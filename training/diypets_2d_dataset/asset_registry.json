@@ -25,6 +25,18 @@
       "max_models": 80
     },
     {
+      "page": "https://opengameart.org/content/frilled-dino",
+      "filename": "frilled_dino_base.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/prototype-kit",
+      "filename": "kenney_prototype-kit.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
       "page": "https://opengameart.org/content/5-low-poly-animals",
       "filename": "Animals Pack by Quaternius.zip",
       "forward": "-Y",

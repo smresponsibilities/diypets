@@ -117,7 +117,11 @@ def accepted_sources(report=None,inventory=False,discover=True):
             _,evidence,links=page_cc0(e['page'])
             if e['url'] not in {urljoin(e['page'],x) for x in links}: raise ValueError('URL not publisher linked')
             raw=fetch(e,inventory); digest=sha(raw); print('TIER_B_PIN',e['id'],digest,flush=True)
-            if e['kind'] in ('grid','strip'):
+            if e['kind']=='reviewed':
+                from tier_b_mine import decode_reviewed
+                frames=decode_reviewed(raw,e)
+                yield from candidate(e,e['identity'],e['action'],e.get('member') or e['id'],frames,digest,evidence)
+            elif e['kind'] in ('grid','strip'):
                 im=image(raw); print('TIER_B_LAYOUT',e['id'],im.size,flush=True)
                 if e['kind']=='strip':
                     layouts=[(0,e['action'],e['count'])]

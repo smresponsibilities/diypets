@@ -64,7 +64,7 @@ class Packer:
         if any(self.out.iterdir()): raise ValueError('output directory must be empty')
         if not 1<=shards<=35: raise ValueError('shard count')
         self.shards=shards; self.tars={}; self.bytes=0; self.n=0; self.assets={}
-        self.tiers=Counter(); self.actions=Counter(); self.flags=Counter(); self.rejected=Counter()
+        self.tiers=Counter(); self.views=Counter(); self.actions=Counter(); self.flags=Counter(); self.rejected=Counter()
         self.previews={x:[] for x in 'ABC'}; self.first_external={x:[] for x in 'AB'}; self.rng=random.Random(seed)
     def emit(self,tier,rec,a,style,v):
         if tier not in 'ABC' or len(tier)!=1: raise ValueError('tier')
@@ -91,6 +91,7 @@ class Packer:
         self.bytes+=size; self.n+=1
         self.assets.setdefault(uid,dict(rec,tier=tier,sample_count=0))['sample_count']+=1
         self.tiers[tier]+=1; self.actions[a]+=1
+        if tier=='A': self.views[style.split('-',1)[0] if not style.startswith('yaw-') else 'yaw-12']+=1
         for k in FLAGS: self.flags[k+('=true' if meta[k] else '=false')]+=1
         pool=self.previews[tier]; item=(a,v[1].copy())
         if tier in 'AB' and len(self.first_external[tier])<6: self.first_external[tier].append(item)
@@ -130,9 +131,17 @@ class Packer:
         chosen=[]
         for col,t in enumerate('ABC'):
             pool=self.previews[t]
+            if t=='C' and not pool and self.tiers['A'] and self.tiers['B']:
+                pool=[]
+                for c,_ in identities(32):
+                    for a,style,v in sequences(c):
+                        try: validate(v,a,True)
+                        except ValueError: continue
+                        pool.append((a,v[1])); break
+                    if len(pool)>=3: break
             for row,(a,s) in enumerate(pool[:3]):
                 sheet.paste(tile(s[:,512:640]),(col*512,row*540+28))
-                d.text((col*512+8,row*540+7),f'Tier {t} | {a} | +X (right)',fill='white')
+                d.text((col*512+8,row*540+7),f'Tier {t} | {a} | +X (right)' + (' | preview only' if t=='C' and not self.tiers['C'] else ''),fill='white')
             chosen.extend((t,a,s) for a,s in pool)
         sheet.save(self.out/'dataset_qa_preview.png')
         with zipfile.ZipFile(self.out/'dataset_qa_gifs.zip','w',zipfile.ZIP_DEFLATED) as z:
@@ -183,7 +192,8 @@ def build(out,count=2000,shards=24,offline=False,registry_path=None,live_preflig
             print('SESSION TIME GUARD: partial dataset finalized; inspect index before freeze',flush=True)
             return index
         if not offline and (p.tiers['A']<1500 or p.tiers['B']<60):
-            return p.finish(strict=False,status='external_scale_shortfall',preflight=preflight)
+            p.finish(strict=False,status='external_scale_shortfall',preflight=preflight)
+            raise RuntimeError('Dataset v2 external scale target not met: inspect partial index; do not freeze')
         return p.finish(strict=not offline,status='complete',preflight=preflight)
     except Exception:
         # Preserve all complete samples and provenance even on source failures.

@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 13
     env:
       CUDA_VISIBLE_DEVICES: ''
+      DIYPETS_LIVE_AUDIT_SECONDS: '120'
       OMP_NUM_THREADS: '2'
       OPENBLAS_NUM_THREADS: '2'
       HF_HUB_ETAG_TIMEOUT: '10'
@@ -45,6 +46,9 @@ jobs:
           name: live-external-preflight
           path: |
             live-output/preflight_external_qa.png
+            live-output/dataset_qa_preview.png
+            live-output/tier_b_rejections.json
+            live-output/tier_b_qa_contact_sheet.png
             live-output/dataset_index.json
             live-output/LICENSE_MANIFEST.json
           if-no-files-found: warn

@@ -70,9 +70,14 @@
           "walk": 8
         }
       },
-      "facing": null,
+      "facing": "left",
       "facing_by_identity": {
-        "Rabbit": "left"
+        "Bear": "left",
+        "Boar": "left",
+        "Deer": "left",
+        "Fox": "left",
+        "Rabbit": "left",
+        "Wolf": "left"
       }
     },
     {
@@ -240,7 +245,7 @@
       ],
       "action": "run",
       "count": 5,
-      "facing": null
+      "facing": "left"
     },
     {
       "id": "alizard-jump",
@@ -256,7 +261,7 @@
       ],
       "action": "hop",
       "count": 4,
-      "facing": null
+      "facing": "left"
     },
     {
       "id": "alizard-tail",
@@ -272,7 +277,7 @@
       ],
       "action": "idle",
       "count": 2,
-      "facing": null
+      "facing": "left"
     },
     {
       "id": "alizard-sit",
@@ -288,7 +293,7 @@
       ],
       "action": "sit",
       "count": 4,
-      "facing": null
+      "facing": "left"
     },
     {
       "id": "shepardskin",
