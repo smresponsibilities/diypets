@@ -8,8 +8,9 @@ def main():
     if not a.username or '/' in a.username: p.error('invalid Kaggle username')
     kernel=Path(__file__).resolve().parent; root=kernel.parents[2]
     files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py','cc0_sources.py','blender_assets.py','asset_registry.json','audit_gaps.py','training_utils.py','visual_audit.py')]
-    files.extend(sorted((root/'docs/sprites').glob('*.png')))
-    if len(files)<16: raise ValueError('missing real mascot PNGs')
+    sprites=sorted((root/'docs/sprites').glob('*.png'))
+    if not {'dog.png','goat.png','highland_cow.png','polar_bear.png','stegosaurus.png'}.issubset({x.name for x in sprites}): raise ValueError('missing real mascot PNGs')
+    files.extend(sprites)
     archive=io.BytesIO()
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
         for f in files: z.write(f,f.relative_to(root).as_posix())
