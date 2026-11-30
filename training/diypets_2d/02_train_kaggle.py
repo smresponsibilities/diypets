@@ -14,7 +14,8 @@ def rgba(a): return torch.from_numpy(np.array(a,dtype=np.uint8,copy=True)).permu
 
 def heatmaps(j):
     a=(torch.arange(128)+.5)/128; y,x=torch.meshgrid(a,a,indexing='ij'); j=torch.as_tensor(j).float()
-    return torch.exp(-((x-j[:,0,None,None])**2+(y-j[:,1,None,None])**2)/(2*(2/128)**2))
+    valid=((j>=0)&(j<=1)).all(dim=1)[:,None,None]
+    return torch.exp(-((x-j[:,0,None,None])**2+(y-j[:,1,None,None])**2)/(2*(2/128)**2))*valid
 
 class Sprites(Dataset):
     def __init__(self,root,validation=False):
