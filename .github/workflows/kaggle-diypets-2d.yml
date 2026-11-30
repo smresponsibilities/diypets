@@ -48,6 +48,7 @@ jobs:
         run: |
           python training/diypets_2d/kaggle/build_kernel.py --username ci-test
           python -m py_compile training/diypets_2d/kaggle/run.py
+          python -c "import json; assert json.load(open('training/diypets_2d/kaggle/kernel-metadata.json'))['id'] == 'ci-test/diypets-2d-train'"
   launch-kaggle:
     if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/diypets-2d-model' || github.ref_name == 'main')
     needs: cpu-smoke
@@ -58,7 +59,7 @@ jobs:
       cancel-in-progress: false
     env:
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       EPOCHS: ${{ inputs.epochs }}
       IDENTITIES: ${{ inputs.identities }}
       BATCH: ${{ inputs.batch }}
@@ -72,8 +73,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$KAGGLE_USERNAME" && test -n "$KAGGLE_KEY"
-          python -m pip install --upgrade 'kaggle>=2.2.4'
+          if [[ -z "$KAGGLE_USERNAME" || -z "$KAGGLE_API_TOKEN" ]]; then
+            echo "::error::Missing KAGGLE_USERNAME or KAGGLE_API_TOKEN repository secret"
+            exit 1
+          fi
+          python -m pip install -U kaggle
           python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --resume-dataset "$RESUME_DATASET"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
