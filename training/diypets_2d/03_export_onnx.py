@@ -20,7 +20,9 @@ class ExportModel(nn.Module):
 def fixtures(bridge,sprites=None):
     gen=torch.Generator().manual_seed(73)
     r=torch.full((1,4,128,128),-1.); r[:,:,25:100,22:96]=.7; r[:,3,25:100,22:96]=1
-    refs=[r]
+    sharp=r.clone(); sharp[:,:3,25:100,22:96]=torch.where((torch.arange(74)[None,None,None,:]%2)==0,1.,-1.)
+    sharp[:,3,24,22:96]=.02*2-1
+    refs=[r,sharp]
     if sprites:
         from importlib import import_module
         sprite_frame=import_module('02_train_kaggle').sprite_frame
@@ -108,7 +110,6 @@ def fp16_weight_graph(proto,compute_half=False,protect_pixel=True):
 def export(checkpoint,output,sprites=None,fp32_temp=None):
     import onnx
     import onnxruntime as ort
-    from onnxconverter_common.float16 import convert_float_to_float16
     torch.set_num_threads(2); torch.manual_seed(7)
     ck=torch.load(checkpoint,map_location='cpu',weights_only=True) if checkpoint else None
     if ck and ck.get('schema_version')!=3: raise ValueError('Pro checkpoint required')
@@ -116,6 +117,13 @@ def export(checkpoint,output,sprites=None,fp32_temp=None):
     cfg.use_grad_checkpoint=False
     model=DIYPets2DPro(cfg).eval()
     if ck: model.load_state_dict(ck['ema']); del ck
+    else:
+        # Exercise nonzero learned-style flow, confident gate, and nearly transparent synthesis.
+        with torch.no_grad():
+            model.pixel_head.flow_out.weight.normal_(std=.002)
+            model.pixel_head.flow_out.bias.copy_(torch.tensor([.037,-.023]))
+            model.pixel_head.gate_out.bias.fill_(3.)
+            model.pixel_head.synth_out.bias[3]=-3.5
     bridge=DINOv2SemanticBridge(cfg.dino_dim,load_pretrained=bool(checkpoint)).eval()
     wrapped=ExportModel(model).eval(); out=Path(output); out.mkdir(parents=True,exist_ok=True)
     fp=Path(fp32_temp) if fp32_temp else out/'diypets-2d-pro-fp32.onnx'; half=out/'diypets-2d-pro-fp16.onnx'
@@ -124,6 +132,11 @@ def export(checkpoint,output,sprites=None,fp32_temp=None):
         torch.onnx.export(wrapped,data[0],str(fp),input_names=INPUTS,output_names=OUTPUTS,
             dynamic_axes={n:{0:'batch'} for n in INPUTS+OUTPUTS},opset_version=17,dynamo=False)
     onnx.checker.check_model(str(fp))
+    graph=onnx.load(str(fp)); grids=[n for n in graph.graph.node if n.op_type=='GridSample']
+    for n in grids:
+        attrs={a.name:onnx.helper.get_attribute_value(a) for a in n.attribute}
+        assert attrs.get('align_corners')==1 and attrs.get('padding_mode')==b'zeros' and attrs.get('mode')==b'bilinear', attrs
+    del graph
     opts=ort.SessionOptions(); opts.intra_op_num_threads=2; opts.inter_op_num_threads=1
     with torch.no_grad(): expected=[[x.numpy() for x in wrapped(*args)] for args in data]
     def measure(path):
@@ -136,34 +149,20 @@ def export(checkpoint,output,sprites=None,fp32_temp=None):
                 errs[i]=max(errs[i],float(np.max(np.abs(a-b))))
         return dict(zip(OUTPUTS,errs.tolist()))
     fp_err=measure(fp); attempts=[]; selected=None; precision=None
-    # FP16 weights/compute where supported; keep numerically sensitive
-    # normalization, attention softmax and full-resolution warp in FP32.
-    for protect in (False,True):
+    # Direct typed conversion; do not retry the known broken generic converter.
+    for compute_half in (True,False):
         try:
-            proto=remove_internal_identities(onnx.load(str(fp)))
-            blocked=[n.name for n in proto.graph.node if ('pixel_head' in n.name or (protect and ('norm' in n.name or 'Softmax' in n.op_type or n.op_type in ('Div','ReduceMean','Sqrt'))))]
-            result=convert_float_to_float16(proto,keep_io_types=True,node_block_list=blocked)
-            result=remove_internal_identities(result)
-            onnx.checker.check_model(result)
-            onnx.save_model(result,str(half),save_as_external_data=False)
-            del result,proto
-            err=measure(half); attempts.append(dict(protected=protect,max_abs_by_head=err))
-            if max(err.values())<.005: selected=err; precision='generic FP16 with protected FP32 operations'; break
-        except Exception as exc: attempts.append(dict(protected=protect,error=str(exc)))
-    if selected is None:
-        for compute_half in (True,False):
-            try:
-                result,n=fp16_weight_graph(remove_internal_identities(onnx.load(str(fp))),compute_half)
-                if n==0: raise RuntimeError('no FP16 parameters')
-                onnx.checker.check_model(result); onnx.save_model(result,str(half),save_as_external_data=False); del result
-                err=measure(half)
-                mode='explicit FP16 linear operators with FP32 boundaries' if compute_half else 'FP16 parameter storage with FP32 compute'
-                attempts.append(dict(mode=mode,fp16_parameters=n,max_abs_by_head=err))
-                if max(err.values())<.005: selected=err; precision=mode; break
-            except Exception as exc: attempts.append(dict(compute_half=compute_half,error=str(exc)))
+            result,n=fp16_weight_graph(remove_internal_identities(onnx.load(str(fp))),compute_half)
+            if n==0: raise RuntimeError('no FP16 parameters')
+            onnx.checker.check_model(result); onnx.save_model(result,str(half),save_as_external_data=False); del result
+            err=measure(half)
+            mode='explicit FP16 linear operators with FP32 boundaries' if compute_half else 'FP16 parameter storage with FP32 compute'
+            attempts.append(dict(mode=mode,fp16_parameters=n,max_abs_by_head=err))
+            if max(err.values())<.005: selected=err; precision=mode; break
+        except Exception as exc: attempts.append(dict(compute_half=compute_half,error=str(exc)))
     report=dict(params=sum(p.numel() for p in model.parameters()),fixture_count=len(data),fp32_bytes=fp.stat().st_size,
         fp16_bytes=half.stat().st_size if half.exists() else None,fp32_max_abs_by_head=fp_err,
-        fp16_max_abs_by_head=selected,attempts=attempts,weights='ema' if checkpoint else 'tiny_ci_random',precision=precision)
+        fp16_max_abs_by_head=selected,attempts=attempts,weights='ema' if checkpoint else 'tiny_ci_nonzero_flow',precision=precision)
     (out/'onnx_parity.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report),flush=True)
     if max(fp_err.values())>=.005 or selected is None:
         half.unlink(missing_ok=True); raise RuntimeError('Pro ONNX parity failed (<0.005 required)')
