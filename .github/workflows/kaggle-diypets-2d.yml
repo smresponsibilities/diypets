@@ -1,0 +1,79 @@
+name: DIYPets-2D Kaggle
+on:
+  push:
+    branches: [feat/diypets-2d-model]
+    paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
+  pull_request:
+    paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: Total epochs (including checkpoint epochs)
+        type: number
+        default: 20
+      identities:
+        description: Procedural identities
+        type: number
+        default: 216
+      batch:
+        description: Batch per GPU (two adjacent phases per sample)
+        type: number
+        default: 4
+      resume_dataset:
+        description: Optional private Kaggle dataset owner/slug with ckpt_latest.pt
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r training/diypets_2d/requirements-ci.txt
+      - name: Dataset and architecture tests
+        run: python -m pytest -q training/diypets_2d/test_pipeline.py
+      - name: Five-step CPU trainer smoke
+        run: python training/diypets_2d/02_train_kaggle.py --smoke-test
+      - name: ONNX numerical and size gates
+        run: python training/diypets_2d/03_export_onnx.py --smoke-test --output /tmp/diypets-onnx --sprites docs/sprites
+      - name: Test self-contained kernel bundle
+        run: |
+          python training/diypets_2d/kaggle/build_kernel.py --username ci-test
+          python -m py_compile training/diypets_2d/kaggle/run.py
+  launch-kaggle:
+    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/diypets-2d-model' || github.ref_name == 'main')
+    needs: cpu-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: diypets-2d-kaggle-launch
+      cancel-in-progress: false
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      EPOCHS: ${{ inputs.epochs }}
+      IDENTITIES: ${{ inputs.identities }}
+      BATCH: ${{ inputs.batch }}
+      RESUME_DATASET: ${{ inputs.resume_dataset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and submit private two-T4 kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KAGGLE_USERNAME" && test -n "$KAGGLE_KEY"
+          python -m pip install --upgrade 'kaggle>=2.2.4'
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --resume-dataset "$RESUME_DATASET"
+          kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
+          if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
