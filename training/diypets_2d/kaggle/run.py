@@ -44,4 +44,7 @@ def main(payload, config):
     # Install export dependencies before training so the time guard reserves export time.
     run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2','onnxconverter-common>=1.14,<2')
     run(*args)
-    run(sys.executable,src/'03_export_onnx.py','--checkpoint',work/'ckpt_latest.pt','--sprites',sprites,'--output',work)
+    # Prefer independently validated EMA, otherwise export the latest EMA.
+    best=work/'ckpt_best_ema.pt'; ck=best if best.is_file() else work/'ckpt_latest.pt'
+    print('Exporting Pro EMA from',ck,flush=True)
+    run(sys.executable,src/'03_export_onnx.py','--checkpoint',ck,'--sprites',sprites,'--output',work)
