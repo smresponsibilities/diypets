@@ -64,7 +64,7 @@ def audit(output, count=216, seed=1729):
         c=d.character(seed+i); rest=d.geometry(c,'idle',0)
         for action in d.ACTIONS:
             for phase in range(8):
-                g=d.normalize(d.geometry(c,action,phase/8),rest); _,parts=d.render(g,'pixel')
+                g=d.normalize(d.geometry(c,action,phase/8),rest); _,parts=d.render(g,'pixel',outline=c['outline'],colors=c['colors'])
                 torso=next(v for k,v,_,_ in g if k==1)
                 m=classify_gaps(parts,112-torso[1]*72)
                 islands,_=label(parts!=0,structure=CROSS); sizes=np.bincount(islands.ravel())[1:]
