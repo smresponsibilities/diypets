@@ -71,12 +71,16 @@ def render(g,style,hide=False,outline=1,colors=16):
     shape=xx.shape; depth=np.full(shape,-np.inf); ids=np.zeros(shape,np.uint8); rgb=np.zeros((*shape,3),np.uint8)
     for k,v,r,c in g:
         if hide and k!=1: continue
-        u=(xx-v[0])/r[0]; w=(yy-v[1])/r[1]; q=1-u*u-w*w; nz=np.sqrt(np.maximum(q,0)); z=v[2]+r[2]*nz
-        visible=(q>=0)&(z>depth); depth[visible]=z[visible]; ids[visible]=k
+        # Rasterize only the projected ellipsoid bounding rectangle.
+        cols=np.flatnonzero(abs(xx[0]-v[0])<=r[0]); rows=np.flatnonzero(abs(yy[:,0]-v[1])<=r[1])
+        if not len(cols) or not len(rows): continue
+        ys=slice(rows[0],rows[-1]+1); xs=slice(cols[0],cols[-1]+1)
+        u=(xx[ys,xs]-v[0])/r[0]; w=(yy[ys,xs]-v[1])/r[1]; q=1-u*u-w*w; nz=np.sqrt(np.maximum(q,0)); z=v[2]+r[2]*nz
+        visible=(q>=0)&(z>depth[ys,xs]); depth[ys,xs][visible]=z[visible]; ids[ys,xs][visible]=k
         light=np.clip(.68+.22*nz+.15*w-.12*u,.35,1)
         if style.startswith('pixel'): light=np.where(light>.79,1,.66)
         elif style=='cel': light=np.where(light>.84,1,np.where(light>.64,.78,.52))
-        rgb[visible]=np.clip(light[visible,None]*c,0,255).astype(np.uint8)
+        rgb[ys,xs][visible]=np.clip(light[visible,None]*c,0,255).astype(np.uint8)
     if size!=128:
         idx=np.minimum(size-1,(np.arange(128)*size/128).astype(int)); ids=ids[np.ix_(idx,idx)]; rgb=rgb[np.ix_(idx,idx)]
     fg=ids!=0
@@ -112,6 +116,12 @@ def sample(c,action,style,palette):
     rest=geometry(c,'idle',0); g0=normalize(rest,rest)
     kw=dict(outline=c['outline'],colors=c['colors']); frame0,mask=render(g0,style,**kw); torso,_=render(g0,style,True,**kw)
     frames=[render(normalize(geometry(c,action,i/8),rest),style,**kw)[0] for i in range(8)]
+    if style.startswith('pixel') or style=='cel':
+        # One exact palette shared by rest, every target phase and torso.
+        colors=np.unique(frame0[frame0[:,:,3]>0,:3],axis=0).astype(np.int32)
+        for img in frames+[torso]:
+            fg=img[:,:,3]>0; pixels=img[fg,:3].astype(np.int32)
+            if len(pixels) and len(colors): img[fg,:3]=colors[((pixels[:,None]-colors[None])**2).sum(2).argmin(1)].astype(np.uint8)
     return frame0,np.concatenate(frames,axis=1),mask,joints(g0),torso
 
 def write_sample(tar,key,values,meta):
