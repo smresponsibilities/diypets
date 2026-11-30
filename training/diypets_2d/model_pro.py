@@ -126,6 +126,21 @@ class ReferenceNet(nn.Module):
             if i<3: x=self.downs[i](x)
         return feats
 
+def composite_warp(ref_rgba,flow,synth,gate,warp_mode='bilinear'):
+    """FP32 premultiplied blend, stable straight RGB at near-zero alpha."""
+    bt,_,h,w=ref_rgba.shape
+    ref=(ref_rgba.float()+1)*.5; alpha=ref[:,3:4]
+    premul=torch.cat((ref[:,:3]*alpha,alpha),1)
+    grid=make_coord_grid(bt,h,w,ref.device,torch.float32).permute(0,2,3,1)+flow.float().permute(0,2,3,1)
+    warp=F.grid_sample(premul,grid,mode=warp_mode,padding_mode='zeros',align_corners=True)
+    direct=(synth.float()+1)*.5; direct=torch.cat((direct[:,:3]*direct[:,3:4],direct[:,3:4]),1)
+    blend=gate.float()*warp+(1-gate.float())*direct; a=blend[:,3:4]
+    # No discontinuous Where at alpha=1e-4 and no 10,000x amplification.
+    # RGB remains exact straight alpha above 1%; only almost invisible
+    # RGB fades continuously to zero beneath that floor.
+    rgb=blend[:,:3]/a.clamp_min(.01)
+    return torch.cat((rgb,a),1)*2-1
+
 class FlowGuidedPixelHead(nn.Module):
     def __init__(self,in_ch,max_flow_disp=.35):
         super().__init__(); self.max_flow_disp=max_flow_disp
@@ -136,16 +151,7 @@ class FlowGuidedPixelHead(nn.Module):
         bt,_,h,w=feat_128.shape; coords=make_coord_grid(bt,h,w,feat_128.device,feat_128.dtype)
         z=self.pixel_net(torch.cat((feat_128,ref_rgba_exp,coords),1))
         flow=self.flow_out(z).float().tanh()*self.max_flow_disp; synth=self.synth_out(z).float().tanh(); gate=self.gate_out(z).float().sigmoid()
-        # Warp premultiplied RGBA, with transparent padding rather than border duplication.
-        ref=(ref_rgba_exp.float()+1)*.5; alpha=ref[:,3:4]
-        premul=torch.cat((ref[:,:3]*alpha,alpha),1)
-        grid=make_coord_grid(bt,h,w,feat_128.device,torch.float32).permute(0,2,3,1)+flow.permute(0,2,3,1)
-        warp=F.grid_sample(premul,grid,mode=warp_mode,padding_mode='zeros',align_corners=True)
-        direct=(synth+1)*.5; direct=torch.cat((direct[:,:3]*direct[:,3:4],direct[:,3:4]),1)
-        blend=gate*warp+(1-gate)*direct; a=blend[:,3:4]
-        # A small epsilon limits ill-conditioned transparent RGB during flow training.
-        rgb=torch.where(a>1e-4,blend[:,:3]/a.clamp_min(1e-4),torch.zeros_like(blend[:,:3]))
-        return torch.cat((rgb,a),1)*2-1,flow,gate
+        return composite_warp(ref_rgba_exp,flow,synth,gate,warp_mode),flow,gate
 
 class DINOv2SemanticBridge(nn.Module):
     """Original Apache-2.0 DINOv2 ViT-B/14, not the noncommercial variants."""
