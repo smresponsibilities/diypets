@@ -219,6 +219,20 @@ class Tests(unittest.TestCase):
         bones['Mouth']=np.array([0.,.5,1.8])
         with self.assertRaises(ValueError):
             camera_profile({k:tuple(canon(v) for v in pair) for k,pair in landmark_pairs(bones,tuple(pairs)).items()},np.eye(4))
+    def test_publisher_atlas_and_white_placeholder(self):
+        from blender_materials import pack_color_texture,meaningful_vertex_colors
+        self.assertFalse(meaningful_vertex_colors(np.ones((8,3))))
+        self.assertFalse(meaningful_vertex_colors(np.full((8,3),.8)))
+        self.assertTrue(meaningful_vertex_colors([[1,0,0],[1,1,1]]))
+        self.assertTrue(meaningful_vertex_colors([[0,0,0],[1,1,1]]))
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); model=root/'FBX'/'Alien_Tall.fbx'; model.parent.mkdir(); model.touch()
+            tex=root/'Textures'/'Alien_Tall_Texture.png'; tex.parent.mkdir(); tex.write_bytes(b'original')
+            record={'source':'https://opengameart.org/content/textured-cute-monster-pack'}
+            self.assertEqual(pack_color_texture(root,model,record,'Texture'),tex)
+            self.assertIsNone(pack_color_texture(root,model,{},'Texture'))
+            self.assertIsNone(pack_color_texture(root,model,record,'Other'))
+            with self.assertRaises(ValueError): pack_color_texture(root,model.with_name('Bat.fbx'),record,'Texture')
     def test_texture_resolution(self):
         from blender_materials import resolve_texture,pack_root
         with tempfile.TemporaryDirectory() as d:
