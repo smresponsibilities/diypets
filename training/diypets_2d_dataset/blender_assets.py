@@ -15,7 +15,7 @@ def canonical(v,forward):
 
 def role(name,position,center,extent):
     n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name).lower())
-    if re.search(r'ear|horn|antler',n): return 4
+    if re.search(r'\\bears?(?:\\d+)?\\b|horn|antler',n): return 4
     if re.search(r'snout|jaw|muzzle|nose|mouth|teeth|beak',n): return 3
     if re.search(r'head|eye|face|skull',n): return 2
     if 'tail' in n: return 9

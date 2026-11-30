@@ -118,16 +118,19 @@ def additional_packs(root,registry):
             if entry.get('filename'):
                 urls=[u for u in urls if urllib.parse.unquote(urllib.parse.urlparse(u).path).rsplit('/',1)[-1]==entry['filename']]
             if len(urls)>1 and (entry.get('filename') or entry.get('expected_path')): raise ValueError('ambiguous pinned download')
+            if not urls and entry.get('url') and kenney_pinned(page,entry['url']): urls=[entry['url']]
             if not urls: raise ValueError('no directly licensed download link')
             for url in sorted(set(urls))[:2]:
-                blob=get(url); archive_sha=hashlib.sha256(blob).hexdigest(); unpack(blob,dest)
+                blob=get(url); archive_sha=hashlib.sha256(blob).hexdigest()
+                embedded_license=verify_kenney_archive(blob) if kenney_pinned(page,url) else None
+                unpack(blob,dest)
                 for z in sorted(dest.rglob('*.zip'))[:8]:
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
                 for path in candidates(dest)[:12]:
                     if path.stat().st_size>LIMIT: continue
                     try: dependencies=gltf_dependencies(path,dest)
                     except ValueError as exc: print('Unsafe glTF rejected',path,exc,flush=True); continue
-                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
+                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,embedded_license_sha256=embedded_license,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
                 if candidates(dest): break
         except Exception as exc: print('Pack rejected',page,exc,flush=True)
 
@@ -164,3 +167,20 @@ def gltf_dependencies(path,root):
         with candidate.open('rb') as h: digest=hashlib.file_digest(h,'sha256').hexdigest()
         found.append(dict(path=candidate.relative_to(root.resolve()).as_posix(),sha256=digest))
     return found
+
+def kenney_pinned(page,url):
+    p=urllib.parse.urlparse(page); u=urllib.parse.urlparse(url)
+    slug=p.path.removeprefix('/assets/')
+    return (p.scheme==u.scheme=='https' and p.hostname==u.hostname=='kenney.nl' and
+            bool(re.fullmatch(r'[a-z0-9-]+',slug)) and p.path=='/assets/'+slug and
+            bool(re.fullmatch(r'/media/pages/assets/'+re.escape(slug)+r'/[a-f0-9]+-\d+/kenney_'+re.escape(slug)+r'\.zip',u.path)) and not u.query and not u.fragment)
+
+def verify_kenney_archive(blob):
+    import io
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        files=[i for i in z.infolist() if re.fullmatch(r'license(?:\.txt|\.md)?',Path(i.filename).name,re.I) and i.file_size<100000]
+        if not files: raise ValueError('Kenney archive missing license')
+        for i in files:
+            s=z.read(i).decode('utf-8','replace')
+            if re.search(r'CC0|Creative Commons Zero',s,re.I) and not re.search(r'CC[- ]BY|GPL|non.commercial',s,re.I): return hashlib.sha256(z.read(i)).hexdigest()
+    raise ValueError('Kenney archive license is not CC0')

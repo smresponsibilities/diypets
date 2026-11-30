@@ -4,10 +4,10 @@ from pathlib import Path
 from urllib.parse import urlparse,urljoin,unquote
 import numpy as np
 from PIL import Image
-from cc0_sources import verified_file,page_cc0,get,pack_links
+from cc0_sources import verified_file,page_cc0,get,pack_links,kenney_pinned,verify_kenney_archive
 from procedural_cc0 import ACTIONS
 
-def union_place(frames):
+def union_place(frames,action=None):
     a=np.asarray(frames,dtype=np.uint8).copy()
     if a.ndim!=4 or a.shape[-1]!=4 or len(a)<2: raise ValueError('invalid frames')
     if np.any(~np.isin(a[...,3],[0,255])): raise ValueError('nonbinary alpha')
@@ -23,6 +23,10 @@ def union_place(frames):
         if np.array_equal(a,np.repeat(np.repeat(low,k,1),k,2)):
             native=k; a=low; break
     h,w=a.shape[1:3]; scale=min(4,126//h,126//w)
+    if action in ('idle','walk'):
+        bottoms=[int(np.where(f[...,3])[0].max()) for f in a]
+        jitter=max(bottoms)-min(bottoms)
+        if jitter: scale=min(scale,2//jitter)
     if scale<1: raise ValueError('union foreground exceeds 126px on native grid')
     a=np.repeat(np.repeat(a,scale,1),scale,2)
     out=np.zeros((8,128,128,4),np.uint8)
@@ -43,10 +47,56 @@ def slice_sheet(im,width=None,height=None,row=0):
     if len(frames)<2 or any(not f[...,3].any() for f in frames): raise ValueError('empty or interior blank frame')
     return frames
 
+def candidate_grid(im,action):
+    """A single-action strip may have rectangular cells, or be vertical.
+    Evaluate all original phases, never crop around each frame independently.
+    Refuse grids with foreground touching an internal cut or multiple islands.
+    """
+    from scipy.ndimage import label
+    from pack_shards import check_frame
+    arr=np.array(im.convert('RGBA')); h,w=arr.shape[:2]
+    if 'A' not in im.getbands() and 'transparency' not in im.info: raise ValueError('no alpha channel')
+    candidates=[]
+    for vertical in (False,True):
+        length=h if vertical else w
+        other=w if vertical else h
+        for n in range(2,25):
+            if length%n: continue
+            cell=length//n
+            if cell<4 or other<4: continue
+            # Internal cuts must not sever an opaque 4-connected foreground.
+            axis=arr.swapaxes(0,1) if vertical else arr
+            if any(np.any((axis[:,cut-1,3]>0)&(axis[:,cut,3]>0)) for cut in range(cell,length,cell)): continue
+            frames=[arr[k*cell:(k+1)*cell,:] if vertical else arr[:,k*cell:(k+1)*cell] for k in range(n)]
+            while frames and not frames[-1][...,3].any(): frames.pop()
+            if len(frames)<2: continue
+            try:
+                if any(label(f[...,3]>0)[1]!=1 for f in frames): continue
+                placed,_,_=union_place(frames,action)
+                for f in placed: check_frame(f)
+                # All original frames must pass at native grid, even if downsampled
+                # in phase. Equal cells with one silhouette each are required.
+                if len(frames)>8:
+                    for k in range(len(frames)):
+                        rotated=frames[k:]+frames[:k]
+                        check_frame(union_place(rotated,action)[0][0])
+                bottoms=[np.where(f[...,3])[0].max() for f in placed]
+                if action in ('idle','walk') and max(bottoms)-min(bottoms)>2: continue
+            except ValueError: continue
+            candidates.append((vertical,cell,frames,placed))
+    if len(candidates)!=1: raise ValueError(f'ambiguous/invalid rectangular grid {w}x{h}: {[(v,c,len(f)) for v,c,f,_ in candidates]}')
+    vertical,cell,frames,placed=candidates[0]
+    print('Verified rectangular sprite grid',w,h,'vertical' if vertical else 'horizontal','cell',cell,'phases',len(frames),flush=True)
+    return placed
+
 def from_png(data,entry):
     im=Image.open(io.BytesIO(data))
     if im.width*im.height>4_000_000: raise ValueError('sheet too large')
-    frames,grid,scale=union_place(slice_sheet(im,entry.get('cell_width'),entry.get('cell_height'),entry.get('row',0)))
+    action=entry.get('action')
+    if entry.get('cell_width') is not None:
+        frames,grid,scale=union_place(slice_sheet(im,entry['cell_width'],entry['cell_height'],entry.get('row',0)),action)
+    else:
+        frames=candidate_grid(im,action)
     return frames[0],np.concatenate(frames,axis=1),None,None,None
 
 def inferred_action(name):
@@ -56,7 +106,7 @@ def inferred_action(name):
     if 'running' in tokens: found.append('run')
     if 'standing' in tokens: found.append('idle')
     if 'jump' in tokens: found.append('hop')
-    if 'react' in tokens: found.append('pet_react')
+    if 'react' in tokens or 'howl' in tokens: found.append('pet_react')
     return found[0] if len(set(found))==1 else None
 
 def hf_entries(limit=200,max_pages=74):
@@ -109,8 +159,10 @@ def archive_sources(entries):
         try:
             page=entry['page']; _,evidence,links=page_cc0(page)
             urls={urljoin(page,x) for x in links if urljoin(page,x)==entry['url']} if entry.get('url') else {urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
+            if not urls and entry.get('url') and kenney_pinned(page,entry['url']): urls={entry['url']}
             if len(urls)!=1: raise ValueError('ambiguous archive URL')
             url=urls.pop(); data=get(url); archive_sha=hashlib.sha256(data).hexdigest()
+            embedded_license=verify_kenney_archive(data) if kenney_pinned(page,url) else None
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 infos=z.infolist()
                 if len(infos)>10000 or sum(x.file_size for x in infos)>100_000_000: raise ValueError('archive budget')
@@ -122,11 +174,12 @@ def archive_sources(entries):
                     if not action: continue
                     b=z.read(info)
                     digest=hashlib.sha256(b).hexdigest()
-                    record=dict(uid='archive-'+hashlib.sha256((url+'#'+info.filename).encode()).hexdigest(),url=url,member=info.filename,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,archive_sha256=archive_sha)
+                    record=dict(uid='archive-'+hashlib.sha256((url+'#'+info.filename).encode()).hexdigest(),url=url,member=info.filename,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,archive_sha256=archive_sha,embedded_license_sha256=embedded_license)
                     try:
                         width=entry.get('action_widths',{}).get(action)
-                        v=from_png(b,dict(cell_width=width,cell_height=entry.get('cell_height')) if width else {})
-                    except (ValueError,OSError):
+                        v=from_png(b,dict(action=action,cell_width=width,cell_height=entry.get('cell_height')) if width else dict(action=action))
+                    except (ValueError,OSError) as exc:
+                        print('Sprite member rejected',info.filename,str(exc),flush=True)
                         match=re.match(r'^(.*?)[_ -]?(\d+)$',path.stem)
                         if match:
                             key=(str(path.parent),match.group(1),action)
@@ -142,10 +195,10 @@ def archive_sources(entries):
                             im=Image.open(io.BytesIO(b))
                             if im.width*im.height>4_000_000 or ('A' not in im.getbands() and 'transparency' not in im.info): raise ValueError('invalid frame')
                             frames.append(np.array(im.convert('RGBA')))
-                        f,_,_=union_place(frames)
+                        f,_,_=union_place(frames,action)
                         hashes=[dict(member=n,sha256=hashlib.sha256(b).hexdigest()) for _,n,b in members]
                         digest=hashlib.sha256(''.join(x['sha256'] for x in hashes).encode()).hexdigest()
-                        rec=dict(uid='archive-'+hashlib.sha256((url+'#'+parent+'/'+stem).encode()).hexdigest(),url=url,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,hash_kind='ordered member digests',members=hashes,archive_sha256=archive_sha)
+                        rec=dict(uid='archive-'+hashlib.sha256((url+'#'+parent+'/'+stem).encode()).hexdigest(),url=url,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,hash_kind='ordered member digests',members=hashes,archive_sha256=archive_sha,embedded_license_sha256=embedded_license)
                         yield rec,action,'native',(f[0],np.concatenate(f,1),None,None,None)
                     except (ValueError,OSError) as exc: print('Archive animation rejected',stem,exc,flush=True)
         except Exception as exc: print('Sprite archive skipped',entry.get('page'),exc,flush=True)

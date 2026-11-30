@@ -130,6 +130,14 @@ class Tests(unittest.TestCase):
         response=Mock(); response.json.return_value={'rows':[{'row':dict(licenses=['CC0'],title='cat walk',tags=['animal'],url='https://opengameart.org/content/cat',files=[dict(url='https://opengameart.org/sites/default/files/cat.png',name='walk')])}]}
         with patch('requests.get',return_value=response):
             self.assertEqual(len(list(hf_entries(limit=1,max_pages=1))),1)
+    def test_rectangular_strip(self):
+        from ingest_2d_cc0 import candidate_grid
+        a=np.zeros((24,80,4),np.uint8)
+        for k in range(4): a[7:20,k*20+4+k%2:k*20+16+k%2]=255
+        v=candidate_grid(Image.fromarray(a),'walk')
+        self.assertEqual(v.shape,(8,128,128,4))
+        self.assertEqual(np.where(v[2,:,:,3])[1].min()-np.where(v[0,:,:,3])[1].min(),4)
+        with self.assertRaises(ValueError): candidate_grid(Image.fromarray(np.full((24,80,4),255,np.uint8)),'walk')
     def test_role_fallback(self):
         from blender_assets import resolve_roles
         bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}
