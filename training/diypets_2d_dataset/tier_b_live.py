@@ -160,7 +160,7 @@ def accepted_sources(report=None,inventory=False,discover=True):
                                 species=next((s for s in e.get('species',[]) if s in str(path).lower()),None)
                                 if not species: continue
                                 identity=e['identity_prefix']+'-'+species
-                            m=re.fullmatch(e.get('frame_pattern',r'^(.*?)[_ -]?(\d+)\.png
+                            m=re.fullmatch(e.get('frame_pattern',r'^(.*?)[_ -]?(\d+)\.png$'),path.name)
                             if m: groups.setdefault((identity,action,str(path.parent),m.group(1)),[]).append((int(m.group(2)),info))
                             else:
                                 im=image(z.read(info))
