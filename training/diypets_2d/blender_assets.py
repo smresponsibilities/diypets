@@ -15,13 +15,13 @@ def canonical(v,forward):
 
 def role(name,position,center,extent):
     n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name)).lower()
-    if re.search(r'ear',n): return 4
+    if re.search(r'\bear(?:s|\d+)?\b',n): return 4
     if re.search(r'snout|jaw|muzzle|nose|mouth|teeth',n): return 3
     if re.search(r'head|eye|face|skull',n): return 2
     if 'tail' in n: return 9
     if re.search(r'leg|foot|ankle|toe|thigh|calf|shin|knee|arm|hand|finger|wrist|elbow|shoulder|clavicle|hoof|paw|hind|fore',n):
         if re.search(r'fore|front|arm|hand|finger|wrist|elbow|shoulder|clavicle',n): front=True
-        elif re.search(r'hind|back',n): front=False
+        elif re.search(r'hind|back|rear',n): front=False
         else: front=position[0]>center[0]+.05*extent
         delta=position[2]-center[2]
         if abs(delta)<.01*extent:
