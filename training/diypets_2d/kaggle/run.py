@@ -14,7 +14,16 @@ def main(payload, config):
         z.extractall(root)
     src=root/'training/diypets_2d'; data=root/'dataset'; sprites=root/'docs/sprites'
     def run(*args): subprocess.run([str(x) for x in args],cwd=root,check=True)
-    run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'])
+    # Optional acquisition dependencies isolated from PyTorch's environment.
+    deps=root/'cc0deps'; env=dict(os.environ); env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
+    generator=[sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count']]
+    try:
+        subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--target',str(deps),'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6'],check=True,timeout=360)
+        subprocess.run([sys.executable,'-c','import bpy, objaverse, gdown'],env=env,check=True,timeout=60)
+        generator.extend(['--external','--registry',src/'asset_registry.json'])
+    except (subprocess.SubprocessError,OSError) as exc:
+        print('Optional Blender/acquisition dependencies unavailable; original procedural dataset only:',str(exc),flush=True)
+    subprocess.run([str(x) for x in generator],cwd=root,env=env if '--external' in generator else None,check=True)
     for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png'):
         shutil.copy2(data/name,work/name)
     args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch']]
