@@ -190,6 +190,35 @@ class Tests(unittest.TestCase):
         view=np.eye(4); view[:3,:3]=np.array([[0,0,1],[0,1,0],[-1,0,0]])
         with self.assertRaises(ValueError): camera_profile(pair,view)
         np.testing.assert_allclose(exact_forward({'front-hind':(np.array([0.,-1.,0]),np.zeros(3))}),[0,-1])
+    def test_worker_phase_surfaces(self):
+        from blender_render_cc0 import worker
+        from types import SimpleNamespace as NS
+        from unittest.mock import MagicMock
+        tr=[(np.array([[-.5,.2,0],[.5,.2,0],[0,.8,0]]),1,np.ones(3))]
+        landmarks={'head-rear':(np.array([.5,.8,0]),np.array([-.5,.4,0]))}
+        rest_surface=['rest']; phases=[[f'phase{i}'] for i in range(8)]
+        rig=NS(rest=tr,rest_surfaces=rest_surface,rest_landmarks=landmarks,joints3d=np.ones((9,3)),
+               orientation={'axis':'+X'},texture_binding={'status':'verified'},materials=NS(report=lambda:{'status':'verified'}),
+               actions={'idle':True},cycle=lambda action:[tr]*8,phase_landmarks={'idle':[landmarks]*8},phase_surfaces={'idle':phases})
+        renderer=NS(view=np.eye(4),render=MagicMock())
+        with tempfile.TemporaryDirectory() as d,patch('blender_assets.BlenderRig',return_value=rig),patch('blender_cycles.Cycles',return_value=renderer):
+            worker('fixture.fbx',{},d)
+            for angle in (0,12,-12):
+                self.assertTrue((Path(d)/f'yaw{angle}-idle.ready').exists())
+            self.assertEqual(renderer.render.call_count,30)
+            self.assertEqual(renderer.render.call_args_list[2].args[2],phases[0])
+            self.assertEqual(renderer.render.call_args_list[9].args[2],phases[7])
+    def test_fixed_anterior_landmarks(self):
+        from camera_profile import landmark_pairs,camera_profile
+        bones={'Head':np.array([0.,0.,2.]),'Body':np.array([0.,0.,1.]),'Mouth':np.array([.5,0.,1.8])}
+        pairs=landmark_pairs(bones)
+        self.assertEqual(list(pairs),['face-rear'])
+        # In canonical coordinates +X is right, +Y up and +Z depth.
+        canon=lambda v:v[[0,2,1]]
+        camera_profile({k:tuple(canon(v) for v in pair) for k,pair in pairs.items()},np.eye(4))
+        bones['Mouth']=np.array([0.,.5,1.8])
+        with self.assertRaises(ValueError):
+            camera_profile({k:tuple(canon(v) for v in pair) for k,pair in landmark_pairs(bones,tuple(pairs)).items()},np.eye(4))
     def test_texture_resolution(self):
         from blender_materials import resolve_texture,pack_root
         with tempfile.TemporaryDirectory() as d:

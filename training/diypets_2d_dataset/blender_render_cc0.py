@@ -45,6 +45,7 @@ def worker(path,record,out):
         return camera_profile({k:tuple(yaw(v,angle) for v in pair) for k,pair in pairs.items()},renderer.view)
     def pose(tr,name,angle,surfaces):
         if len(tr)>18000: raise ValueError('triangle budget exceeded')
+        if len(tr)!=len(surfaces): raise ValueError('phase UV/geometry count mismatch')
         tr=[(yaw(v,angle),k,c) for v,k,c in tr]
         pts=np.concatenate([x[0] for x in tr])
         if np.max(np.abs(pts[:,0]))> .87: raise ValueError('yaw clips canonical canvas')
@@ -67,7 +68,7 @@ def worker(path,record,out):
                 profiles=[verify(pair,angle) for pair in rig.phase_landmarks[action]]
                 for i,tr in enumerate(frames):
                     name=f'{tag}-{action}-{i}'
-                    data=pose(tr,name,angle,rig.surfaces); atomic_npz(out/(name+'.npz'),**data)
+                    data=pose(tr,name,angle,rig.phase_surfaces[action][i]); atomic_npz(out/(name+'.npz'),**data)
                 evidence=dict(angle=angle,rest=rest_profile,phases=profiles,min_ratio=min(v['ratio'] for phase in [rest_profile,*profiles] for v in phase.values()))
                 (out/(tag+'-'+action+'.texture.json')).write_text(json.dumps(rig.materials.report(),sort_keys=True))
                 (out/(tag+'-'+action+'.profile.json')).write_text(json.dumps(evidence,sort_keys=True))

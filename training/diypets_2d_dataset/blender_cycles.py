@@ -52,17 +52,19 @@ class Cycles:
         obj=bpy.data.objects.new('pose',mesh); self.scene.collection.objects.link(obj)
         slots={}; uvs=[]
         for poly,(_,surface) in zip(mesh.polygons,surfaces):
-            binding,uv=surface; key=binding[0]
+            binding,uv,vertex_rgb=surface; key=binding[0]
             if key not in slots: slots[key]=len(mesh.materials); mesh.materials.append(self.material(binding))
             poly.material_index=slots[key]; uvs.extend(uv if uv is not None else [(0.,0.)]*3)
         if len(surfaces)!=len(tr): raise ValueError('surface geometry mismatch')
         layer=mesh.uv_layers.new(name='UVMap'); layer.data.foreach_set('uv',np.asarray(uvs,np.float32).ravel())
         colors=mesh.color_attributes.new(name='Shade',type='FLOAT_COLOR',domain='CORNER')
         rgb=[]
-        for xyz,k,c in tr:
+        for (xyz,k,c),(_,surface) in zip(tr,surfaces):
             n=np.cross(xyz[1]-xyz[0],xyz[2]-xyz[0]); n/=max(1e-9,np.linalg.norm(n))
             light=float(np.clip(.55+.45*abs(n@np.array([-.25,.55,.8])),.35,1))
-            rgb.extend([(light,light,light,1.)]*3)
+            vertex_rgb=surface[2]
+            if vertex_rgb is None: rgb.extend([(light,light,light,1.)]*3)
+            else: rgb.extend([(*np.clip(v*light,0,1),1.) for v in vertex_rgb])
         colors.data.foreach_set('color',np.asarray(rgb,np.float32).ravel())
         try:
             self.scene.render.filepath=str(Path(path).resolve())

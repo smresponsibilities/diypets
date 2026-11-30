@@ -187,7 +187,10 @@ class BlenderRig:
         world_bones={b.name:np.asarray(self.rig.matrix_world@b.head) for b in self.rig.pose.bones}
         from camera_profile import landmark_pairs,exact_forward
         self.forward,self.orientation=infer_forward(world_bones)
-        self.forward=exact_forward(landmark_pairs(world_bones))
+        reference_pairs=landmark_pairs(world_bones)
+        self.landmark_names=tuple(reference_pairs)
+        self.forward=exact_forward(reference_pairs)
+        self.orientation['camera_landmarks']=list(self.landmark_names)
         self.orientation['forward_vector']=self.forward.tolist()
         print('RIG FACING',path.name,self.orientation,flush=True)
         bones={name:canonical(v,self.forward) for name,v in world_bones.items()}
@@ -228,7 +231,7 @@ class BlenderRig:
         from camera_profile import landmark_pairs
         dg=self.bpy.context.evaluated_depsgraph_get(); ev=self.rig.evaluated_get(dg)
         world={b.name:np.asarray(ev.matrix_world@b.head) for b in ev.pose.bones}
-        return {k:tuple((canonical(v,self.forward)-self.origin)/self.height for v in pair) for k,pair in landmark_pairs(world).items()}
+        return {k:tuple((canonical(v,self.forward)-self.origin)/self.height for v in pair) for k,pair in landmark_pairs(world,self.landmark_names).items()}
     def triangles(self):
         dg=self.bpy.context.evaluated_depsgraph_get(); result=[]; surfaces=[]
         for obj in self.meshes:

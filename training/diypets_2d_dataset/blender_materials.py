@@ -29,7 +29,7 @@ def resolve_texture(root,model,raw):
 class Materials:
     def __init__(self,bpy,path,record):
         self.bpy=bpy; self.path=Path(path); self.root=pack_root(path,record)
-        self.cache={}; self.pixels={}; self.evidence={}
+        self.cache={}; self.pixels={}; self.evidence={}; self.vertex_colors={}
     def binding(self,mat):
         if mat is None: raise ValueError('unassigned material slot')
         key=mat.name
@@ -69,20 +69,36 @@ class Materials:
         mat=obj.material_slots[idx].material if idx<len(obj.material_slots) else None
         binding=self.binding(mat); key,c,image=binding
         uv=None
+        if image is None and mesh.color_attributes:
+            attrs=mesh.color_attributes
+            attr=attrs.active_color
+            if attr is not None and attr.domain in ('POINT','CORNER') and attr.data_type in ('BYTE_COLOR','FLOAT_COLOR'):
+                # Use authored color data, preserving exact per-corner values.
+                ids=tri.vertices if attr.domain=='POINT' else tri.loops
+                rgb=np.asarray([attr.data[i].color[:3] for i in ids],dtype=float)
+                if np.isfinite(rgb).all():
+                    stats=self.vertex_colors.setdefault(key,dict(lo=np.ones(3),hi=np.zeros(3),chroma=0.))
+                    stats['lo']=np.minimum(stats['lo'],rgb.min(0)); stats['hi']=np.maximum(stats['hi'],rgb.max(0)); stats['chroma']=max(stats['chroma'],float(np.ptp(rgb,axis=1).max()))
+                    self.evidence[key]['vertex_color_attribute']=attr.name
+                    return rgb.mean(0),((key+'::vertex',np.ones(3),None),None,rgb)
         if image is not None:
             if not mesh.uv_layers.active: raise ValueError('textured material missing UVs '+key)
             uv=np.asarray([mesh.uv_layers.active.data[i].uv[:] for i in tri.loops],dtype=float)
             pixels=self.pixels[key]; h,w=pixels.shape[:2]
             x,y=np.minimum([w-1,h-1],np.floor((uv.mean(0)%1)*[w,h]).astype(int))
             c=pixels[y,x,:3]
-        return c,(binding,uv)
+        return c,(binding,uv,None)
     def report(self):
         if not self.evidence: raise ValueError('no material evidence')
         texture_count=sum(x['texture'] is not None for x in self.evidence.values())
         colors=np.asarray([x['base_color'] for x in self.evidence.values()])
         # Reject an untextured single neutral placeholder; real monochrome
         # textured assets remain eligible, as do contrasting authored solids.
-        if not texture_count and np.ptp(colors,axis=1).max()<.035 and np.ptp(colors,axis=0).max()<.12:
+        colored_vertices=0
+        for key,stats in self.vertex_colors.items():
+            if stats['chroma']>=.035 or float((stats['hi']-stats['lo']).max())>=.12:
+                self.evidence[key]['status']='authored-vertex-color'; colored_vertices+=1
+        if not texture_count and not colored_vertices and np.ptp(colors,axis=1).max()<.035 and np.ptp(colors,axis=0).max()<.12:
             print('NEUTRAL MATERIAL DIAGNOSTIC',self.path.name,'materials',self.evidence,'images',[(x.name,x.filepath) for x in self.bpy.data.images],'archive textures',[str(p.relative_to(self.root)) for p in self.root.rglob('*') if p.suffix.lower() in ('.png','.jpg','.jpeg','.tga')][:50],flush=True)
             raise ValueError('untextured uniform neutral material; unresolved/default shading')
-        return dict(status='verified',textured_materials=texture_count,materials=self.evidence)
+        return dict(status='verified',textured_materials=texture_count,vertex_colored_materials=colored_vertices,materials=self.evidence)
