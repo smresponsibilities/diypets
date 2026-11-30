@@ -12,15 +12,15 @@ on:
       epochs:
         description: Total epochs (including checkpoint epochs)
         type: number
-        default: 20
+        default: 60
       identities:
         description: Procedural identities
         type: number
-        default: 216
+        default: 1200
       batch:
         description: Batch per GPU (two adjacent phases per sample)
         type: number
-        default: 4
+        default: 32
       resume_dataset:
         description: Optional private Kaggle dataset owner/slug with ckpt_latest.pt
         type: string
@@ -36,7 +36,7 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.head.ref == 'feat/diypets-2d-model'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,9 +101,9 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          EPOCHS: ${{ inputs.epochs || 20 }}
-          IDENTITIES: ${{ inputs.identities || 216 }}
-          BATCH: ${{ inputs.batch || 4 }}
+          EPOCHS: ${{ inputs.epochs || 60 }}
+          IDENTITIES: ${{ inputs.identities || 1200 }}
+          BATCH: ${{ inputs.batch || 32 }}
           RESUME_DATASET: ${{ inputs.resume_dataset || '' }}
         shell: bash
         run: |
