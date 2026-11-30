@@ -56,11 +56,11 @@ def candidates(root):
 def pack_assets(root):
     # Publisher-linked Google Drive folder; only this individually CC0 pack.
     try:
-        import gdown
+        import subprocess,sys
         s,digest,_=page_cc0(QUATERNIUS)
         if QUATERNIUS_FOLDER not in html.unescape(s): raise ValueError('publisher download link changed')
         dest=root/'quaternius'; dest.mkdir(parents=True,exist_ok=True)
-        gdown.download_folder(url=QUATERNIUS_FOLDER,output=str(dest),quiet=True)
+        subprocess.run([sys.executable,'-m','gdown','--folder',QUATERNIUS_FOLDER,'-O',str(dest),'--quiet'],check=True,timeout=180)
         for archive in sorted(dest.rglob('*.zip')):
             if archive.stat().st_size<=LIMIT: unpack(archive.read_bytes(),archive.with_suffix(''))
         for path in candidates(dest)[:24]:
@@ -90,9 +90,10 @@ def objaverse_assets(root,approved_uids):
     """Only manually reviewed UID candidates; exact license filter BEFORE load_objects."""
     if not approved_uids: return
     import objaverse
-    annotations=objaverse.load_annotations(uids=approved_uids)
+    annotations=objaverse.load_annotations(uids=list(approved_uids))
     accepted={u:a for u,a in annotations.items() if u in approved_uids and objaverse_eligible(a)}
     if not accepted: return
+    accepted=dict(list(sorted(accepted.items()))[:12])
     paths=objaverse.load_objects(uids=sorted(accepted),download_processes=2)
     for uid,p in paths.items():
         if uid not in accepted: raise ValueError('unexpected downloaded UID')
@@ -113,6 +114,9 @@ def local_assets(registry):
             if e.get('forward') not in ('+X','-X','+Y','-Y'): raise ValueError('missing orientation')
             # Require a reviewed asset-specific source URL and digest; no generic unknown sources.
             if urllib.parse.urlparse(e['url']).scheme!='https': raise ValueError('invalid source URL')
+            page,_,links=page_cc0(url)
+            if e['url'] not in [urllib.parse.urljoin(url,x) for x in links]: raise ValueError('asset URL not linked by license authority')
+            if hashlib.sha256(get(e['url'])).hexdigest()!=e['sha256']: raise ValueError('local bytes do not match licensed upstream file')
             yield path,dict(e,license_evidence_sha256=digest)
         except Exception as exc: print('Local asset skipped:',str(exc),flush=True)
 
