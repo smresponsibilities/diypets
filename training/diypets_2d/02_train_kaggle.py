@@ -163,6 +163,7 @@ def _train(a,world,rank,local,cuda,device):
         if rank!=0 or time.time()>=deadline: return
         from visual_audit import visual_audit
         # Rank 1 is waiting at a collective: reserve <20min for audit.
+        opt.zero_grad(set_to_none=True)
         if cuda: torch.cuda.empty_cache()
         visual_audit(ema,bridge,a.sprites,out,epoch,device,lock=not a.no_palette_lock,deadline=min(deadline,time.time()+480),early=early)
         if not early: archive_previews(out,epoch)
