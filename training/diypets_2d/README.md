@@ -1,73 +1,32 @@
-# DIYPets-2D v1 (experimental)
-Model 1 is independent of the deterministic 3D inflator. 12,277,480 trainable
-parameters; no VAE. The interface is NCHW float32, sprite [B,6,128,128]
-(straight RGBA in [0,1] + XY in [-1,1]), action_id int64 [B] (idle=0,
-walk=1, run=2, hop=3, sit=4, pet_react=5), phase float32 [B] in cycles. Nine foreground parts plus bg
-make **10** logits. Joint heatmaps have nine channels. Outputs: animation
-RGBA, part logits, joint heatmaps, isolated unoccluded torso RGBA.
+# DIYPets2DPro (experimental)
+Model 1 is now a quality-first joint eight-frame RGBA flow-matching model, separate from the deterministic 3D inflator. It uses lossless pixel unshuffle/shuffle, a four-level spatiotemporal UNet, a parallel ReferenceNet, circular temporal attention, DINOv2 semantic cross-attention, annealed REPA-style alignment, and a full-resolution warp/synthesis head. The earlier single-frame baseline remains in model.py for regression comparison; it is not the Kaggle training/export path.
 
-## Dataset
+## Data and licensing
+The supervised dataset remains exclusively original procedural or explicitly CC0 assets with LICENSE_MANIFEST.json. The pretrained teacher is the original DINOv2 ViT-B/14 (Apache-2.0, not CC0; https://github.com/facebookresearch/dinov2/blob/main/LICENSE). It is an expressly separate pretrained model dependency, not a CC0 dataset asset. Its upstream pretraining corpus is not asserted to be CC0. Repository mascots are evaluation-only. Full training fails if the pretrained teacher cannot load; only CI uses a frozen deterministic stub. DINOv2 patch size is 14, giving a 16x16 token grid at 224x224.
+
 ```sh
-python training/diypets_2d/01_build_cc0_dataset.py --output dataset --count 216
+python training/diypets_2d/01_build_cc0_dataset.py --output dataset --count 1200 --compact --palettes 1
+python training/diypets_2d/audit_gaps.py --output qa --count 216
 ```
-The mobile launch defaults to 1,200 original parametric identities and six actions, with compact style sampling for Kaggle runtime. The local factory supports expanded procedural styles and palettes. Original analytic 3D
-ellipsoids are rasterized with shared orthographic projection and exact
-visibility labels; no external asset or Blender is needed for this fallback.
-Optional `--blender-rigs path` saves original one-hot-weighted Blender rest
-rigs. `--external --registry training/diypets_2d/asset_registry.json` enables
-Blender GLB/FBX import, skin-weight face labels, and canonical actions.
-Blender uses native Z-up; logical Y-up is normalized at ground zero.
-The external source acquisition and Blender import paths are fail-closed,
-and no model with ambiguous weights or missing actions is accepted.
-Publisher CC0 pages and asset URLs/hashes are recorded. Objaverse candidates
-must have exact `license == "cc0"`, animated metadata, animal/character
-tags, and pass rig validation. Uploader assertions are evidence, not an
-independent legal guarantee; inspect the manifest before redistribution.
-The built-in mascots are intended as original CC0 data. No repository
-sprites participate in the training dataset; they are audit inputs only.
-Review dataset_qa_preview.png and LICENSE_MANIFEST.json before using weights.
-Procedural geometric simplification remains a quality limitation. Run
-`python training/diypets_2d/audit_gaps.py --output qa` to reproduce the full
-216-identity, 10,368-frame six-action pixel-art QA cohort. Four-connected enclosed components
-are classified as limb arches only when area >=12 pixels, entirely below the
-projected torso center, outside semantic head/torso scanline interiors, and
-adjacent to at least two leg classes. All other components are unwanted holes.
-The factory seals only unwanted enclosed defects, preserving anatomically classified arches, and asserts no unwanted pinholes remain. The audit reports component, pixel, and affected-frame counts separately; the historical 1,129 was affected frames, not hole components. This does not guarantee that learned output is valid.
 
-## Local validation
+Actions in order: idle, walk, run, hop, sit, pet_react. Dataset items return ref [4,128,128], target [8,4,128,128], action, semantic part mask, nine joint heatmaps and torso RGBA. RGBA is in [-1,1]. The dataset retains all existing synchronized augmentations, CC0 filters, anatomical pinhole repair and identity-disjoint splits. The procedural QA gate requires zero unwanted holes and zero multi-island frames in the 216-identity, 10,368-frame cohort. Legitimate limb arches remain transparent.
+
+## CPU CI
 ```sh
 python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r training/diypets_2d/requirements-ci.txt
 python -m pytest -q training/diypets_2d/test_pipeline.py
-python training/diypets_2d/02_train_kaggle.py --smoke-test
-python training/diypets_2d/03_export_onnx.py --smoke-test --output /tmp/diypets-onnx --sprites docs/sprites
+python training/diypets_2d/02_train_kaggle.py --ci-smoke
+python training/diypets_2d/03_export_onnx.py --ci-smoke --output /tmp/diypets-onnx --sprites docs/sprites
 ```
-The exporter rejects FP32 parity >=1e-4, INT8-candidate parity >=1e-2 or INT8-candidate size >=30,000,000 bytes. It exports FP32 and FP16 and tests dynamic and selective per-channel INT8 QDQ weight-storage candidates, including mixed INT8/FP16 storage with FP32 activations. This is not a claim of end-to-end integer inference or speedup. The JSON report identifies the selected mode and measured errors; no candidate is promoted unless it passes every gate. The smoke export uses random weights; actual EMA checkpoint exports must pass again.
+The smoke test uses tiny_ci widths, eight-frame forward/backward for five steps, four-step guided Heun sampling, and full-width parameter count and meta shape checks. The CPU ONNX smoke uses random tiny weights, not trained full-width weights. No INT8 or model-size constraint remains. The exporter requires max absolute error <0.005 on every output, including real sprite fixtures. FP16 retains FP32 sensitive warp/normalization operators for numerical correctness. The denoiser ONNX takes five inputs: noisy_rgba [B,8,4,128,128], flow_t [B], reference_rgba [B,4,128,128], action_id [B], dino_tokens [B,256,768] (128 in CI). Outputs x0_pred, part_logits, joint_heatmaps, torso_rgba, flow, gate. A host must provide DINO tokens and Heun/CFG integration; a single ONNX invocation is not the animation sampler.
 
-## Kaggle Free run
-Create repository Actions secrets `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` (new Kaggle API token, not the legacy key). On the same-repository draft PR from `feat/diypets-2d-model` to `main`, add the
-`run-kaggle` label from GitHub Mobile to request training (create the repository
-label first if absent). Removing and re-adding it requests another run.
-Opening or synchronizing the PR runs CPU validation only; the label event runs
-CPU validation again and launches only on success. Forks and unrelated labels
-cannot launch. Label defaults are 60 total epochs, 1,200 identities, effective batch 32 per GPU (64 global), no explicitly supplied resume dataset. Microbatch gradient accumulation bounds T4 memory; coordinated OOM backoff halves effective batch without dropping samples. CI publishes `dataset-qa` and `onnx-validation` artifacts,
-including available diagnostics on failure. Manual dispatch remains available
-where GitHub permits it; no merge is required for the PR-label path. Do not
-merge without review. Alternatively from a clean feature-branch checkout:
+## Kaggle Free (2x T4)
+Keep repository secrets KAGGLE_USERNAME and KAGGLE_API_TOKEN. From same-repo Draft PR #16 add run-kaggle to launch after CPU validation. Opening/synchronizing the PR only validates. No main merge needed. Defaults: 80 epochs, 1,200 procedural identities, 16 sequences per GPU accumulated from 2-sequence microbatches (32 global, 256 frames per optimizer step), 4 loader workers, AMP FP16, AdamW lr 1.5e-4 betas .9/.95 wd .01, 5% warmup/cosine, grad clip 1, EMA .999. Two T4s are verified by the kernel before training. OOM backoff uses smaller microbatches; actual GPU memory and throughput must be measured. The time guard is 10.5 hours from kernel start and reserves the remaining session time for checkpoint/export. The 80 epochs are a target across sessions, not a promise that a free session can finish them.
+
 ```sh
 python -m pip install -U kaggle
-# Set KAGGLE_API_TOKEN securely in your environment before pushing.
 python training/diypets_2d/kaggle/build_kernel.py --username YOUR_KAGGLE_USERNAME
 kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4
 ```
-The packager sets the kernel ID to `YOUR_KAGGLE_USERNAME/diypets-2d-train`.
-The packager embeds code and every repository audit sprite PNG; never embeds credentials.
-It mutates the generated run.py and metadata locally; use a clean checkout
-for each submission, do not commit the generated payload.
-The Kaggle script checks two actual T4 GPUs, tries optional acquisition in an
-isolated package target, falls back to procedural data, runs torchrun DDP FP16,
-uses linear warmup/cosine LR, coherent augmentation, MS-SSIM/gradient losses and EMA evaluation. It saves ckpt_latest.pt atomically every epoch or at the 10.5-hour session guard, metrics.jsonl, dataset preview and manifest, all-mascot audit PNG/GIFs every five epochs, and EMA ONNX exports after training. Head preservation uses a translated-patch mismatch proxy; hopping has intentional ground motion.
-Kaggle availability and quotas are external constraints. Resume by attaching
-a private dataset containing exactly one ckpt_latest.pt; pass resume_dataset
-owner/slug to workflow or --resume-dataset to packager. Resume epochs are
-total epochs. The conventional mounted path /kaggle/input/diypets-2d-train/ckpt_latest.pt is auto-detected; an earlier checkpoint must still be attached as input. No automatic cross-session dataset publication or transfer is assumed. Earlier three-action checkpoints are incompatible with this six-action schema.
+The kernel ID is YOUR_KAGGLE_USERNAME/diypets-2d-train. The packager embeds code and all five audit sprites but no secrets. It mutates its local script/metadata: use a clean checkout. The kernel writes FP32 ckpt_latest.pt and, after complete validation, ckpt_best_ema.pt. Prior single-frame checkpoints are incompatible (schema 3 required). To resume, attach the checkpoint dataset with resume_dataset or mount /kaggle/input/diypets-2d-train/ckpt_latest.pt; cross-session attachment is not automatic. Every five epochs the EMA samples walk, idle, hop for all five real mascots using 12-step Heun and CFG 2.5, and produces annotated PNGs, raw and palette-locked GIFs and strict-invariant diagnostics. These are measured diagnostics, not claims that a trained model has achieved perfect loops or generalization. The final export uses best validated EMA from the current session if present, otherwise latest EMA.
