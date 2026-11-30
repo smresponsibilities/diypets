@@ -59,7 +59,7 @@ def main(payload, config):
         for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png','source_counts.json'):
             shutil.copy2(data/name,work/name)
         print('Dataset source counts:',(data/'source_counts.json').read_text(),flush=True)
-    args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch'],'--workers',2,'--hours',hours]
+    args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch'],'--microbatch',config.get('microbatch',8),'--workers',2,'--hours',hours]
     auto=Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt')
     if auto.is_file(): args.extend(['--resume',auto])
     elif config['resume']:
