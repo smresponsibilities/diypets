@@ -1,0 +1,49 @@
+import importlib, io, json, tarfile
+import numpy as np
+from PIL import Image
+import torch
+from model import DIYPets2DNet, coordinates
+d=importlib.import_module('01_build_cc0_dataset')
+t=importlib.import_module('02_train_kaggle')
+
+def test_sample_contract_and_determinism():
+    c=d.character(1729)
+    for style in d.STYLES:
+        f,s,m,j,torso=d.sample(c,'walk',style,0)
+        assert f.shape==(128,128,4) and s.shape==(128,1024,4)
+        assert m.shape==(128,128) and m.dtype==np.uint8 and m.max()<=9
+        assert np.array_equal(f[:,:,3]>0,m>0)
+        assert np.array_equal(f,d.sample(c,'walk',style,0)[0])
+        assert np.asarray(j).shape==(9,2) and np.isfinite(j).all()
+        assert (np.asarray(j)>=0).all() and (np.asarray(j)<=1).all()
+        assert torso.shape==f.shape and torso[:,:,3].any()
+        assert not np.array_equal(s[:,:128],s[:,512:640])
+        assert (f[f[:,:,3]==0,:3]==0).all()
+
+def test_dataset_manifest_and_tar(tmp_path):
+    d.build(tmp_path,count=12,palettes=1)
+    m=json.loads((tmp_path/'LICENSE_MANIFEST.json').read_text())
+    assert len(m['assets'])==12 and all(a['license']=='CC0-1.0' and a['uid'] and a['url'] for a in m['assets'])
+    assert Image.open(tmp_path/'dataset_qa_preview.png').size==(512,2560)
+    with tarfile.open(tmp_path/'shard-00000.tar') as tar:
+        for f in tar:
+            if f.name.endswith('part_mask_0.png'):
+                assert np.asarray(Image.open(io.BytesIO(tar.extractfile(f).read()))).max()<=9
+    a,b=t.Sprites(tmp_path),t.Sprites(tmp_path,True)
+    assert {m['uid'] for _,_,m in a.items}.isdisjoint({m['uid'] for _,_,m in b.items})
+    assert len(a)+len(b)==108
+
+def test_invariants():
+    f=torch.zeros(2,4,128,128); f[:,3,20:30,20:30]=1; f[:,3,22:25,22:25]=0
+    f[:,3,50:52,50:52]=1
+    a=t.invariants(f); assert a[0]==1 and a[1]==9 and a[2]==0 and a[3]==0
+
+def test_model_contract_and_periodicity():
+    torch.set_num_threads(2); torch.manual_seed(1); m=DIYPets2DNet().eval()
+    assert 14_000_000<sum(p.numel() for p in m.parameters())<16_000_000
+    r=coordinates(torch.rand(1,4,128,128)); a=torch.tensor([0])
+    with torch.no_grad():
+        x=m(r,a,torch.tensor([0.])); y=m(r,a,torch.tensor([1.]))
+    assert [z.shape[1] for z in x]==[4,10,9,4]
+    assert all(z.shape[-2:]==(128,128) and torch.isfinite(z).all() for z in x)
+    assert all(torch.allclose(i,j,atol=2e-6,rtol=1e-5) for i,j in zip(x,y))
