@@ -432,6 +432,1895 @@
       "member_sha256": "5744f475f2bf1a499127dfe8d6624efb8f9f9fc5db0bbbbe273d64fbb2e19504",
       "review": "visual phase strip, CI run 46458295407",
       "license_evidence_sha256": "8e0b52f206dfb44f19ca2c26747da8a31480fd0d553e0d04ca9269ed7d8fecd8"
+    },
+    {
+      "id": "mined-842f326d438ec9a2",
+      "page": "https://opengameart.org/content/adventure-series-character-agent-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_adventure_character_agent_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "fc25f462808ee819976e849f92427d82c815406a11cfd6e30d2088f1bf264e5d",
+      "kind": "reviewed",
+      "identity": "adventure-series-character-agent-sms",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "865c1b6ad0d7f67ae0a6c9bbd53f7d298b871717faf108af2706fbdf74bfe8ff",
+      "member": "SMS Adventure Character 'Agent' Free Files/SMS_Adv_Idle_Gun_1_strip4.png",
+      "member_sha256": "652109b837b9733e44bdad5301dd71d74883b2f174d5a32283ef2664d1089b85",
+      "review_index": 6,
+      "review": "visual phase strip, CI run 46459100708, row 6"
+    },
+    {
+      "id": "mined-ae7225aa35776213",
+      "page": "https://opengameart.org/content/adventure-series-character-agent-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_adventure_character_agent_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "fc25f462808ee819976e849f92427d82c815406a11cfd6e30d2088f1bf264e5d",
+      "kind": "reviewed",
+      "identity": "adventure-series-character-agent-sms",
+      "action": "hop",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "865c1b6ad0d7f67ae0a6c9bbd53f7d298b871717faf108af2706fbdf74bfe8ff",
+      "member": "SMS Adventure Character 'Agent' Free Files/SMS_Adv_Jump_2_strip4.png",
+      "member_sha256": "1c9a2510db4476c3b8a1cf9861b08802402b2eb9244371f0bbb6723f90d15ae5",
+      "review_index": 9,
+      "review": "visual phase strip, CI run 46459100708, row 9"
+    },
+    {
+      "id": "mined-65f16db7969d2e37",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "run",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Carry_Run_strip4.png",
+      "member_sha256": "ecf37855721c192b0368180cda96ae2948c94510fb11d629825fdd4b54265401",
+      "review_index": 12,
+      "review": "visual phase strip, CI run 46459100708, row 12"
+    },
+    {
+      "id": "mined-9b9a4025099a46ab",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Carry_Walk_strip4.png",
+      "member_sha256": "d18cffff83c14d4dfe42afe4955f271f088196414e9c77a3c9e104bb142f905c",
+      "review_index": 13,
+      "review": "visual phase strip, CI run 46459100708, row 13"
+    },
+    {
+      "id": "mined-d067f06118d41340",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Idle_1_strip4.png",
+      "member_sha256": "7383240cefc78724eb11a5a7b14daff0e2c435664f0e6ef5882fadf7e0a8de9e",
+      "review_index": 14,
+      "review": "visual phase strip, CI run 46459100708, row 14"
+    },
+    {
+      "id": "mined-59458475d72b5d23",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Idle_2_strip4.png",
+      "member_sha256": "b73c4969e0b88765e2d2fc546a032a18071b65c31723dd78b67cd9c0a3b96e3d",
+      "review_index": 15,
+      "review": "visual phase strip, CI run 46459100708, row 15"
+    },
+    {
+      "id": "mined-8791d4114f70739d",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "hop",
+      "layout": {
+        "cell_width": 24,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Jump_Kick_strip4.png",
+      "member_sha256": "37b56ec111b5d4ad495c7eb2a1a2865b61c3cab48a851620ec3351d3beb886e9",
+      "review_index": 16,
+      "review": "visual phase strip, CI run 46459100708, row 16"
+    },
+    {
+      "id": "mined-b22bff5f82ef5885",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Walk_1_strip4.png",
+      "member_sha256": "44d8513258aa4a517ba17a20c9055f150aaed6ef165a1039d0431cbcb467a2c6",
+      "review_index": 17,
+      "review": "visual phase strip, CI run 46459100708, row 17"
+    },
+    {
+      "id": "mined-9e67db67ba6d5b22",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Walk_2_strip4.png",
+      "member_sha256": "1aaacef9efee216a4995fb273abcd5bb1835c995ba29a11d16be385c844bc453",
+      "review_index": 18,
+      "review": "visual phase strip, CI run 46459100708, row 18"
+    },
+    {
+      "id": "mined-7abecb6c0f3e083a",
+      "page": "https://opengameart.org/content/brawler-asset-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/sms_ranger_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "27e8fb291e12bc47796c6a56c6b073d5afa13d4ee5d893bd6c4f55feb38eccb8",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "67eb4cf75ada9dbf304ecd6fe33e4c3b59332a53dd5dd9e122ca57d5680381c3",
+      "member": "SMS Ranger Free Files/SMS_Ranger_Walk_3_strip4.png",
+      "member_sha256": "aaed0091dc6833db7509ccf64d84c40ea811206497d28e2171bce06f0d810253",
+      "review_index": 19,
+      "review": "visual phase strip, CI run 46459100708, row 19"
+    },
+    {
+      "id": "mined-8734d61d36eb50c1",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Carry_Walk_strip4.png",
+      "member_sha256": "ebd3936cd60f4bd403e39e4c0835a53ff5465424ff9b02b6e67ac3ca0be9f92e",
+      "review_index": 20,
+      "review": "visual phase strip, CI run 46459100708, row 20"
+    },
+    {
+      "id": "mined-bdb9b0ff82eaa552",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Idle_1_strip4.png",
+      "member_sha256": "bbdf5aabf50446762d29d1c2caf60d7ccb58837d6865729e60fa2d3e6ee53814",
+      "review_index": 21,
+      "review": "visual phase strip, CI run 46459100708, row 21"
+    },
+    {
+      "id": "mined-5c7174adc737694b",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "run",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Run_1_strip4.png",
+      "member_sha256": "4ac977f9d76747eba5a35e68b11b0fce214691e62714bb0db3208b24169cfe32",
+      "review_index": 22,
+      "review": "visual phase strip, CI run 46459100708, row 22"
+    },
+    {
+      "id": "mined-61c776f834b198bd",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Walk_1_strip4.png",
+      "member_sha256": "6d0e5db38aa810a12bbc3ca003789fe56e0fc152da2b763b6378e1185a422db4",
+      "review_index": 23,
+      "review": "visual phase strip, CI run 46459100708, row 23"
+    },
+    {
+      "id": "mined-5e961bcb20c04f1a",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Walk_2_strip4.png",
+      "member_sha256": "e1175c195e270bbc2087dd3209edfdc5b488c14d97fbcee28d39e7aeb5cbce36",
+      "review_index": 24,
+      "review": "visual phase strip, CI run 46459100708, row 24"
+    },
+    {
+      "id": "mined-7d19d9d0ba3eb91d",
+      "page": "https://opengameart.org/content/brawler-asset-character-vigilante-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20BRAWLER%20Character%20Renegade%20FREE%20FILES.zip",
+      "license": "CC0-1.0",
+      "sha256": "1fbfeba3d384cd6bb947f907e046546dc4cb5bb0d4d974427859f1a52786c188",
+      "kind": "reviewed",
+      "identity": "brawler-asset-character-vigilante-sms",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "db134f6ab9756010542cbced40ce7816e8aa83a1468a9e14e7dab1a23b83775c",
+      "member": "SMS BRAWLER Character Renegade FREE FILES/Renegade_Walk_3_strip4.png",
+      "member_sha256": "f22e06f3c3e3f506499405b50df942ef6c7ea3fdcf6a0e87e577bccec9fabe6c",
+      "review_index": 25,
+      "review": "visual phase strip, CI run 46459100708, row 25"
+    },
+    {
+      "id": "mined-07ea583a0eed82ad",
+      "page": "https://opengameart.org/content/character-spritesheet-duck",
+      "url": "https://opengameart.org/sites/default/files/duck.zip",
+      "license": "CC0-1.0",
+      "sha256": "9affd167e5ffa2c14c7622f715867849700f49d7c918a663a04f1e29afde0508",
+      "kind": "reviewed",
+      "identity": "character-spritesheet-duck",
+      "action": "sit",
+      "layout": {
+        "format": "gif",
+        "frame_count": 2
+      },
+      "facing": "right",
+      "license_evidence_sha256": "a217d816e2daa52f31c92523de0cf28828a8bb63d4c7fe0f7efbeeebaac64244",
+      "member": "Duck/Gifs/Crouching.gif",
+      "member_sha256": "34676b43d6d82ed3314720462a31176a58bb3703ce8c6644d78566eb8d76ae70",
+      "review_index": 26,
+      "review": "visual phase strip, CI run 46459100708, row 26"
+    },
+    {
+      "id": "mined-c08190862fb390bc",
+      "page": "https://opengameart.org/content/character-spritesheet-duck",
+      "url": "https://opengameart.org/sites/default/files/duck.zip",
+      "license": "CC0-1.0",
+      "sha256": "9affd167e5ffa2c14c7622f715867849700f49d7c918a663a04f1e29afde0508",
+      "kind": "reviewed",
+      "identity": "character-spritesheet-duck",
+      "action": "idle",
+      "layout": {
+        "format": "gif",
+        "frame_count": 2
+      },
+      "facing": "right",
+      "license_evidence_sha256": "a217d816e2daa52f31c92523de0cf28828a8bb63d4c7fe0f7efbeeebaac64244",
+      "member": "Duck/Gifs/Idle.gif",
+      "member_sha256": "baad2b1159a38707c4bfe10ed38bc706e3b0e1c5ce8b400fd3cdcb260f8637c9",
+      "review_index": 27,
+      "review": "visual phase strip, CI run 46459100708, row 27"
+    },
+    {
+      "id": "mined-f0c7ec0c73ada5cb",
+      "page": "https://opengameart.org/content/character-spritesheet-duck",
+      "url": "https://opengameart.org/sites/default/files/duck.zip",
+      "license": "CC0-1.0",
+      "sha256": "9affd167e5ffa2c14c7622f715867849700f49d7c918a663a04f1e29afde0508",
+      "kind": "reviewed",
+      "identity": "character-spritesheet-duck",
+      "action": "hop",
+      "layout": {
+        "format": "gif",
+        "frame_count": 2
+      },
+      "facing": "right",
+      "license_evidence_sha256": "a217d816e2daa52f31c92523de0cf28828a8bb63d4c7fe0f7efbeeebaac64244",
+      "member": "Duck/Gifs/Jumping.gif",
+      "member_sha256": "aba578a44890c7d566e69efd0785668d6782548fc26bc17ad4739f803bdac08f",
+      "review_index": 28,
+      "review": "visual phase strip, CI run 46459100708, row 28"
+    },
+    {
+      "id": "mined-38d17574eca23f71",
+      "page": "https://opengameart.org/content/character-spritesheet-duck",
+      "url": "https://opengameart.org/sites/default/files/duck.zip",
+      "license": "CC0-1.0",
+      "sha256": "9affd167e5ffa2c14c7622f715867849700f49d7c918a663a04f1e29afde0508",
+      "kind": "reviewed",
+      "identity": "character-spritesheet-duck",
+      "action": "run",
+      "layout": {
+        "format": "gif",
+        "frame_count": 2
+      },
+      "facing": "right",
+      "license_evidence_sha256": "a217d816e2daa52f31c92523de0cf28828a8bb63d4c7fe0f7efbeeebaac64244",
+      "member": "Duck/Gifs/Running.gif",
+      "member_sha256": "785340df9fa8050b38a22dde0102bd4fd74a20d27d3113b48472c9c5f6bdbeec",
+      "review_index": 29,
+      "review": "visual phase strip, CI run 46459100708, row 29"
+    },
+    {
+      "id": "mined-8ded3426f46cc72a",
+      "page": "https://opengameart.org/content/character-spritesheet-duck",
+      "url": "https://opengameart.org/sites/default/files/duck.zip",
+      "license": "CC0-1.0",
+      "sha256": "9affd167e5ffa2c14c7622f715867849700f49d7c918a663a04f1e29afde0508",
+      "kind": "reviewed",
+      "identity": "character-spritesheet-duck",
+      "action": "walk",
+      "layout": {
+        "format": "gif",
+        "frame_count": 2
+      },
+      "facing": "right",
+      "license_evidence_sha256": "a217d816e2daa52f31c92523de0cf28828a8bb63d4c7fe0f7efbeeebaac64244",
+      "member": "Duck/Gifs/Walking.gif",
+      "member_sha256": "7296b4afd777f117492f356e404552754da270bb8347d48728ac38612af4e674",
+      "review_index": 30,
+      "review": "visual phase strip, CI run 46459100708, row 30"
+    },
+    {
+      "id": "mined-d8eba1d74b9d6254",
+      "page": "https://opengameart.org/content/characters-from-an-abandoned-game-of-mine",
+      "url": "https://opengameart.org/sites/default/files/sprites.zip",
+      "license": "CC0-1.0",
+      "sha256": "73bdeb1cecd34898825b37ab9becd3f2457ef773720a47b50b4016f9bb49f65b",
+      "kind": "reviewed",
+      "identity": "characters-from-an-abandoned-game-of-mine-raptor",
+      "action": "run",
+      "layout": {
+        "cell_width": 20,
+        "cell_height": 15,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "87c963d65ee10fa49a34f028e3c91d244b74f035832996a2e25d963cd16c9c08",
+      "member": "sprites/spr_player_run_raptor_strip4.png",
+      "member_sha256": "2ad1196889cb249ca13bb714fe7168ca30909c54e9345a3c8cef2253a98ffcfc",
+      "review_index": 36,
+      "review": "visual phase strip, CI run 46459100708, row 36"
+    },
+    {
+      "id": "mined-90d9f9808416b950",
+      "page": "https://opengameart.org/content/dino-platformer-unfinished",
+      "url": "https://opengameart.org/sites/default/files/Dino%20Platformer.zip",
+      "license": "CC0-1.0",
+      "sha256": "4d68c8beebf0cefc89512cbf23c50cf827709b374506620cd8328c5acc76d8d7",
+      "kind": "reviewed",
+      "identity": "dino-platformer-unfinished-bronto",
+      "action": "pet_react",
+      "layout": {
+        "cell_width": 32,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "b0964dc48acc2bf29d077a61984d6d43d7d42afbbe53d7146ab092c492839173",
+      "member": "Dino Platformer/bronto/quick attack/bronto black.png",
+      "member_sha256": "5257f8a39bb1188cbdf9bf66de4693c0b061670e2021ff783d85c1e1c2b37e99",
+      "review_index": 38,
+      "review": "visual phase strip, CI run 46459100708, row 38"
+    },
+    {
+      "id": "mined-c0758cbb768107f1",
+      "page": "https://opengameart.org/content/dino-platformer-unfinished",
+      "url": "https://opengameart.org/sites/default/files/Dino%20Platformer.zip",
+      "license": "CC0-1.0",
+      "sha256": "4d68c8beebf0cefc89512cbf23c50cf827709b374506620cd8328c5acc76d8d7",
+      "kind": "reviewed",
+      "identity": "dino-platformer-unfinished-bronto",
+      "action": "idle",
+      "layout": {
+        "cell_width": 32,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "b0964dc48acc2bf29d077a61984d6d43d7d42afbbe53d7146ab092c492839173",
+      "member": "Dino Platformer/bronto/stand/bronto black.png",
+      "member_sha256": "7402a44b7716740efd6fcfb84fde64b58f9f37359495c578ca87ca0cdb505fd0",
+      "review_index": 39,
+      "review": "visual phase strip, CI run 46459100708, row 39"
+    },
+    {
+      "id": "mined-fd99663296b8c017",
+      "page": "https://opengameart.org/content/fox-animated",
+      "url": "https://opengameart.org/sites/default/files/Fox_0.zip",
+      "license": "CC0-1.0",
+      "sha256": "d7589acdd69ede25880ae9680fc17a59f504b164b4197f88eda9a5bcb4859e4b",
+      "kind": "reviewed",
+      "identity": "fox-animated",
+      "action": "idle",
+      "layout": {
+        "format": "frames",
+        "frame_count": 9
+      },
+      "facing": "right",
+      "license_evidence_sha256": "c4342fe025f0401230f87989a9df8b0f911a15d7ff32be3140efedd1cba7ae14",
+      "members": [
+        {
+          "name": "Fox/idle/foxidle1.png",
+          "sha256": "ae6499a7576d484f57217cc841660c4fd9322330c6b9cd2b7b934101cc4cf1a6"
+        },
+        {
+          "name": "Fox/idle/foxidle2.png",
+          "sha256": "12e694670210b81a04c16278dfd9a203691121d4e34891cdf67ace5f3c02ad05"
+        },
+        {
+          "name": "Fox/idle/foxidle3.png",
+          "sha256": "3b1a9a37c8fc7d7b90ef68bc1a33281ebf7a3532c1bb294209d6b376f11b5a2b"
+        },
+        {
+          "name": "Fox/idle/foxidle4.png",
+          "sha256": "75ae1ac2dc45edf01e694b0087fbdd43003b49aeeec052e778aef31409566c1b"
+        },
+        {
+          "name": "Fox/idle/foxidle5.png",
+          "sha256": "61092eac50cfd8ba866fd0c83656ffdd7ca7a04b0ca13a00c9c0b6a4933908a2"
+        },
+        {
+          "name": "Fox/idle/foxidle6.png",
+          "sha256": "d5e0f2d50877e91e2a2864ea24e226fb598a1478c3aadb9ecaf78e988e21f370"
+        },
+        {
+          "name": "Fox/idle/foxidle7.png",
+          "sha256": "afb98b4b3e85f97304e1b7b50e9fe54283302b9449b29590e6a955288b6f9ab8"
+        },
+        {
+          "name": "Fox/idle/foxidle8.png",
+          "sha256": "311f058ca18141866496b762b01ac1caa9d3a5961cac576330e65025024afd93"
+        },
+        {
+          "name": "Fox/idle/foxidle9.png",
+          "sha256": "3c61f96216f2ddc0146c80a64a76c853c2039840b55eafbb5f23dfe7d62b76ac"
+        }
+      ],
+      "review_index": 40,
+      "review": "visual phase strip, CI run 46459100708, row 40"
+    },
+    {
+      "id": "mined-02c1f5fc0b4c71d5",
+      "page": "https://opengameart.org/content/gentleman-spy-animated",
+      "url": "https://opengameart.org/sites/default/files/GentlemanSpy.zip",
+      "license": "CC0-1.0",
+      "sha256": "f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08",
+      "kind": "reviewed",
+      "identity": "gentleman-spy-animated",
+      "action": "pet_react",
+      "layout": {
+        "format": "frames",
+        "frame_count": 3
+      },
+      "facing": "right",
+      "license_evidence_sha256": "535eddb75af4cfe5b23e28dcc7b68eee4c74a84145b493e3e91539b29dc3bd32",
+      "members": [
+        {
+          "name": "1x/attack_0.png",
+          "sha256": "781e663dda0cae720e45c340fc86a915389b75e43e3fbaf02cb0c3bdb1a07478"
+        },
+        {
+          "name": "1x/attack_1.png",
+          "sha256": "3eed4f2429379f9f0104ca80fd6315bd19789e282cddf8631050412299c41167"
+        },
+        {
+          "name": "1x/attack_2.png",
+          "sha256": "789dd53e8803e486cecc04380bc3c90b4d8d041e70120179f87bd06673548359"
+        }
+      ],
+      "review_index": 41,
+      "review": "visual phase strip, CI run 46459100708, row 41"
+    },
+    {
+      "id": "mined-72918aa0ddb3eacc",
+      "page": "https://opengameart.org/content/gentleman-spy-animated",
+      "url": "https://opengameart.org/sites/default/files/GentlemanSpy.zip",
+      "license": "CC0-1.0",
+      "sha256": "f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08",
+      "kind": "reviewed",
+      "identity": "gentleman-spy-animated",
+      "action": "hop",
+      "layout": {
+        "format": "frames",
+        "frame_count": 4
+      },
+      "facing": "right",
+      "license_evidence_sha256": "535eddb75af4cfe5b23e28dcc7b68eee4c74a84145b493e3e91539b29dc3bd32",
+      "members": [
+        {
+          "name": "1x/jump_0.png",
+          "sha256": "dfe4cb8bd4354b1fc947e98c0f6a420d11019d3d1ed02e284744c4c436858e87"
+        },
+        {
+          "name": "1x/jump_1.png",
+          "sha256": "9bc01459f403826622d8d5c7f8ea457a867feb4cebb0dfbb5437f826c50d3e9e"
+        },
+        {
+          "name": "1x/jump_2.png",
+          "sha256": "5b681488c7b6e158156ae41094d01a1ea35119a55d0b10ae7fcd16705b131b38"
+        },
+        {
+          "name": "1x/jump_3.png",
+          "sha256": "551285aa94d0dc48e82e9ff96a70de90561b6b62f6a648155079a9e9afc21227"
+        }
+      ],
+      "review_index": 42,
+      "review": "visual phase strip, CI run 46459100708, row 42"
+    },
+    {
+      "id": "mined-ff6d5ec6542fa9b7",
+      "page": "https://opengameart.org/content/gentleman-spy-animated",
+      "url": "https://opengameart.org/sites/default/files/GentlemanSpy.zip",
+      "license": "CC0-1.0",
+      "sha256": "f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08",
+      "kind": "reviewed",
+      "identity": "gentleman-spy-animated",
+      "action": "run",
+      "layout": {
+        "format": "frames",
+        "frame_count": 6
+      },
+      "facing": "right",
+      "license_evidence_sha256": "535eddb75af4cfe5b23e28dcc7b68eee4c74a84145b493e3e91539b29dc3bd32",
+      "members": [
+        {
+          "name": "1x/run_0.png",
+          "sha256": "22e413b3bd74f3862658b67ffabe4d1c23dec45b8c47bc3197063f70603b50f5"
+        },
+        {
+          "name": "1x/run_1.png",
+          "sha256": "ece5d4edfe4e02324f6f1c2accbc8cac6bbf802833d42c9f8fd8040b21caafda"
+        },
+        {
+          "name": "1x/run_2.png",
+          "sha256": "59f3d7fcafec5bd8640bc331743c7403392febdd34667c2e73d90f442b11816b"
+        },
+        {
+          "name": "1x/run_3.png",
+          "sha256": "37271ad04522cd705302de0730c470947220ec6151541da2ffd17aa85e379a5c"
+        },
+        {
+          "name": "1x/run_4.png",
+          "sha256": "e6de1c6f6834e61ff7d95867372773f4a9e3d1aa507f85b622e06151e5bacb25"
+        },
+        {
+          "name": "1x/run_5.png",
+          "sha256": "f1faf4e1679c12e7490520277da68dd2c5d1801239fd1b5994d1cf23dab83ea5"
+        }
+      ],
+      "review_index": 43,
+      "review": "visual phase strip, CI run 46459100708, row 43"
+    },
+    {
+      "id": "mined-43ddb97f9c546426",
+      "page": "https://opengameart.org/content/gentleman-spy-animated",
+      "url": "https://opengameart.org/sites/default/files/GentlemanSpy.zip",
+      "license": "CC0-1.0",
+      "sha256": "f4a9221088be4cf5235fe131778cbd11a5be812800991b86c3748668eae5ec08",
+      "kind": "reviewed",
+      "identity": "gentleman-spy-animated",
+      "action": "idle",
+      "layout": {
+        "format": "frames",
+        "frame_count": 4
+      },
+      "facing": "right",
+      "license_evidence_sha256": "535eddb75af4cfe5b23e28dcc7b68eee4c74a84145b493e3e91539b29dc3bd32",
+      "members": [
+        {
+          "name": "1x/idle_0.png",
+          "sha256": "135c28d997ca9db8398640dd4dc2b35d290abc3ca76083e83bc0582911afac23"
+        },
+        {
+          "name": "1x/idle_1.png",
+          "sha256": "747cd3aca033a5fd0b9c50dfd3a8133b7b410ffffd3dbdba65620406f4554751"
+        },
+        {
+          "name": "1x/idle_2.png",
+          "sha256": "495bd7963a2ae45fb3f442de53426e9ba2b94859f441347a0aef417fd7cbc153"
+        },
+        {
+          "name": "1x/idle_3.png",
+          "sha256": "43aa8672e900f306a0993dd610741ab26caeb6e84b3b6bc3ec88affadc38cad8"
+        }
+      ],
+      "review_index": 44,
+      "review": "visual phase strip, CI run 46459100708, row 44"
+    },
+    {
+      "id": "mined-e534bdd8b28bc40b",
+      "page": "https://opengameart.org/content/goblin-free-pixelart",
+      "url": "https://opengameart.org/sites/default/files/Goblin_attack_right.gif",
+      "license": "CC0-1.0",
+      "sha256": "8d309f4b0e0bbe5605dd1ca38bcafc6a81b5f127aef9624253c6f8b66eb59e5d",
+      "kind": "reviewed",
+      "identity": "goblin-free-pixelart",
+      "action": "pet_react",
+      "layout": {
+        "format": "gif",
+        "frame_count": 3
+      },
+      "facing": "right",
+      "license_evidence_sha256": "c7f3a7d4264b9a5dc21ef361cc9320c5e82ff57fe79f083221134dea3d9c0774",
+      "review_index": 48,
+      "review": "visual phase strip, CI run 46459100708, row 48"
+    },
+    {
+      "id": "mined-5fea19766874a7e0",
+      "page": "https://opengameart.org/content/hood-character-for-platformer",
+      "url": "https://opengameart.org/sites/default/files/Hood%20Man.zip",
+      "license": "CC0-1.0",
+      "sha256": "4abe7e01e049022942a0f63f425ddbdfaccc787deb95cc733bfb1cdbbd97c3eb",
+      "kind": "reviewed",
+      "identity": "hood-character-for-platformer",
+      "action": "idle",
+      "layout": {
+        "format": "frames",
+        "frame_count": 5
+      },
+      "facing": "right",
+      "license_evidence_sha256": "705878069ef8981cb95c978f73e2621bfdf443e0901bbbae95d68e884788e8f5",
+      "members": [
+        {
+          "name": "hood-idle1.png",
+          "sha256": "3d519f49d09390341a28021e8b9dd832213a96834f85b87cf1e88119ed2c8970"
+        },
+        {
+          "name": "hood-idle2.png",
+          "sha256": "b4a4894cfd5cf68cfd20fc73adcdb31deeda6d9f7d11d7a4327687238a766f36"
+        },
+        {
+          "name": "hood-idle3.png",
+          "sha256": "35e6de5164835d8350ec50ba55f31684ed58239f23608f7049fe58503bd1c31a"
+        },
+        {
+          "name": "hood-idle4.png",
+          "sha256": "b4a4894cfd5cf68cfd20fc73adcdb31deeda6d9f7d11d7a4327687238a766f36"
+        },
+        {
+          "name": "hood-idle5.png",
+          "sha256": "3d519f49d09390341a28021e8b9dd832213a96834f85b87cf1e88119ed2c8970"
+        }
+      ],
+      "review_index": 50,
+      "review": "visual phase strip, CI run 46459100708, row 50"
+    },
+    {
+      "id": "mined-88625a69b2729aec",
+      "page": "https://opengameart.org/content/hood-character-for-platformer",
+      "url": "https://opengameart.org/sites/default/files/Hood%20Man.zip",
+      "license": "CC0-1.0",
+      "sha256": "4abe7e01e049022942a0f63f425ddbdfaccc787deb95cc733bfb1cdbbd97c3eb",
+      "kind": "reviewed",
+      "identity": "hood-character-for-platformer",
+      "action": "run",
+      "layout": {
+        "format": "frames",
+        "frame_count": 6
+      },
+      "facing": "right",
+      "license_evidence_sha256": "705878069ef8981cb95c978f73e2621bfdf443e0901bbbae95d68e884788e8f5",
+      "members": [
+        {
+          "name": "hood-run-1.png",
+          "sha256": "5796ff59ebc8dce2e30380a9e073e109f120a03e5f558dbc2b054dd7c30c601e"
+        },
+        {
+          "name": "hood-run-2.png",
+          "sha256": "613ebf1ea8f5cb140ecbad8d14add6cce93ae8293bd5f6d4f733fd62f9602805"
+        },
+        {
+          "name": "hood-run-3.png",
+          "sha256": "b559994a22fdb94f676bd2df462e2913eb497f283475593d5a2604982019b083"
+        },
+        {
+          "name": "hood-run-4.png",
+          "sha256": "c2554aca301e9619cca9d23cc1e0a7556e92590544b84307e79285470e7dfbcc"
+        },
+        {
+          "name": "hood-run-5.png",
+          "sha256": "bac6aba44beb775f50107f3a2e65a79dbf08b4cded1fe1333ea24959561ff584"
+        },
+        {
+          "name": "hood-run-6.png",
+          "sha256": "e383bdd2cdea875cd6fd3c610d329569a855faed208dce681457ff64d4788d8f"
+        }
+      ],
+      "review_index": 51,
+      "review": "visual phase strip, CI run 46459100708, row 51"
+    },
+    {
+      "id": "mined-c7c71944ed444c9d",
+      "page": "https://opengameart.org/content/igor",
+      "url": "https://opengameart.org/sites/default/files/igor.zip",
+      "license": "CC0-1.0",
+      "sha256": "ce2b3524938d5e814feb73a89502f246cc9f4156d4ee020890360cd36b411d87",
+      "kind": "reviewed",
+      "identity": "igor",
+      "action": "idle",
+      "layout": {
+        "format": "gif",
+        "frame_count": 3
+      },
+      "facing": "right",
+      "license_evidence_sha256": "12503757d7a4badcf8d5c18ea69eb087141691e120f5362bdb2191fbc37285cb",
+      "member": "Igor/Idle.gif",
+      "member_sha256": "f9784ebe2e425f14d3fbd18960e9e47779f535a07dd32ca5b910dca5b144a998",
+      "review_index": 52,
+      "review": "visual phase strip, CI run 46459100708, row 52"
+    },
+    {
+      "id": "mined-d0a13605148609bb",
+      "page": "https://opengameart.org/content/igor",
+      "url": "https://opengameart.org/sites/default/files/igor.zip",
+      "license": "CC0-1.0",
+      "sha256": "ce2b3524938d5e814feb73a89502f246cc9f4156d4ee020890360cd36b411d87",
+      "kind": "reviewed",
+      "identity": "igor",
+      "action": "walk",
+      "layout": {
+        "format": "gif",
+        "frame_count": 6
+      },
+      "facing": "right",
+      "license_evidence_sha256": "12503757d7a4badcf8d5c18ea69eb087141691e120f5362bdb2191fbc37285cb",
+      "member": "Igor/Walk.gif",
+      "member_sha256": "ec137f5400d5e55b75c57a433b45bdcaa1a3bb3fec7c3bb6c2d62538d7053b04",
+      "review_index": 53,
+      "review": "visual phase strip, CI run 46459100708, row 53"
+    },
+    {
+      "id": "mined-a2f1e49608db6ae4",
+      "page": "https://opengameart.org/content/knight-hero-platformer-animation-pack",
+      "url": "https://opengameart.org/sites/default/files/knight_hero_platfomer.zip",
+      "license": "CC0-1.0",
+      "sha256": "44be2d4388e8655635a6f854304a40981bd89c9132691935a1d2e8f5ab76c24e",
+      "kind": "reviewed",
+      "identity": "knight-hero-platformer-animation-pack",
+      "action": "run",
+      "layout": {
+        "cell_width": 22,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 6,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "71d73c15d18ede49bd363e7b494296bffaa63f6c9863ac3d4c34bde35015e659",
+      "member": "Knight Hero Platfomer/Run.png",
+      "member_sha256": "c62395fdde6f61c23eb1adb49709cded1d9bf4eacf2fb91c5762cce474fb1da0",
+      "review_index": 55,
+      "review": "visual phase strip, CI run 46459100708, row 55"
+    },
+    {
+      "id": "mined-f61c905bd12ff60f",
+      "page": "https://opengameart.org/content/mechanic-animated",
+      "url": "https://opengameart.org/sites/default/files/Mechanic.zip",
+      "license": "CC0-1.0",
+      "sha256": "a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2",
+      "kind": "reviewed",
+      "identity": "mechanic-animated",
+      "action": "pet_react",
+      "layout": {
+        "format": "frames",
+        "frame_count": 3
+      },
+      "facing": "right",
+      "license_evidence_sha256": "6933df73686e161b6c2010b3f8d11ee7473d86afafde470ba41d543d0a3b2636",
+      "members": [
+        {
+          "name": "1x/attack_0.png",
+          "sha256": "c7f6572e465a902a60021dac24151a63e2890eb79e89602edfc153759d9e039a"
+        },
+        {
+          "name": "1x/attack_1.png",
+          "sha256": "58997ac7f8a92e56ee5b16134e3cc76f82425bc47958713582f2a44935338a44"
+        },
+        {
+          "name": "1x/attack_2.png",
+          "sha256": "15adf46e74449d566ce9d4698302bd64cd7c6cc5f6a32019b2a82b22f06ea7a5"
+        }
+      ],
+      "review_index": 56,
+      "review": "visual phase strip, CI run 46459100708, row 56"
+    },
+    {
+      "id": "mined-1e91550449c30cf2",
+      "page": "https://opengameart.org/content/mechanic-animated",
+      "url": "https://opengameart.org/sites/default/files/Mechanic.zip",
+      "license": "CC0-1.0",
+      "sha256": "a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2",
+      "kind": "reviewed",
+      "identity": "mechanic-animated",
+      "action": "run",
+      "layout": {
+        "format": "frames",
+        "frame_count": 6
+      },
+      "facing": "right",
+      "license_evidence_sha256": "6933df73686e161b6c2010b3f8d11ee7473d86afafde470ba41d543d0a3b2636",
+      "members": [
+        {
+          "name": "1x/run_0.png",
+          "sha256": "aee13894d31e420c3e0a0491553c866ecd137451facfeecf5e189abe4b2c6a56"
+        },
+        {
+          "name": "1x/run_1.png",
+          "sha256": "cdbcd01555d0a9e68ef4988100a24b5ce3f7ba7eff7fe21c61ce6220bf194ae7"
+        },
+        {
+          "name": "1x/run_2.png",
+          "sha256": "9b136cd02aa384c01100ed4ff853f1f04d9b7c12ce367ccdc1d4b822408a5687"
+        },
+        {
+          "name": "1x/run_3.png",
+          "sha256": "61973a655c99052cbe4caff0d4c0778423cc2691b2beab31a51a1d6a84baff4e"
+        },
+        {
+          "name": "1x/run_4.png",
+          "sha256": "ff70549646c8d2cb136abb87bd82e7d038019f4d8b1ca5624a2a7bfba00f505a"
+        },
+        {
+          "name": "1x/run_5.png",
+          "sha256": "77111a98c0d8974eec0636d47cb5013c51fc57cb2ede06d9b7435ea91d9b4d52"
+        }
+      ],
+      "review_index": 57,
+      "review": "visual phase strip, CI run 46459100708, row 57"
+    },
+    {
+      "id": "mined-0fad6abae640f070",
+      "page": "https://opengameart.org/content/mechanic-animated",
+      "url": "https://opengameart.org/sites/default/files/Mechanic.zip",
+      "license": "CC0-1.0",
+      "sha256": "a1e8141ab90b784b0c9f210086b5abab0990dd386257d4a00485a813dcfc0fc2",
+      "kind": "reviewed",
+      "identity": "mechanic-animated",
+      "action": "idle",
+      "layout": {
+        "format": "frames",
+        "frame_count": 4
+      },
+      "facing": "right",
+      "license_evidence_sha256": "6933df73686e161b6c2010b3f8d11ee7473d86afafde470ba41d543d0a3b2636",
+      "members": [
+        {
+          "name": "1x/idle_0.png",
+          "sha256": "da4df78e70e0218cd4900be4bb54da06b3ee4b7dc8d1ca0872bc3ca38540e690"
+        },
+        {
+          "name": "1x/idle_1.png",
+          "sha256": "5693be84a5475ffd29ac6c03d8adc48501769a2de1ea13f13ac22cf38a6dd888"
+        },
+        {
+          "name": "1x/idle_2.png",
+          "sha256": "209546e0d3f0459076a92fce611a3ab81ef6c97c000794910751ea8cd7df9b78"
+        },
+        {
+          "name": "1x/idle_3.png",
+          "sha256": "2423d67f04d4604ed1734555448ae984ef849cde7e1e6a98ae09be132e7d36b8"
+        }
+      ],
+      "review_index": 58,
+      "review": "visual phase strip, CI run 46459100708, row 58"
+    },
+    {
+      "id": "mined-8b7550fe6011ea25",
+      "page": "https://opengameart.org/content/new-character",
+      "url": "https://opengameart.org/sites/default/files/Idle_left.gif",
+      "license": "CC0-1.0",
+      "sha256": "c992be4f62bba2d145ad4f36df9a41187ac36ac5272847286e6de0b1f0f46af9",
+      "kind": "reviewed",
+      "identity": "new-character",
+      "action": "idle",
+      "layout": {
+        "format": "gif",
+        "frame_count": 14
+      },
+      "facing": "right",
+      "license_evidence_sha256": "dcb69cce75a8726de0fe47d7b85762d39a87b847afd87f48d3f721d1e989ecb5",
+      "review_index": 59,
+      "review": "visual phase strip, CI run 46459100708, row 59"
+    },
+    {
+      "id": "mined-12a9c6f57828f925",
+      "page": "https://opengameart.org/content/new-character",
+      "url": "https://opengameart.org/sites/default/files/Run_Right.gif",
+      "license": "CC0-1.0",
+      "sha256": "dfe7a0f0453fefa275dbe51c1a6eba60808cc7d1d2f29e9418dcb404d8a11c50",
+      "kind": "reviewed",
+      "identity": "new-character",
+      "action": "run",
+      "layout": {
+        "format": "gif",
+        "frame_count": 8
+      },
+      "facing": "right",
+      "license_evidence_sha256": "15c5e0c944ef629e60e9d7f79a5a2b7125d2555b2a403ba62cae658e141ee59e",
+      "review_index": 62,
+      "review": "visual phase strip, CI run 46459100708, row 62"
+    },
+    {
+      "id": "mined-c1e603c94be7c00a",
+      "page": "https://opengameart.org/content/ninja-animated",
+      "url": "https://opengameart.org/sites/default/files/Ninja.zip",
+      "license": "CC0-1.0",
+      "sha256": "11ae22a1a867f02aa9ca30a6b128a1006bb398d0c86a573741b14d4e3c29f307",
+      "kind": "reviewed",
+      "identity": "ninja-animated",
+      "action": "pet_react",
+      "layout": {
+        "format": "frames",
+        "frame_count": 3
+      },
+      "facing": "right",
+      "license_evidence_sha256": "49810b58341d95e6e5900881b6b0e33822b4e6b105d5d1b2097df0f67664fd2c",
+      "members": [
+        {
+          "name": "1x/attack_0.png",
+          "sha256": "a66fd108fa7c8606ac440d6856d0c00b380e0fd7ef9c96f2f94b10d96e87ae03"
+        },
+        {
+          "name": "1x/attack_1.png",
+          "sha256": "c992b2b628ed08d6ee94bd850df49e57b3ed34f64cc61e0b7c0ad548d8387c94"
+        },
+        {
+          "name": "1x/attack_2.png",
+          "sha256": "c3e45e243f3e6c1e50cf5b533642de897f90c9937b70d5aa6f4d3e825cb50b7d"
+        }
+      ],
+      "review_index": 63,
+      "review": "visual phase strip, CI run 46459100708, row 63"
+    },
+    {
+      "id": "mined-26c4c492bfee43f7",
+      "page": "https://opengameart.org/content/pixel-characters-shooter-type",
+      "url": "https://opengameart.org/sites/default/files/pixel_char_pack_0.zip",
+      "license": "CC0-1.0",
+      "sha256": "5ee4587bc1fdb2e7f45ac81281b9fa4e61653870f7dd687a379e08d39c8ecc32",
+      "kind": "reviewed",
+      "identity": "pixel-characters-shooter-type-enemy3",
+      "action": "idle",
+      "layout": {
+        "cell_width": 128,
+        "cell_height": 68,
+        "vertical": false,
+        "frame_count": 5,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "c005d31ef64d3505c25fac9ec12063ee27a32607744c763c2b95c7289c1eb07c",
+      "member": "Enemies/Enemy Patrol/Enemy3/Enemy3_sprites/Enemy3_idle.png",
+      "member_sha256": "89c6dfdbb197564454d5cb652e8b522a7c7999d3b7606d408f158f0f84526b36",
+      "review_index": 64,
+      "review": "visual phase strip, CI run 46459100708, row 64"
+    },
+    {
+      "id": "mined-f7d37b58e2caba25",
+      "page": "https://opengameart.org/content/pixel-fox",
+      "url": "https://opengameart.org/sites/default/files/Fox%28ZW%29.zip",
+      "license": "CC0-1.0",
+      "sha256": "92b0ac631c4d475acaa6a26cb64613c52b27eec814769283fa4861906b497e04",
+      "kind": "reviewed",
+      "identity": "pixel-fox",
+      "action": "walk",
+      "layout": {
+        "format": "frames",
+        "frame_count": 4
+      },
+      "facing": "right",
+      "license_evidence_sha256": "bd9b78a774883a48cfc5be077e2296c1d21aee80ada78b05b842c1372857d92a",
+      "members": [
+        {
+          "name": "Walk - 1.png",
+          "sha256": "ce58c192f4a9aa97ecc3a049f02aefac290862e038f7cfcfaee5cd5cc753cef2"
+        },
+        {
+          "name": "Walk - 2.png",
+          "sha256": "28daf63bfb91804759c0b15492223a033711d98c7f990d9dacb7e0430eaf6c6c"
+        },
+        {
+          "name": "Walk - 3.png",
+          "sha256": "ce58c192f4a9aa97ecc3a049f02aefac290862e038f7cfcfaee5cd5cc753cef2"
+        },
+        {
+          "name": "Walk - 4.png",
+          "sha256": "a8ad16395abb6917ca2059d83b76399061598fa65f783e480e4d250233a1c1c7"
+        }
+      ],
+      "review_index": 66,
+      "review": "visual phase strip, CI run 46459100708, row 66"
+    },
+    {
+      "id": "mined-86d22d0a0e5a8ef9",
+      "page": "https://opengameart.org/content/rpg-asset-character-emperor-nes",
+      "url": "https://opengameart.org/sites/default/files/nes_emperor_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "81904b7f7dff2f8ef82e20d07112ffa8c0f06f0ef434cc8c2db5dabcb3f90df1",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-emperor-nes",
+      "action": "idle",
+      "layout": {
+        "cell_width": 24,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "678c380192c6a6b05bfc57919226ae3e0324293664eb9c3055f18e28c0569596",
+      "member": "NES Emperor Toby Orbon FREE Files/Idle/Idle_East_StripSheet.png",
+      "member_sha256": "8f4c653ab370b5f968d2cd343d4cbf8a3f4636387ba9468227adf7ad480e20a0",
+      "review_index": 72,
+      "review": "visual phase strip, CI run 46459100708, row 72"
+    },
+    {
+      "id": "mined-69d4cce57a9e3605",
+      "page": "https://opengameart.org/content/rpg-asset-character-emperor-nes",
+      "url": "https://opengameart.org/sites/default/files/nes_emperor_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "81904b7f7dff2f8ef82e20d07112ffa8c0f06f0ef434cc8c2db5dabcb3f90df1",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-emperor-nes",
+      "action": "run",
+      "layout": {
+        "cell_width": 24,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "678c380192c6a6b05bfc57919226ae3e0324293664eb9c3055f18e28c0569596",
+      "member": "NES Emperor Toby Orbon FREE Files/Run/Run_East_StripSheet.png",
+      "member_sha256": "457be42cd22fcbb92ad46c86011c62e3b67902f8f109bf81638ea98a38303078",
+      "review_index": 76,
+      "review": "visual phase strip, CI run 46459100708, row 76"
+    },
+    {
+      "id": "mined-48444798fb666678",
+      "page": "https://opengameart.org/content/rpg-asset-character-emperor-nes",
+      "url": "https://opengameart.org/sites/default/files/nes_emperor_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "81904b7f7dff2f8ef82e20d07112ffa8c0f06f0ef434cc8c2db5dabcb3f90df1",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-emperor-nes",
+      "action": "walk",
+      "layout": {
+        "cell_width": 24,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "678c380192c6a6b05bfc57919226ae3e0324293664eb9c3055f18e28c0569596",
+      "member": "NES Emperor Toby Orbon FREE Files/Walk/Walk_East_StripSheet.png",
+      "member_sha256": "eec03b2b46dac173fdc06d9c022aa7b21174a180514b22c15d2e88367d25855c",
+      "review_index": 81,
+      "review": "visual phase strip, CI run 46459100708, row 81"
+    },
+    {
+      "id": "mined-d08e67d954d0fbdb",
+      "page": "https://opengameart.org/content/rpg-asset-character-slave",
+      "url": "https://opengameart.org/sites/default/files/nes_slave_-_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "98cee10a3ec765ad58ba71ce587416409e27778f8a2c1f6c55fce52e6ca907da",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-slave",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "067dd654145316c97c46df972556aa711bd1589ef0cf4cc12f3f99f9449be142",
+      "member": "NES Slave - Toby Orbon Free Files/Idle/Idle_East_StripSheet.png",
+      "member_sha256": "14257a1eec1d11f68f72b1436492c48ef5db19987cbd4cd6d552a695aa14b423",
+      "review_index": 86,
+      "review": "visual phase strip, CI run 46459100708, row 86"
+    },
+    {
+      "id": "mined-b157583df92c7652",
+      "page": "https://opengameart.org/content/rpg-asset-character-slave",
+      "url": "https://opengameart.org/sites/default/files/nes_slave_-_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "98cee10a3ec765ad58ba71ce587416409e27778f8a2c1f6c55fce52e6ca907da",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-slave",
+      "action": "run",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "067dd654145316c97c46df972556aa711bd1589ef0cf4cc12f3f99f9449be142",
+      "member": "NES Slave - Toby Orbon Free Files/Run/Run_East_StripSheet.png",
+      "member_sha256": "ca2b8e4ad8a4269f86b629166d6211ded76e350e9eeae912b8993704bfb636bf",
+      "review_index": 90,
+      "review": "visual phase strip, CI run 46459100708, row 90"
+    },
+    {
+      "id": "mined-691a4e526cb3f65d",
+      "page": "https://opengameart.org/content/rpg-asset-character-slave",
+      "url": "https://opengameart.org/sites/default/files/nes_slave_-_toby_orbon_free_files.zip",
+      "license": "CC0-1.0",
+      "sha256": "98cee10a3ec765ad58ba71ce587416409e27778f8a2c1f6c55fce52e6ca907da",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-slave",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "067dd654145316c97c46df972556aa711bd1589ef0cf4cc12f3f99f9449be142",
+      "member": "NES Slave - Toby Orbon Free Files/Walk/Walk_East_StripSheet.png",
+      "member_sha256": "0af9d805746dccf0f9c267b690f6078b287704433512c323140fb68886627991",
+      "review_index": 94,
+      "review": "visual phase strip, CI run 46459100708, row 94"
+    },
+    {
+      "id": "mined-391b9f6c3f2cee31",
+      "page": "https://opengameart.org/content/rpg-asset-character-soldier-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20RPG%20Soldier%20FREE%20Files.zip",
+      "license": "CC0-1.0",
+      "sha256": "49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-soldier-sms",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "d39fe1a695a5cfa7d6752e4bb990710af37d487e09c979e86fa367282f16086c",
+      "member": "SMS RPG Soldier FREE Files/IDLE/SMS_Soldier_IDLE_EAST_strip4.png",
+      "member_sha256": "56905459de623f1054e16e19e52834e267444a35f2cf2afedfe1d4a4242c9b59",
+      "review_index": 97,
+      "review": "visual phase strip, CI run 46459100708, row 97"
+    },
+    {
+      "id": "mined-36123726bd57b923",
+      "page": "https://opengameart.org/content/rpg-asset-character-soldier-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20RPG%20Soldier%20FREE%20Files.zip",
+      "license": "CC0-1.0",
+      "sha256": "49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-soldier-sms",
+      "action": "run",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "d39fe1a695a5cfa7d6752e4bb990710af37d487e09c979e86fa367282f16086c",
+      "member": "SMS RPG Soldier FREE Files/RUN/SMS_Soldier_RUN_EAST_strip4.png",
+      "member_sha256": "28495abd7907813be74488ac116209131eab1e8ae391dc48690b31db5e3dd2b2",
+      "review_index": 101,
+      "review": "visual phase strip, CI run 46459100708, row 101"
+    },
+    {
+      "id": "mined-df0b3c718cafe010",
+      "page": "https://opengameart.org/content/rpg-asset-character-soldier-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20RPG%20Soldier%20FREE%20Files.zip",
+      "license": "CC0-1.0",
+      "sha256": "49597205f75ca24f53c98029db023fbbffdc0db49657a1db6fcb6e7790049e21",
+      "kind": "reviewed",
+      "identity": "rpg-asset-character-soldier-sms",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "d39fe1a695a5cfa7d6752e4bb990710af37d487e09c979e86fa367282f16086c",
+      "member": "SMS RPG Soldier FREE Files/WALK/SMS_Soldier_WALK_EAST_strip4.png",
+      "member_sha256": "9e03bf88e77f8258d72f8f6e096be163442176a2b9b4f291beddb814e277f331",
+      "review_index": 105,
+      "review": "visual phase strip, CI run 46459100708, row 105"
+    },
+    {
+      "id": "mined-049513260e41f977",
+      "page": "https://opengameart.org/content/rpg-character-knight-nes",
+      "url": "https://opengameart.org/sites/default/files/NES%20Knight%20Free%20Version.zip",
+      "license": "CC0-1.0",
+      "sha256": "d6acb6b143250d31d16b1096e22b174975f1c3344e1d1196b882ed5b03c32dd9",
+      "kind": "reviewed",
+      "identity": "rpg-character-knight-nes",
+      "action": "pet_react",
+      "layout": {
+        "cell_width": 24,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "ab870f353ec0a577b82fbc8d304ce1ca53189984022dd896d23cec1f2456b8a3",
+      "member": "NES Knight Free Version/Attack PNG/NES PNG Knight_Attack_EAST_strip4.png",
+      "member_sha256": "871eb1e298c1ac5d8e3a04cdb360da5b423d6b23f2d6798c6cae71acff8782b6",
+      "review_index": 109,
+      "review": "visual phase strip, CI run 46459100708, row 109"
+    },
+    {
+      "id": "mined-c68eae67567dfb33",
+      "page": "https://opengameart.org/content/rpg-character-knight-nes",
+      "url": "https://opengameart.org/sites/default/files/NES%20Knight%20Free%20Version.zip",
+      "license": "CC0-1.0",
+      "sha256": "d6acb6b143250d31d16b1096e22b174975f1c3344e1d1196b882ed5b03c32dd9",
+      "kind": "reviewed",
+      "identity": "rpg-character-knight-nes",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "ab870f353ec0a577b82fbc8d304ce1ca53189984022dd896d23cec1f2456b8a3",
+      "member": "NES Knight Free Version/Idle PNG/NES PNG Knight_Idle_EAST_strip4.png",
+      "member_sha256": "9a537cbcef327048e7d32d44be308594393ced302b423375d2be38153c070423",
+      "review_index": 113,
+      "review": "visual phase strip, CI run 46459100708, row 113"
+    },
+    {
+      "id": "mined-6a395cdb19b7a0bd",
+      "page": "https://opengameart.org/content/rpg-character-knight-nes",
+      "url": "https://opengameart.org/sites/default/files/NES%20Knight%20Free%20Version.zip",
+      "license": "CC0-1.0",
+      "sha256": "d6acb6b143250d31d16b1096e22b174975f1c3344e1d1196b882ed5b03c32dd9",
+      "kind": "reviewed",
+      "identity": "rpg-character-knight-nes",
+      "action": "run",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "ab870f353ec0a577b82fbc8d304ce1ca53189984022dd896d23cec1f2456b8a3",
+      "member": "NES Knight Free Version/Run PNG/NES PNG Knight_Run_EAST_strip4.png",
+      "member_sha256": "2d9dc502c3e5e4736892e06ba88489b4680a3d28e89385005189ee0f32a53880",
+      "review_index": 116,
+      "review": "visual phase strip, CI run 46459100708, row 116"
+    },
+    {
+      "id": "mined-a7d9bd5ffaa9edfa",
+      "page": "https://opengameart.org/content/rpg-character-knight-nes",
+      "url": "https://opengameart.org/sites/default/files/NES%20Knight%20Free%20Version.zip",
+      "license": "CC0-1.0",
+      "sha256": "d6acb6b143250d31d16b1096e22b174975f1c3344e1d1196b882ed5b03c32dd9",
+      "kind": "reviewed",
+      "identity": "rpg-character-knight-nes",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "ab870f353ec0a577b82fbc8d304ce1ca53189984022dd896d23cec1f2456b8a3",
+      "member": "NES Knight Free Version/Walk PNG/NES PNG Knight_Walk_EAST_strip4.png",
+      "member_sha256": "d11c4713f60876a2661a1cfa9b2f58d740a240821d2b9f5fdc67421f863609d4",
+      "review_index": 121,
+      "review": "visual phase strip, CI run 46459100708, row 121"
+    },
+    {
+      "id": "mined-86a9e7fa41287729",
+      "page": "https://opengameart.org/content/rpg-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20Ranger%20Files%20FREE.zip",
+      "license": "CC0-1.0",
+      "sha256": "fd11a7b46de42b301185714b25e3e66f975fc1f5928748863dd1fca5bd60007f",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "idle",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "1ba82c11333ce5d8ee2b68792baf3c69b719ef1c7228ba32afaf24fb79871ac8",
+      "member": "SMS Ranger Files FREE/SMS Ranger Free Set PNG/SMS Ranger Single Sheets/Idle/SMS_Ranger_Idle_EAST_free.png",
+      "member_sha256": "6a067b284a007b9b02ec27a2dfbbeebade723557f5648548d275a12a06effa59",
+      "review_index": 127,
+      "review": "visual phase strip, CI run 46459100708, row 127"
+    },
+    {
+      "id": "mined-967947f6bd4899d6",
+      "page": "https://opengameart.org/content/rpg-character-ranger-sms",
+      "url": "https://opengameart.org/sites/default/files/SMS%20Ranger%20Files%20FREE.zip",
+      "license": "CC0-1.0",
+      "sha256": "fd11a7b46de42b301185714b25e3e66f975fc1f5928748863dd1fca5bd60007f",
+      "kind": "reviewed",
+      "identity": "sms-ranger",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 24,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "1ba82c11333ce5d8ee2b68792baf3c69b719ef1c7228ba32afaf24fb79871ac8",
+      "member": "SMS Ranger Files FREE/SMS Ranger Free Set PNG/SMS Ranger Single Sheets/Walk/SMS_Ranger_Walk_EAST_free.png",
+      "member_sha256": "6f577b0aa3346535e914f46bf405cf05c8dccb01a4b75ecee625c481eef0ba3f",
+      "review_index": 132,
+      "review": "visual phase strip, CI run 46459100708, row 132"
+    },
+    {
+      "id": "mined-f060d3356b585a48",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "pet_react",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_attack_rifle_strip4.png",
+      "member_sha256": "ab9a0e9896b234de8479c65eaff6f90f4167ef17e0e697f8f9b45a178a863427",
+      "review_index": 140,
+      "review": "visual phase strip, CI run 46459100708, row 140"
+    },
+    {
+      "id": "mined-a13a06a90f186beb",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "pet_react",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_attack_strip4.png",
+      "member_sha256": "a8089e53fc4a0e4cc39308dc73adaa7c47a27087ae57198ea111596d2e23e2af",
+      "review_index": 141,
+      "review": "visual phase strip, CI run 46459100708, row 141"
+    },
+    {
+      "id": "mined-b1a3fd0bafc20bab",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "sit",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_crouch_rifle_strip4.png",
+      "member_sha256": "846e032e0152643b6ca9fb5a476f95ccac183e469797eba4aec3cfab5e8381b4",
+      "review_index": 142,
+      "review": "visual phase strip, CI run 46459100708, row 142"
+    },
+    {
+      "id": "mined-28e1c4c214f5c8e2",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "sit",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_crouch_strip4.png",
+      "member_sha256": "2ffd0e4f64f4aeef3b3c00c553103b551d438f5be8e609132c97d6dda0c7d585",
+      "review_index": 143,
+      "review": "visual phase strip, CI run 46459100708, row 143"
+    },
+    {
+      "id": "mined-1442fe977bb62ad2",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "idle",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 2,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_idle_rifle_strip2.png",
+      "member_sha256": "3ddf9f3301182b3593638c0c7a2d6a69429a424587f465eff2abe6b8300ac565",
+      "review_index": 144,
+      "review": "visual phase strip, CI run 46459100708, row 144"
+    },
+    {
+      "id": "mined-c7ef872efc21c743",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "idle",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 2,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_idle_strip2.png",
+      "member_sha256": "2012580217fdac38ca5a663ccd9ff9b229e26ed52d30681c29a834b8fd4cc6b5",
+      "review_index": 145,
+      "review": "visual phase strip, CI run 46459100708, row 145"
+    },
+    {
+      "id": "mined-4cfde25bd50f513a",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "hop",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_jump_rifle_strip4.png",
+      "member_sha256": "693e41b2de58799b304b6d56f42aea76198c6d582d89b5b71610cc85d5b5422d",
+      "review_index": 146,
+      "review": "visual phase strip, CI run 46459100708, row 146"
+    },
+    {
+      "id": "mined-fe8d00163c64320c",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "hop",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_jump_strip4.png",
+      "member_sha256": "78d7a8dfe104bdbd3eaa42b72bd1445f393fd9b01bcbee9bd832abd5fa0365a1",
+      "review_index": 147,
+      "review": "visual phase strip, CI run 46459100708, row 147"
+    },
+    {
+      "id": "mined-f386204d97163a3f",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "run",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 6,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_run_rifle_strip6.png",
+      "member_sha256": "699477566ae90d6783d8d377e9a65f2b262e4f82ee973f6bb539bf7f752046e2",
+      "review_index": 148,
+      "review": "visual phase strip, CI run 46459100708, row 148"
+    },
+    {
+      "id": "mined-66ff24b54f07b581",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "run",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 6,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_run_strip6.png",
+      "member_sha256": "8ca2c5e0792a3f609abfcedc90d14626eb5c71e95b3f87cd70796aa5e7049e06",
+      "review_index": 149,
+      "review": "visual phase strip, CI run 46459100708, row 149"
+    },
+    {
+      "id": "mined-e5f51f3078d208af",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "walk",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_walk_rifle_strip4.png",
+      "member_sha256": "0d80269fdf4d6144d6e4676b403832a83bd702946f0eae642917035d227aef71",
+      "review_index": 150,
+      "review": "visual phase strip, CI run 46459100708, row 150"
+    },
+    {
+      "id": "mined-0207270edf7e5f25",
+      "page": "https://opengameart.org/content/space-soldier-resize-64x64",
+      "url": "https://opengameart.org/sites/default/files/shq_trooper_stripes_all.zip",
+      "license": "CC0-1.0",
+      "sha256": "7b3e37f48c0f8830ed9603b49f825999750cd268ed18b0ce86dd1d0d49e9043d",
+      "kind": "reviewed",
+      "identity": "space-soldier",
+      "action": "walk",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "91e1d56c0651991bd67a55236b6730d36a49c825d0ae7c4db6da55122edc626f",
+      "member": "shq_trooper_walk_strip4.png",
+      "member_sha256": "5827de551e1ef8846153cd96863a3bd6221ca9973109d1e985ca706ee6d25a27",
+      "review_index": 151,
+      "review": "visual phase strip, CI run 46459100708, row 151"
+    },
+    {
+      "id": "mined-203cc27e4150dbbe",
+      "page": "https://opengameart.org/content/the-war-over-a-melon-field-playable-characters",
+      "url": "https://opengameart.org/sites/default/files/doggy%20goes%20for%20a%20walk_0.gif",
+      "license": "CC0-1.0",
+      "sha256": "ebd7ee97dd9858351a81eabd1053a7216284dfcb9d222af7054835e5d38bc80e",
+      "kind": "reviewed",
+      "identity": "the-war-over-a-melon-field-playable-characters",
+      "action": "walk",
+      "layout": {
+        "format": "gif",
+        "frame_count": 4
+      },
+      "facing": "right",
+      "license_evidence_sha256": "f45ad5520326bbb844975b8c2fbeb0d705b097bc747af778426631c153086ab5",
+      "review_index": 154,
+      "review": "visual phase strip, CI run 46459100708, row 154"
+    },
+    {
+      "id": "mined-ceaa4bbda48826c0",
+      "page": "https://opengameart.org/content/witchy-platformer",
+      "url": "https://opengameart.org/sites/default/files/player_idle_2.png",
+      "license": "CC0-1.0",
+      "sha256": "35728479fa14a14fe88cfdbf24d4368030ed4eceac40f18beb4adbae783a9a92",
+      "kind": "reviewed",
+      "identity": "witchy-platformer",
+      "action": "idle",
+      "layout": {
+        "cell_width": 64,
+        "cell_height": 64,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "license_evidence_sha256": "df6c6e0412a4d0f3c2484f7e22ebd1a19da7a3a2667bc05cf9b27caf7292adbc",
+      "review_index": 156,
+      "review": "visual phase strip, CI run 46459100708, row 156"
+    },
+    {
+      "id": "mined-b6ad638b8b87f864",
+      "page": "https://opengameart.org/content/german-shepherd-0",
+      "url": "https://opengameart.org/sites/default/files/German%20Shepherd.zip",
+      "license": "CC0-1.0",
+      "sha256": "f1d0e3badad9332c73e5b616266aa153c5c78041c1f9cecb55c99206c90cd0ae",
+      "kind": "reviewed",
+      "identity": "german-shepherd-0",
+      "action": "run",
+      "layout": {
+        "format": "frames",
+        "frame_count": 5
+      },
+      "facing": "left",
+      "license_evidence_sha256": "41c3a1340ae5f222fbd1e899cc8b8b017233f946a857c3cf14a1d25fa90b1098",
+      "members": [
+        {
+          "name": "German Shepherd/x1/Shepherd_run_1.png",
+          "sha256": "5f7aba7eec1e5e44ea169630d05df6e3bf2bcad7e38ef4761ffbec58b2b6ecad"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_run_2.png",
+          "sha256": "5aa5a1ee1d21b275c88d76374abd64d5107ac565f336c86bc031968663b2c998"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_run_3.png",
+          "sha256": "0fa8f45728739b32c0f7fa94687af09bf1406f14002b591fc01017e2a26e0620"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_run_4.png",
+          "sha256": "485468bf30d89385b0dbf8e3f703971378b592946df087b73a70ab479d77ac8c"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_run_5.png",
+          "sha256": "9e1f06877d0a7092eaf6185584e396c0896d7a4d83186b2ef339dc7465ac18b3"
+        }
+      ],
+      "review_index": 45,
+      "review": "visual phase strip, CI run 46459100708, row 45"
+    },
+    {
+      "id": "mined-d302fe222b1cc583",
+      "page": "https://opengameart.org/content/german-shepherd-0",
+      "url": "https://opengameart.org/sites/default/files/German%20Shepherd.zip",
+      "license": "CC0-1.0",
+      "sha256": "f1d0e3badad9332c73e5b616266aa153c5c78041c1f9cecb55c99206c90cd0ae",
+      "kind": "reviewed",
+      "identity": "german-shepherd-0",
+      "action": "walk",
+      "layout": {
+        "format": "frames",
+        "frame_count": 6
+      },
+      "facing": "left",
+      "license_evidence_sha256": "41c3a1340ae5f222fbd1e899cc8b8b017233f946a857c3cf14a1d25fa90b1098",
+      "members": [
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_1.png",
+          "sha256": "d4496ba2e98855263a1d30f9537abe594143cd0f2db105bc4877c1ab91c1e7d4"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_2.png",
+          "sha256": "d55098fcecac21c8883d9d0f4cbeada5ad056159a281fd1a30b83f1328f537d9"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_3.png",
+          "sha256": "ca24200ced42e0e83055e613209bcde3bc0622e12c3bf8c6513aad3eedfd29d4"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_4.png",
+          "sha256": "72621bf6abff31cb986d696c7278bb7c7cfd0cca4376eae620ae224ed6ac85ca"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_5.png",
+          "sha256": "af88dd5a61a897d56cb0e794a8a854a976fcd1f56b9715f4edc6e4df9488f842"
+        },
+        {
+          "name": "German Shepherd/x1/Shepherd_walk_6.png",
+          "sha256": "01aebadf38635696116946e1c95d0b320eaf74ef0f4837dd856380278ab3424f"
+        }
+      ],
+      "review_index": 46,
+      "review": "visual phase strip, CI run 46459100708, row 46"
     }
   ]
 }
