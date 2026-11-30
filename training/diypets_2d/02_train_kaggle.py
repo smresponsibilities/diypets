@@ -24,31 +24,60 @@ def heatmaps(j):
     return torch.exp(-((x-j[:,0,None,None])**2+(y-j[:,1,None,None])**2)/(2*(2/128)**2))*valid
 
 class Sprites(Dataset):
+    FLAGS=('has_part_mask','has_joints','has_torso')
+    AUX=('part_mask_0.png','joints_0.json','torso_inpaint_0.png')
     def __init__(self,root,validation=False):
         self.items=[]; self.offsets={}; self.root=Path(root); self.validation=validation
         manifest=json.loads((self.root/'LICENSE_MANIFEST.json').read_text()); allowed={a['uid'] for a in manifest['assets'] if a['license']=='CC0-1.0'}
         if len(allowed)!=len(manifest['assets']): raise ValueError('non-CC0 or duplicate asset in manifest')
-        for path in sorted(self.root.glob('shard-*.tar')):
-            with tarfile.open(path) as t:
+        legacy=sorted(self.root.glob('shard-*.tar')); modern=sorted(self.root.glob('shard_*.tar'))
+        if legacy and modern: raise ValueError('mixed shard layouts')
+        self.separator='.' if modern else '/'
+        if modern:
+            index=json.loads((self.root/'dataset_index.json').read_text())
+            if index.get('schema_version')!=1 or index.get('status')!='complete' or index.get('ready_to_freeze') is not True: raise ValueError('dataset not ready to freeze')
+            if {x['name']:x['bytes'] for x in index['shards']}!={p.name:p.stat().st_size for p in modern}: raise ValueError('shard inventory mismatch')
+        count=0
+        for path in legacy+modern:
+            records=[]
+            with tarfile.open(path,'r:') as t:
                 for m in t:
-                    if m.isfile(): self.offsets[(path,m.name)]=(m.offset_data,m.size)
-                    if m.name.endswith('/meta.json'):
-                        meta=json.load(t.extractfile(m)); uid=meta['uid']
+                    if not m.isfile(): continue
+                    if (path,m.name) in self.offsets: raise ValueError('duplicate tar member')
+                    self.offsets[(path,m.name)]=(m.offset_data,m.size)
+                    suffix=self.separator+'meta.json'
+                    if m.name.endswith(suffix):
+                        meta=json.load(t.extractfile(m)); uid=meta['uid']; key=m.name[:-len(suffix)]
                         if uid not in allowed: raise ValueError('unverified asset')
-                        val=int(hashlib.sha256(uid.encode()).hexdigest()[:8],16)%10==0
-                        if val==validation: self.items.append((path,m.name.rsplit('/',1)[0],meta))
+                        act=meta['action']
+                        if type(act) is not int or not 0<=act<len(ACTIONS) or ('action_name' in meta and meta['action_name']!=ACTIONS[act]): raise ValueError('action schema mismatch')
+                        if modern and any(type(meta.get(k)) is not bool for k in self.FLAGS): raise ValueError('missing supervision flags')
+                        records.append((path,key,meta))
+            for path,key,meta in records:
+                def exists(name): return (path,key+self.separator+name) in self.offsets
+                if not all(exists(n) for n in ('frame_0.png','frames_0_to_7.png')): raise ValueError('missing sprite sequence')
+                for flag,name in zip(self.FLAGS,self.AUX):
+                    if meta.get(flag,True)!=exists(name): raise ValueError('auxiliary flag/member mismatch')
+                count+=1
+                val=int(hashlib.sha256(meta['uid'].encode()).hexdigest()[:8],16)%10==0
+                if val==validation: self.items.append((path,key,meta))
+        if modern and count!=index['total_samples']: raise ValueError('sample count mismatch')
         if not self.items: raise ValueError('empty split')
     def __len__(self): return len(self.items)
     def __getitem__(self,i):
-        path,key,m=self.items[i]
+        path,key,m=self.items[i]; flags=[m.get(k,True) for k in self.FLAGS]
         with path.open('rb') as t:
             def read(name):
-                offset,size=self.offsets[(path,key+'/'+name)]; t.seek(offset); return t.read(size)
+                offset,size=self.offsets[(path,key+self.separator+name)]; t.seek(offset); return t.read(size)
             def img(name): return Image.open(io.BytesIO(read(name)))
-            rest=rgba(img('frame_0.png')); strip=rgba(img('frames_0_to_7.png')); parts=torch.from_numpy(np.array(img('part_mask_0.png'),copy=True)).long(); torso=rgba(img('torso_inpaint_0.png')); joints=heatmaps(json.loads(read('joints_0.json')))
+            rest=rgba(img('frame_0.png').convert('RGBA')); strip=rgba(img('frames_0_to_7.png').convert('RGBA'))
+            parts=torch.from_numpy(np.array(img('part_mask_0.png'),copy=True)).long() if flags[0] else torch.zeros(128,128,dtype=torch.long)
+            joints=heatmaps(json.loads(read('joints_0.json'))) if flags[1] else torch.zeros(9,128,128)
+            torso=rgba(img('torso_inpaint_0.png').convert('RGBA')) if flags[2] else torch.zeros(4,128,128)
+        if rest.shape!=(4,128,128) or strip.shape!=(4,128,1024) or parts.shape!=(128,128) or joints.shape!=(9,128,128) or torso.shape!=(4,128,128): raise ValueError('sample shape mismatch')
         frames=torch.stack([strip[:,:,128*k:128*(k+1)] for k in range(8)])
         if not self.validation: rest,frames,parts,joints,torso=augment(rest,frames,parts,joints,torso)
-        return rest*2-1,frames*2-1,torch.tensor(m['action']),parts,joints,torso*2-1
+        return rest*2-1,frames*2-1,torch.tensor(m['action']),parts,joints,torso*2-1,torch.tensor(flags,dtype=torch.bool)
 
 def forward(model,batch,device,bridge,criterion,epoch,total_epochs):
     return criterion(model,bridge,*(v.to(device,non_blocking=True) for v in batch),epoch=epoch,total_epochs=total_epochs)['loss']
