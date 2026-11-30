@@ -12,6 +12,7 @@ from model import ACTIONS
 from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
 from flow_matching import JiTFlowMatchingLoss,sample_animation_heun
 from dataclasses import asdict
+from datetime import timedelta
 from training_utils import augment,ms_ssim_loss,gradient_magnitude,update_ema
 
 def rgba(a): return torch.from_numpy(np.array(a,dtype=np.uint8,copy=True)).permute(2,0,1).float()/255
@@ -94,13 +95,15 @@ def sprite_frame(path):
 def train(a):
     world=int(os.environ.get('WORLD_SIZE','1')); rank=int(os.environ.get('RANK','0')); local=int(os.environ.get('LOCAL_RANK','0')); cuda=torch.cuda.is_available(); device=torch.device('cuda',local) if cuda else torch.device('cpu')
     if cuda: torch.cuda.set_device(local)
-    if world>1: dist.init_process_group('nccl' if cuda else 'gloo')
+    if world>1: dist.init_process_group('nccl' if cuda else 'gloo',timeout=timedelta(hours=2))
     torch.manual_seed(a.seed); random.seed(a.seed+rank); np.random.seed(a.seed+rank)
     cfg=DIYPets2DProConfig(); raw=DIYPets2DPro(cfg).to(device); ema=copy.deepcopy(raw).eval().requires_grad_(False) if rank==0 else None
     if world>1 and rank!=0: dist.barrier()
     bridge=DINOv2SemanticBridge(cfg.dino_dim,True).to(device).eval()
     if world>1 and rank==0: dist.barrier()
     criterion=JiTFlowMatchingLoss().to(device)
+    # Fixed validation objective: annealing REPA must not make best-EMA comparisons artificially easier.
+    val_criterion=JiTFlowMatchingLoss(w_repa=0.,cfg_drop_prob=0.).to(device).eval()
     print('rank',rank,'student parameters',sum(p.numel() for p in raw.parameters()),'frozen teacher parameters',sum(p.numel() for p in bridge.parameters()),flush=True)
     opt=torch.optim.AdamW(raw.parameters(),lr=a.lr,betas=(.9,.95),weight_decay=.01); scaler=torch.amp.GradScaler('cuda',enabled=cuda); start=0; offset=0; best=float('inf')
     resume=a.resume or ('/kaggle/input/diypets-2d-train/ckpt_latest.pt' if Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt').is_file() else None)
@@ -143,7 +146,7 @@ def train(a):
                 opt.zero_grad(set_to_none=True); failed=False; local_loss=0.
                 n=min(effective,len(batch[0])-begin)
                 try:
-                    # Effective batch 32/GPU, memory-bounded microbatches.
+                    # Effective batch 16 sequences/GPU, memory-bounded microbatches.
                     for lo in range(begin,begin+n,micro):
                         sub=tuple(v[lo:min(lo+micro,begin+n)] for v in batch)
                         with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda): loss=forward(raw,sub,device,bridge,criterion,epoch,a.epochs)
@@ -158,8 +161,7 @@ def train(a):
                     elif effective>8: effective=8
                     else: raise RuntimeError('OOM at minimum microbatch')
                     print('Coordinated OOM backoff:',effective,micro,flush=True); continue
-                # All ranks successfully completed backward. Synchronize packed
-                # gradients once instead of many small NCCL collectives.
+                # All ranks successfully completed backward. Synchronize gradients.
                 if world>1:
                     # Bounded collectives avoid an extra full-size gradient allocation.
                     for p in raw.parameters():
@@ -176,14 +178,14 @@ def train(a):
         if world>1: dist.all_reduce(totals)
         if rank==0:
             save(epoch+1)
-            ema.eval(); criterion.eval(); losses=[]
+            ema.eval(); losses=[]
             vl=DataLoader(val,batch_size=1,num_workers=0,pin_memory=cuda)
             with torch.no_grad(),torch.random.fork_rng(devices=[local] if cuda else []):
                 torch.manual_seed(4242)
                 for i,batch in enumerate(vl):
                     if time.time()>=deadline: break
                     with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda):
-                        loss=forward(ema,batch,device,bridge,criterion,epoch,a.epochs)
+                        loss=forward(ema,batch,device,bridge,val_criterion,epoch,a.epochs)
                     losses.append(float(loss))
                     if i+1>=a.val_batches: break
             if losses:
@@ -198,6 +200,9 @@ def train(a):
         if world>1: dist.barrier()
         if any_rank(time.time()>=deadline): stopped=True; break
     if rank==0 and not (out/'ckpt_latest.pt').exists(): save(start,offset)
+    if rank==0 and not (out/'ckpt_best_ema.pt').exists():
+        # No completed validation in this session; latest is not a validated best.
+        print('No validated best EMA checkpoint in this session; exporting latest EMA',flush=True)
     if world>1: dist.destroy_process_group()
 
 if __name__=='__main__':
