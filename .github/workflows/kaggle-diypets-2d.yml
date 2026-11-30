@@ -4,6 +4,8 @@ on:
     branches: [feat/diypets-2d-model]
     paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
   pull_request:
+    types: [opened, synchronize, labeled]
+    branches: [main]
     paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
   workflow_dispatch:
     inputs:
@@ -27,10 +29,18 @@ permissions:
   contents: read
 jobs:
   cpu-smoke:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action != 'labeled' ||
+       (github.event.label.name == 'run-kaggle' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'feat/diypets-2d-model'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -42,34 +52,59 @@ jobs:
         run: python -m pytest -q training/diypets_2d/test_pipeline.py
       - name: Five-step CPU trainer smoke
         run: python training/diypets_2d/02_train_kaggle.py --smoke-test
+      - name: Full procedural gap audit and QA contact sheet
+        run: python training/diypets_2d/audit_gaps.py --output /tmp/diypets-qa --count 216 --seed 1729
+      - name: Upload dataset QA preview and gap counts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dataset-qa
+          path: /tmp/diypets-qa/
+          if-no-files-found: warn
       - name: ONNX numerical and size gates
         run: python training/diypets_2d/03_export_onnx.py --smoke-test --output /tmp/diypets-onnx --sprites docs/sprites
+      - name: Upload ONNX validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: onnx-validation
+          path: /tmp/diypets-onnx/
+          if-no-files-found: warn
       - name: Test self-contained kernel bundle
         run: |
           python training/diypets_2d/kaggle/build_kernel.py --username ci-test
           python -m py_compile training/diypets_2d/kaggle/run.py
           python -c "import json; assert json.load(open('training/diypets_2d/kaggle/kernel-metadata.json'))['id'] == 'ci-test/diypets-2d-train'"
   launch-kaggle:
-    if: github.event_name == 'workflow_dispatch' && (github.ref_name == 'feat/diypets-2d-model' || github.ref_name == 'main')
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref_name == 'feat/diypets-2d-model' || github.ref_name == 'main')) ||
+      (github.event_name == 'pull_request' &&
+       github.event.action == 'labeled' &&
+       github.event.label.name == 'run-kaggle' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'feat/diypets-2d-model')
     needs: cpu-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
       group: diypets-2d-kaggle-launch
       cancel-in-progress: false
-    env:
-      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-      EPOCHS: ${{ inputs.epochs }}
-      IDENTITIES: ${{ inputs.identities }}
-      BATCH: ${{ inputs.batch }}
-      RESUME_DATASET: ${{ inputs.resume_dataset }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - name: Build and submit private two-T4 kernel
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          EPOCHS: ${{ inputs.epochs || 20 }}
+          IDENTITIES: ${{ inputs.identities || 216 }}
+          BATCH: ${{ inputs.batch || 4 }}
+          RESUME_DATASET: ${{ inputs.resume_dataset || '' }}
         shell: bash
         run: |
           set -euo pipefail
