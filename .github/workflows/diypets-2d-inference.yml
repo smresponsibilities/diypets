@@ -56,6 +56,8 @@ jobs:
           cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,cuda
           if [ "$RUNNER_OS" = Windows ]; then cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,directml; fi
           if [ "$RUNNER_OS" = macOS ]; then cargo check --manifest-path crates/Cargo.toml -p diypets-ai-runtime --no-default-features --features load-dynamic,coreml; fi
+      - name: Benchmark canvas and artifact regression tests
+        run: python scripts/test_benchmark_diypets_2d.py
       - name: Fixture export and independent Python parity
         shell: bash
         run: |
@@ -63,7 +65,14 @@ jobs:
           exe=crates/target/debug/diypets-creator
           if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
           python scripts/test_diypets_2d_parity.py --creator "$exe" --model-dir target/inference-models --out target/inference-parity
+      - name: Five-mascot mock benchmark
+        shell: bash
+        run: |
+          exe=crates/target/debug/diypets-creator
+          if [ "$RUNNER_OS" = Windows ]; then exe="$exe.exe"; fi
           python scripts/benchmark_diypets_2d.py --creator "$exe" --model-dir target/inference-models --out target/inference-benchmark --actions walk
+      - name: Decode and verify benchmark artifacts
+        run: python scripts/test_benchmark_diypets_2d.py --verify-artifacts target/inference-benchmark --actions walk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,3 +84,4 @@ jobs:
             target/inference-benchmark/contact_sheet_*.png
             target/inference-benchmark/preview_*.gif
             target/inference-benchmark/summary.*
+          if-no-files-found: error

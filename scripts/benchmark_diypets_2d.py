@@ -9,7 +9,7 @@ import base64
 from collections import deque
 import io
 import json
-import os
+import logging
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -114,7 +114,90 @@ def metrics(frames,ref,action):
     if action in ("walk","idle"):passed=passed and jitter is not None and jitter<=2
     return {"pass":passed,"foot_variance_px":jitter,"frames":rows}
 
-def rig_frames(im,action):
+def foreground_union(frames):
+    """Half-open bounds of every nonzero-alpha pixel in the entire sequence."""
+    if len(frames)!=8 or len({f.size for f in frames})!=1:
+        raise ValueError("expected eight equally sized frames")
+    boxes=[f.getchannel("A").getbbox() for f in frames]
+    if any(b is None for b in boxes):
+        raise ValueError("empty rig frame")
+    return (min(b[0] for b in boxes),min(b[1] for b in boxes),
+            max(b[2] for b in boxes),max(b[3] for b in boxes))
+
+def crop_union(frames):
+    box=foreground_union(frames)
+    return [f.crop(box) for f in frames],box
+
+def frame_bounds(frames):
+    return [list(f.getchannel("A").getbbox()) for f in frames]
+
+def place_rig_frames(native,reference,*,label="rig",declared_scale=None):
+    """One crop, one integer transform and one anchor for the entire sequence.
+
+    At 1x, all foreground pixel coordinates differ only by a shared translation.
+    Upscaling multiplies motion distances exactly. Oversized unions use an
+    explicitly reported integer-divisor nearest fallback; sub-divisor motion
+    cannot be preserved verbatim on the smaller output lattice.
+    """
+    cropped,box=crop_union(native)
+    w,h=cropped[0].size
+    source_grid=grid(reference)
+    native_grids=[grid(f) for f in native]
+    # The JS renderer already works in native cells; restore the input block
+    # scale where space permits. Never compound a pre-existing block scale.
+    native_grid=min(native_grids)
+    desired=max(1,source_grid//native_grid)
+    limit=126
+    factor=min(desired,limit//w,limit//h)
+    divisor=1
+    lossless=True
+    if factor<1:
+        divisor=max((w+limit-1)//limit,(h+limit-1)//limit)
+        factor=1
+        # Pad only transparent trailing edges to an exact divisor. Nearest
+        # sampling is then on a true integer lattice, not a fractional resize.
+        pw=((w+divisor-1)//divisor)*divisor
+        ph=((h+divisor-1)//divisor)*divisor
+        scaled=[]
+        for f in cropped:
+            padded=Image.new("RGBA",(pw,ph))
+            padded.paste(f,(0,0))
+            reduced=padded.resize((pw//divisor,ph//divisor),Image.Resampling.NEAREST)
+            if reduced.getchannel("A").getbbox() is None:
+                raise ValueError(f"{label}: integer divisor {divisor} erased a frame")
+            before=np.asarray(padded).copy()
+            after=np.asarray(reduced.resize(padded.size,Image.Resampling.NEAREST)).copy()
+            before[before[:,:,3]==0]=0
+            after[after[:,:,3]==0]=0
+            lossless=lossless and np.array_equal(before,after)
+            scaled.append(reduced)
+        logging.warning("%s: foreground union %dx%d exceeds 126px interior; exact integer divisor /%d (lossless=%s)",label,w,h,divisor,lossless)
+    else:
+        scaled=[f.resize((w*factor,h*factor),Image.Resampling.NEAREST) if factor>1 else f for f in cropped]
+    sw,sh=scaled[0].size
+    # Bottom-center union anchor, preferably at the source baseline; clamp
+    # only the common anchor (never a per-frame baseline).
+    ref_bottom=reference.getchannel("A").getbbox()[3]
+    bottom=min(127,max(sh+1,ref_bottom))
+    x,y=(128-sw)//2,bottom-sh
+    if not (x>=1 and y>=1 and x+sw<=127 and y+sh<=127):
+        raise ValueError(f"{label}: invalid shared placement")
+    frames=[]
+    for f in scaled:
+        out=Image.new("RGBA",(128,128))
+        out.paste(f,(x,y))
+        frames.append(out)
+    meta={"label":label,"union_bbox":list(box),"union_size":[w,h],
+          "padded_rig_size":list(native[0].size),"reference_grid":source_grid,
+          "rig_declared_scale":declared_scale,"native_frame_grids":native_grids,
+          "integer_multiplier":factor,"integer_divisor":divisor,
+          "downscale_lossless":bool(lossless),"shared_offset":[x,y],
+          "source_bounds":frame_bounds(native),"output_bounds":frame_bounds(frames),
+          "output_frame_grids":[grid(f) for f in frames]}
+    print(f"{label}: rig={native[0].size} union={w}x{h} grid={source_grid} transform={factor}/{divisor} offset=({x},{y})",flush=True)
+    return frames,meta
+
+def render_native_rig(im,action):
     # Use the actual repository's pure-math engine, not a hand-coded imitation.
     code="""const fs=require('fs');const {buildAutoRig,renderRiggedFrame}=require('./docs/gif_maker.js');
 const raw=new Uint8ClampedArray(Buffer.from(fs.readFileSync(0,'utf8'),'base64'));
@@ -122,20 +205,14 @@ const rig=buildAutoRig(raw,128,128,false,'auto');
 const frames=Array.from({length:8},(_,i)=>Buffer.from(renderRiggedFrame(rig,process.argv[1],i,8)).toString('base64'));
 console.log(JSON.stringify({w:rig.w,h:rig.h,scale:rig.blockScale||1,frames}));"""
     raw=subprocess.run(["node","-e",code,RIG_ACTION[action]],cwd=ROOT,input=base64.b64encode(im.tobytes()).decode(),capture_output=True,text=True,check=True)
-    data=json.loads(raw.stdout);frames=[]
-    # Keep the same common placement for all frames; never re-center each
-    # frame independently (would hide real baseline jitter).
+    data=json.loads(raw.stdout)
     native=[Image.frombytes("RGBA",(data["w"],data["h"]),base64.b64decode(f)) for f in data["frames"]]
-    scale=min(grid(im),128//data["w"],128//data["h"])
-    if scale<1:raise ValueError("rig cannot fit at integer scale")
-    ref_bottom=im.getchannel("A").getbbox()[3]
-    first=native[0].getchannel("A").getbbox()
-    offset=(128-data["w"]*scale)//2,ref_bottom-first[3]*scale
-    for f in native:
-        out=Image.new("RGBA",(128,128))
-        out.paste(f.resize((f.width*scale,f.height*scale),Image.Resampling.NEAREST),offset)
-        frames.append(out)
-    return frames
+    return native,data["scale"]
+
+def rig_frames(im,action,*,label="rig",return_metadata=False):
+    native,declared=render_native_rig(im,action)
+    frames,meta=place_rig_frames(native,im,label=label,declared_scale=declared)
+    return (frames,meta) if return_metadata else frames
 
 def strip(path):
     im=Image.open(path).convert("RGBA")
@@ -161,9 +238,21 @@ def visuals(out,pet,action,variants):
         for j,(name,frames) in enumerate(variants.items()):
             ImageDraw.Draw(frame).text((j*128+3,2),name,fill="white")
             frame.alpha_composite(frames[i],(j*128,18))
+        # Pillow coalesces identical adjacent GIF frames, changing timing.
+        # A visible timeline index makes each authored 140ms frame distinct.
+        ImageDraw.Draw(frame).text((342,2),f"{i+1}/8",fill="white")
         gif.append(frame.convert("RGB").quantize(colors=256))
     gif[0].save(out/f"preview_{pet}_{action}.gif",save_all=True,append_images=gif[1:],duration=140,loop=0,disposal=2,optimize=False)
     return sheet
+
+def save_contact_sheet(out,pet,sheets):
+    full=Image.new("RGBA",(1024,sum(s.height for s in sheets)))
+    y=0
+    for sheet in sheets:
+        full.paste(sheet,(0,y));y+=sheet.height
+    path=out/f"contact_sheet_{pet}.png"
+    full.resize((full.width*4,full.height*4),Image.Resampling.NEAREST).save(path)
+    return path
 
 def main():
     p=argparse.ArgumentParser()
@@ -179,13 +268,13 @@ def main():
         for action in a.actions:
             run=a.out/pet/action
             subprocess.run([str(a.creator.resolve()),"animate-ai","--input",str(path),"--model-dir",str(a.model_dir),"--action",action,"--palette-lock","--grid-lock","--outline-lock","--baseline-lock","--out-dir",str(run)],check=True)
-            variants={"Pure math":rig_frames(ref,action),"Raw AI":strip(run/"raw_strip.png"),"Palette AI":strip(run/"sprite_strip.png")}
+            pure,placement=rig_frames(ref,action,label=f"{pet}/{action}",return_metadata=True)
+            variants={"Pure math":pure,"Raw AI":strip(run/"raw_strip.png"),"Palette AI":strip(run/"sprite_strip.png")}
             records[action]={k:metrics(v,ref,action) for k,v in variants.items()}
+            records[action]["Pure math"]["placement"]=placement
             sheets.append(visuals(a.out,pet,action,variants))
         report["mascots"][pet]=records
-        full=Image.new("RGBA",(1024,sum(s.height for s in sheets)));y=0
-        for s in sheets:full.paste(s,(0,y));y+=s.height
-        full.resize((full.width*4,full.height*4),Image.Resampling.NEAREST).save(a.out/f"contact_sheet_{pet}.png")
+        save_contact_sheet(a.out,pet,sheets)
     (a.out/"summary.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     lines=["# DIYPets 2D benchmark",f"Mock bundle: {mock}","", "| Mascot | Action | Pure math | Raw AI | Palette AI |","|---|---|---|---|---|"]
     for pet,actions in report["mascots"].items():

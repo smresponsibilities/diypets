@@ -42,3 +42,12 @@ grids it intentionally does not shift the frame by a fractional native pixel.
 The benchmark's locked variant enables these flags in addition to palette lock.
 For a dynamically linked runtime build use --no-default-features --features
 load-dynamic on the runtime crate, with ORT_DYLIB_PATH set to a compatible library.
+
+Pure-math benchmark placement crops one nonzero-alpha union over all eight
+frames, then uses one integer multiplier (or logged integer divisor fallback)
+and one bottom-center anchor with at least a one-pixel transparent border.
+The JSON report includes original/output bounds and transform metadata so
+motion distances are auditable. Integer downscaling may quantize motion;
+losslessness is explicitly reported, never assumed. CI decodes every walk
+contact sheet and GIF for all five mascots and validates eight 140ms GIF frames,
+looping, 4x nearest-neighbor pixels, and the two report formats.
