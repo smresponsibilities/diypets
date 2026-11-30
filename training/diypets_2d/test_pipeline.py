@@ -157,3 +157,57 @@ def test_pro_temporal_wrap_and_teacher():
     loss=JiTFlowMatchingLoss()
     assert loss.compute_repa_weight(0,80)==.5
     assert loss.compute_repa_weight(80,80)==0
+
+def test_repa_annealed_zero_gradients():
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    torch.set_num_threads(2); torch.manual_seed(12)
+    cfg=DIYPets2DProConfig.tiny_ci()
+    model=DIYPets2DPro(cfg).train(); bridge=DINOv2SemanticBridge(cfg.dino_dim,False)
+    criterion=JiTFlowMatchingLoss()
+    ref=torch.full((1,4,128,128),-1.)
+    ref[:,:,32:96,32:96]=1
+    target=ref[:,None].repeat(1,8,1,1,1)
+    assert criterion.compute_repa_weight(64,80)==0
+    out=criterion(model,bridge,ref,target,torch.tensor([1]),(ref[:,3]>0).long(),torch.zeros(1,9,128,128),ref,epoch=64,total_epochs=80)
+    assert torch.isfinite(out['loss'])
+    out['loss'].backward()
+    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+    assert all(torch.count_nonzero(p.grad)==0 for p in model.repa_projector.parameters())
+    assert all(p.grad is None for p in bridge.parameters())
+
+def test_pilot_archive_and_budget(tmp_path):
+    import zipfile
+    from pilot_utils import archive_previews,output_budget,update_nonfinite
+    names=['val_epoch_1.png','val_epoch_1_polar_bear_walk.gif','val_epoch_1_dog_walk.gif','val_epoch_5.png','val_epoch_5_dog_walk.gif','val_epoch_5_dog_walk_raw.gif','val_epoch_5_dog_walk_palette_locked.gif']
+    for name in names: (tmp_path/name).write_bytes(name.encode())
+    archive_previews(tmp_path,5)
+    with zipfile.ZipFile(tmp_path/'val_history.zip') as z:
+        assert set(z.namelist())=={names[2],names[5],names[6]}
+        assert z.testzip() is None
+    for i in (0,1,3,4): assert (tmp_path/names[i]).is_file()
+    assert output_budget(tmp_path)['files']==5
+    streak=0
+    for _ in range(5): streak=update_nonfinite(streak,True)
+    assert streak==5 and update_nonfinite(streak,False)==0
+
+def test_pilot_process_group_timeout(tmp_path):
+    import sys,subprocess,time
+    from pilot_utils import run_bounded
+    start=time.monotonic()
+    try: run_bounded([sys.executable,'-c','import time; time.sleep(60)'],timeout=.2)
+    except subprocess.TimeoutExpired: pass
+    else: raise AssertionError('timeout not enforced')
+    assert time.monotonic()-start<8
+
+def test_external_merge(tmp_path):
+    from pilot_utils import merge_external
+    a=tmp_path/'dataset'; b=tmp_path/'external'; a.mkdir(); b.mkdir()
+    for root,uid in ((a,'procedural-1'),(b,'external-1')):
+        (root/'LICENSE_MANIFEST.json').write_text(json.dumps(dict(assets=[dict(uid=uid,license='CC0-1.0')],rejected_sources=[])))
+        (root/'source_counts.json').write_text(json.dumps(dict(procedural_identities=int(root==a))))
+        (root/'shard-00000.tar').write_bytes(uid.encode())
+    merge_external(a,b)
+    assert (a/'shard-00000.tar').read_bytes()==b'procedural-1'
+    assert (a/'shard-00001.tar').read_bytes()==b'external-1'
+    assert len(json.loads((a/'LICENSE_MANIFEST.json').read_text())['assets'])==2
