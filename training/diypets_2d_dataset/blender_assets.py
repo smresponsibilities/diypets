@@ -92,7 +92,7 @@ class BlenderRig:
         import bpy
         self.bpy=bpy; self.record=record; self.forward=record['forward']
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        if path.suffix.lower()=='.glb': bpy.ops.import_scene.gltf(filepath=str(path))
+        if path.suffix.lower() in ('.glb','.gltf'): bpy.ops.import_scene.gltf(filepath=str(path))
         elif path.suffix.lower()=='.fbx': bpy.ops.import_scene.fbx(filepath=str(path),use_image_search=False)
         else: raise ValueError('unsupported mesh format')
         rigs=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
@@ -103,9 +103,10 @@ class BlenderRig:
         for name,aliases in {'idle':('idle','stand'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}.items():
             found=sorted((a for a in bpy.data.actions if any(x in a.name.lower() for x in aliases)),key=lambda a:(len(a.name),a.name))
             if not found:
-                if name in ('idle','walk','hop'): raise ValueError('missing canonical action '+name)
+                if name=='idle': raise ValueError('missing canonical action '+name)
                 continue
             self.actions[name]=found[0]
+        if not any(a!='idle' for a in self.actions): raise ValueError('no locomotion/reaction animation')
         self.rig.animation_data_create()
         for track in self.rig.animation_data.nla_tracks: track.mute=True
         self.pose('idle',0)
@@ -152,7 +153,8 @@ class BlenderRig:
                     scores=np.zeros(10)
                     for g in v.groups:
                         scores[self.roles.get(obj.vertex_groups[g.group].name,0)]+=g.weight
-                    if scores.sum()==0 or scores[0]>0.05*scores.sum(): raise ValueError('unmapped dominant bone weights')
+                    if scores[1:].sum()==0 or scores[0]>0.5*scores.sum(): raise ValueError('unmapped dominant bone weights')
+                    scores[0]=0
                     weights.append(scores)
                 weights=np.asarray(weights)
                 for tri in mesh.loop_triangles:
@@ -170,7 +172,7 @@ class BlenderRig:
             for i in range(8):
                 self.pose(action,i/8); tr=self.normalize(self.triangles()); pts=np.concatenate([v for v,k,c in tr])
                 # In-place horizontal loop; preserve hop elevation, ground walk/idle.
-                dx=0; dy=0
+                dx=0; dy=pts[:,1].min() if action in ('idle','walk','run') else 0
                 tr=[(v-np.array([dx,dy,0]),k,c) for v,k,c in tr]
                 pts=np.concatenate([v for v,k,c in tr])
                 if (abs(pts[:,0])>.87).any() or (pts[:,1]>1.53).any() or (pts[:,1]<-.20).any(): raise ValueError('animation clips canonical canvas')

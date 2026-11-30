@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse,urljoin,unquote
 import numpy as np
 from PIL import Image
-from cc0_sources import verified_file,page_cc0,get
+from cc0_sources import verified_file,page_cc0,get,pack_links
 from procedural_cc0 import ACTIONS
 
 def union_place(frames):
@@ -47,15 +47,23 @@ def from_png(data,entry):
     return frames[0],np.concatenate(frames,axis=1),None,None,None
 
 def inferred_action(name):
-    tokens=set(re.findall(r'[a-z]+',name.lower()))
+    tokens=set(re.findall(r'[a-z]+',re.sub(r'([a-z])([A-Z])',r'\1 \2',name).lower()))
     found=[a for a in ACTIONS if a in tokens]
+    if 'walking' in tokens: found.append('walk')
+    if 'running' in tokens: found.append('run')
+    if 'standing' in tokens: found.append('idle')
     if 'jump' in tokens: found.append('hop')
     if 'react' in tokens: found.append('pet_react')
     return found[0] if len(set(found))==1 else None
 
 def hf_entries(limit=200):
     from datasets import load_dataset
-    ds=load_dataset('nyuuzyou/OpenGameArt-CC0',split='2d_art',streaming=True)
+    from huggingface_hub import HfApi,hf_hub_url
+    repo='nyuuzyou/OpenGameArt-CC0'; revision='refs/convert/parquet'
+    paths=HfApi().list_repo_files(repo,repo_type='dataset',revision=revision)
+    urls=[hf_hub_url(repo,p,repo_type='dataset',revision=revision) for p in paths if '/2d_art/' in p and p.endswith('.parquet')]
+    if not urls: raise ValueError('missing 2d_art parquet split')
+    ds=load_dataset('parquet',data_files=urls,split='train',streaming=True)
     n=0
     for row in ds:
         if set(row.get('licenses') or [])!={'CC0'}: continue
@@ -94,7 +102,7 @@ def archive_sources(entries):
     for entry in entries:
         try:
             page=entry['page']; _,evidence,links=page_cc0(page)
-            urls={urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
+            urls=set(pack_links(page,links)) if entry.get('publisher_direct') else {urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
             if len(urls)!=1: raise ValueError('ambiguous archive URL')
             url=urls.pop(); data=get(url); archive_sha=hashlib.sha256(data).hexdigest()
             with zipfile.ZipFile(io.BytesIO(data)) as z:

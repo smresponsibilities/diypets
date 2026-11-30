@@ -16,25 +16,32 @@ class Links(HTMLParser):
     def __init__(self):
         super().__init__(); self.links=[]
     def handle_starttag(self,tag,attrs):
-        if tag=='a':
-            href=dict(attrs).get('href')
-            if href: self.links.append(href)
+        if tag in ('a','button'):
+            for k,v in attrs:
+                if k in ('href','data-url','data-download','data-href') and v: self.links.append(v)
+            for k,v in attrs:
+                if k=='onclick' and v:
+                    self.links.extend(re.findall(r'https://[^\s\x22\x27<>]+',v))
 
 def get(url,limit=LIMIT):
     if urllib.parse.urlparse(url).scheme!='https': raise ValueError('HTTPS required')
     import requests
     data=bytearray()
+    import time
+    deadline=time.monotonic()+60
     with requests.get(url,headers={'User-Agent':'DIYPets-CC0-Factory/1.0'},timeout=(10,30),stream=True) as r:
         r.raise_for_status()
         if any(urllib.parse.urlparse(x.url).scheme!='https' for x in [*r.history,r]): raise ValueError('insecure redirect')
         for chunk in r.iter_content(65536):
+            if time.monotonic()>deadline: raise TimeoutError('download wall-time limit')
             data.extend(chunk)
             if len(data)>limit: raise ValueError('download limit exceeded')
     return bytes(data)
 
 def page_cc0(url):
     raw=get(url,2_000_000); s=raw.decode('utf-8','replace'); parser=Links(); parser.feed(s)
-    if not any(urllib.parse.urlparse(x).hostname in ('creativecommons.org','www.creativecommons.org') and urllib.parse.urlparse(x).path.startswith('/publicdomain/zero/1.0') for x in parser.links):
+    explicit_kenney=urllib.parse.urlparse(url).hostname=='kenney.nl' and urllib.parse.urlparse(url).path.startswith('/assets/') and bool(re.search(r'Creative Commons\s+CC0',re.sub(r'<[^>]*>',' ',s),re.I))
+    if not explicit_kenney and not any(urllib.parse.urlparse(x).hostname in ('creativecommons.org','www.creativecommons.org') and urllib.parse.urlparse(x).path.startswith('/publicdomain/zero/1.0') for x in parser.links):
         raise ValueError('no explicit upstream CC0 1.0 license link')
     if any(urllib.parse.urlparse(x).hostname in ('creativecommons.org','www.creativecommons.org') and urllib.parse.urlparse(x).path.startswith('/licenses/') for x in parser.links):
         raise ValueError('conflicting non-CC0 license link')
@@ -53,7 +60,7 @@ def candidates(root):
     # Prefer self-contained GLB over FBX; never use arbitrary blend scripts.
     paths=sorted(root.rglob('*')); result={}
     for p in paths:
-        if p.is_file() and p.suffix.lower() in ('.glb','.fbx'):
+        if p.is_file() and p.suffix.lower() in ('.glb','.fbx','.gltf'):
             key=p.stem.casefold()
             if key not in result or p.suffix.lower()=='.glb': result[key]=p
     return list(result.values())
@@ -135,26 +142,36 @@ def additional_packs(root,registry):
             _,evidence,links=page_cc0(page)
             links=[urllib.parse.urljoin(page,x) for x in links]
             dest=root/hashlib.sha256(page.encode()).hexdigest()[:16]; dest.mkdir(parents=True,exist_ok=True)
-            urls=[x for x in links if urllib.parse.urlparse(x).scheme=='https' and (x.lower().split('?')[0].endswith('.zip') or ('drive.google.com/drive/folders/' in x))]
+            urls=pack_links(page,links)
             if not urls: raise ValueError('no directly licensed download link')
             for url in sorted(set(urls))[:2]:
                 if 'drive.google.com/drive/folders/' in url:
-                    subprocess.run([sys.executable,'-m','gdown','--folder',url,'-O',str(dest),'--quiet'],timeout=180,check=True)
+                    subprocess.run([sys.executable,'-m','gdown','--folder',url,'-O',str(dest),'--quiet'],timeout=75,check=True)
                 else: unpack(get(url),dest)
                 for z in sorted(dest.rglob('*.zip'))[:8]:
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
                 for path in candidates(dest)[:12]:
                     if path.stat().st_size>LIMIT: continue
                     yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source=page,forward=entry.get('forward','-Y'))
-                break
+                if candidates(dest): break
         except Exception as exc: print('Pack rejected',page,exc,flush=True)
 
 def sources(root,registry):
     root=Path(root); root.mkdir(parents=True,exist_ok=True)
-    yield from pack_assets(root)
     yield from additional_packs(root,registry)
     try:
         selected=discover_objaverse() if registry.get('auto_discover_objaverse',False) else {}
         selected.update(registry.get('objaverse_approved',{}))
         yield from objaverse_assets(root,selected)
     except Exception as exc: print('Objaverse skipped:',str(exc),flush=True)
+
+def pack_links(page,links):
+    from urllib.parse import urljoin,urlparse
+    host=urlparse(page).hostname
+    approved={'quaternius.com':{'quaternius.com','drive.google.com','www.dropbox.com'},'kenney.nl':{'kenney.nl','www.kenney.nl','cdn.kenney.nl'},'opengameart.org':{'opengameart.org'}}
+    result=[]
+    for value in links:
+        url=urljoin(page,value); u=urlparse(url)
+        if u.scheme!='https' or u.hostname not in approved.get(host,set()): continue
+        if u.path.lower().endswith('.zip') or (u.hostname=='drive.google.com' and '/drive/folders/' in u.path): result.append(url)
+    return sorted(set(result))

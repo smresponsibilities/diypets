@@ -1,6 +1,6 @@
 
 """Streaming, bounded CPU dataset build. PNG-compressed members in seekable tar."""
-import argparse, hashlib, io, json, random, tarfile, tempfile, zipfile
+import argparse, hashlib, io, json, os, random, tarfile, tempfile, time, zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
@@ -99,14 +99,14 @@ class Packer:
     def close(self):
         for t in self.tars.values(): t.close()
         self.tars.clear()
-    def finish(self,strict=True):
+    def finish(self,strict=True,status='complete',preflight=None):
         self.close()
         if strict and (any(self.tiers[t]==0 for t in 'ABC') or len(list(self.out.glob('shard_*.tar')))<20):
             raise RuntimeError('missing required tier or insufficient shards; do not freeze')
-        if not self.n: raise RuntimeError('no accepted samples')
+        if not self.n and status=='complete': raise RuntimeError('no accepted samples')
         self.preview()
         (self.out/'LICENSE_MANIFEST.json').write_bytes(js(dict(license='CC0-1.0',assets=list(self.assets.values()))))
-        index=dict(schema_version=1,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
+        index=dict(schema_version=1,status=status,preflight=preflight,ready_to_freeze=status=='complete' and strict,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
         for p in sorted(self.out.glob('shard_*.tar')):
             with p.open('rb') as h: digest=hashlib.file_digest(h,'sha256').hexdigest()
             index['shards'].append(dict(name=p.name,bytes=p.stat().st_size,sha256=digest))
@@ -144,35 +144,50 @@ class Packer:
                 b=io.BytesIO(); frames[0].save(b,format='GIF',save_all=True,append_images=frames[1:],duration=140,loop=0,disposal=2)
                 z.writestr(f'{i:02d}_{t}_{a}.gif',b.getvalue())
 
-def build(out,count=2000,shards=24,offline=False,registry_path=None):
-    registry=json.loads(Path(registry_path or Path(__file__).with_name('asset_registry.json')).read_text())
-    p=Packer(out,shards)
+
+def build(out,count=2000,shards=24,offline=False,registry_path=None,live_preflight=False,hours=10.5):
+    registry_path=Path(registry_path or Path(__file__).with_name('asset_registry.json'))
+    # Kaggle launcher starts the monotonic clock before installing dependencies.
+    start=float(os.environ.get('DIYPETS_SESSION_START',time.monotonic()))
+    deadline=start+hours*3600
+    p=Packer(out,shards); preflight=None; accepted=0
     try:
         if not offline:
-            from cc0_sources import sources
-            from blender_render_cc0 import render_asset
-            from ingest_2d_cc0 import sources as sprites
-            with tempfile.TemporaryDirectory(prefix='diypets-sources-') as tmp:
-                for path,rec in sources(Path(tmp),registry):
-                    for a,style,v in render_asset(path,rec): p.emit('A',rec,a,style,v)
-                for rec,a,style,v in sprites(registry): p.emit('B',rec,a,style,v)
-        accepted=0
+            from external_preflight import run
+            # Preflight absolute limit includes dependency setup.
+            remaining=max(0,start+600-time.monotonic())
+            ok,preflight=run(p,registry_path,deadline,preflight_seconds=min(540,remaining),preflight_only=live_preflight)
+            if not ok:
+                p.finish(strict=False,status='external_preflight_failed',preflight=preflight)
+                raise RuntimeError('PREFLIGHT FAILED: external tiers did not both reach six QA-valid samples; no procedural fallback')
+            if live_preflight: return p.finish(strict=False,status='preflight_only',preflight=preflight)
         for c,rec in identities(count*4):
-            # Require all six canonical actions per identity before counting it.
+            if time.monotonic()>=deadline: break
             pending=[]
             for a,style,v in sequences(c):
                 try: validate(v,a,True)
                 except ValueError as e: p.rejected['C: '+str(e)]+=1; break
                 pending.append((a,style,v))
+                if time.monotonic()>=deadline: break
             if len(pending)!=len(ACTIONS): continue
             for a,style,v in pending: p.emit('C',rec,a,style,v)
             accepted+=1
             if accepted==count: break
-        if accepted!=count: raise RuntimeError(f'only {accepted}/{count} procedural identities passed QA')
-        return p.finish(strict=not offline)
+        if accepted!=count:
+            status='deadline_partial' if time.monotonic()>=deadline else 'procedural_qa_incomplete'
+            index=p.finish(strict=False,status=status,preflight=preflight)
+            if status=='procedural_qa_incomplete': raise RuntimeError(f'only {accepted}/{count} procedural identities passed QA')
+            print('SESSION TIME GUARD: partial dataset finalized; inspect index before freeze',flush=True)
+            return index
+        return p.finish(strict=not offline,status='complete',preflight=preflight)
+    except Exception:
+        # Preserve all complete samples and provenance even on source failures.
+        if not (p.out/'dataset_index.json').exists():
+            p.finish(strict=False,status='error_partial',preflight=preflight)
+        raise
     finally: p.close()
 
 if __name__=='__main__':
-    ap=argparse.ArgumentParser(); ap.add_argument('--output',required=True); ap.add_argument('--count',type=int,default=2000); ap.add_argument('--shards',type=int,default=24); ap.add_argument('--offline',action='store_true'); ap.add_argument('--registry'); a=ap.parse_args()
-    if a.count<1 or (not a.offline and (a.count!=2000 or not 20<=a.shards<=35)): ap.error('production requires 2000 identities and 20-35 shards')
-    build(a.output,a.count,a.shards,a.offline,a.registry)
+    ap=argparse.ArgumentParser(); ap.add_argument('--output',required=True); ap.add_argument('--count',type=int,default=2000); ap.add_argument('--shards',type=int,default=24); ap.add_argument('--offline',action='store_true'); ap.add_argument('--registry'); ap.add_argument('--live-preflight',action='store_true'); ap.add_argument('--hours',type=float,default=10.5); a=ap.parse_args()
+    if a.count<1 or not 0<a.hours<=10.5 or (not a.offline and (a.count!=2000 or not 20<=a.shards<=35)): ap.error('production requires 2000 identities and 20-35 shards, maximum 10.5 hours')
+    build(a.output,a.count,a.shards,a.offline,a.registry,a.live_preflight,a.hours)

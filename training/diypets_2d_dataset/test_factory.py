@@ -1,12 +1,12 @@
 
-import io,json,tempfile,tarfile,unittest,zipfile
+import io,json,tempfile,tarfile,unittest,zipfile,subprocess,hashlib
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from procedural_cc0 import identities,sequences,ACTIONS
 from ingest_2d_cc0 import union_place,slice_sheet,from_png,archive_sources
-from blender_render_cc0 import parse_clips,render_asset
+from blender_render_cc0 import parse_clips,render_asset,command
 from pack_shards import Packer,validate,check_frame,build
 from cc0_sources import objaverse_eligible,page_cc0
 
@@ -43,9 +43,10 @@ class Tests(unittest.TestCase):
         self.assertEqual(parse_clips(['Idle','Walk_Loop','Gallop','Jump','Sit','Happy']),dict(zip(ACTIONS,['Idle','Walk_Loop','Gallop','Jump','Sit','Happy'])))
         self.assertTrue(objaverse_eligible({'license':'cc0','animationCount':1,'tags':['animal']}))
         self.assertFalse(objaverse_eligible({'license':'cc-by','animationCount':1,'tags':['animal']}))
-        import subprocess
-        with patch('blender_render_cc0.subprocess.run',side_effect=subprocess.TimeoutExpired('mock',1)):
-            self.assertEqual(list(render_asset('rig.glb',rec(),timeout=1)),[])
+        from unittest.mock import MagicMock
+        proc=MagicMock(); proc.poll.return_value=1
+        with patch('blender_render_cc0.subprocess.Popen',return_value=proc):
+            self.assertEqual(list(render_asset('rig.glb',rec(),timeout=1,binary='/mock/blender')),[])
     def test_license(self):
         with patch('cc0_sources.get',return_value=b'<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a><a href="https://creativecommons.org/licenses/by/4.0/">BY</a>'):
             with self.assertRaises(ValueError): page_cc0('https://example.invalid')
@@ -74,6 +75,43 @@ class Tests(unittest.TestCase):
                 meta=json.load(t.extractfile('000000000.meta.json'))
                 self.assertFalse(meta['has_torso'])
             self.assertEqual(json.loads((Path(d)/'LICENSE_MANIFEST.json').read_text())['assets'][0]['sample_count'],2)
+    def test_bootstrap_download(self):
+        from blender_bootstrap import bootstrap,ARCHIVE,VERSION,BASE
+        with tempfile.TemporaryDirectory() as d:
+            raw=b'archive'
+            def fetch(url,path,timeout):
+                self.assertTrue(url.startswith(BASE))
+                path.write_bytes((hashlib.sha256(raw).hexdigest()+'  '+ARCHIVE+'\n').encode() if url.endswith('.sha256') else raw)
+            def extract(cmd,**kw):
+                self.assertEqual(cmd[0],'tar')
+                dest=Path(cmd[cmd.index('-C')+1])/f'blender-{VERSION}-linux-x64'; dest.mkdir(); (dest/'blender').touch()
+            with patch('blender_bootstrap.shutil.which',return_value=None),patch('blender_bootstrap.download',side_effect=fetch),patch('blender_bootstrap.subprocess.run',side_effect=extract),patch('blender_bootstrap.version',return_value='Blender 4.2.17'):
+                binary,ver=bootstrap(d)
+            self.assertTrue(Path(binary).exists()); self.assertEqual(ver,'Blender 4.2.17')
+    def test_cycles_cli(self):
+        from blender_cycles import configure
+        from types import SimpleNamespace as NS
+        scene=NS(render=NS(image_settings=NS()),cycles=NS(),view_settings=NS())
+        configure(scene)
+        self.assertEqual((scene.render.engine,scene.cycles.device,scene.cycles.samples,scene.cycles.use_denoising,scene.render.film_transparent),('CYCLES','CPU',4,False,True))
+        cmd=command('/tmp/blender/blender','x.glb',rec(),'/tmp/out')
+        self.assertEqual(cmd[:2],['/tmp/blender/blender','-b']); self.assertIn('--disable-autoexec',cmd); self.assertIn('--python-exit-code',cmd)
+    def test_preflight_summary(self):
+        from external_preflight import summary,write_preview
+        from types import SimpleNamespace as NS
+        with tempfile.TemporaryDirectory() as d:
+            p=Packer(d,2); p.emit('B',rec(),'walk','native',fixture())
+            p.tiers['A']=6
+            p.previews['A']=[('idle',fixture()[1])]*6
+            v=summary(p,dict(blender_version='Blender 4.2.17',tier_a_models_fetched=2),7,'passed')
+            self.assertEqual((v['tier_a_models_fetched'],v['tier_a_sequences_rendered'],v['tier_b_sheets_ingested']),(2,6,1))
+            write_preview(p); self.assertTrue((Path(d)/'preflight_external_qa.png').is_file())
+            p.close()
+    def test_time_guard(self):
+        import time
+        with tempfile.TemporaryDirectory() as d,patch.dict('os.environ',{'DIYPETS_SESSION_START':str(time.monotonic()-60)}):
+            v=build(d,count=2,shards=2,offline=True,hours=.001)
+            self.assertEqual(v['status'],'deadline_partial'); self.assertFalse(v['ready_to_freeze']); self.assertEqual(v['total_samples'],0)
     def test_procedural(self):
         valid=0
         for c,r in identities(24):

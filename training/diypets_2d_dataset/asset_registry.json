@@ -3,19 +3,15 @@
   "objaverse_approved": {},
   "rig_packs": [
     {
+      "page": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+      "forward": "-Y"
+    },
+    {
       "page": "https://quaternius.com/packs/farmanimal.html",
       "forward": "-Y"
     },
     {
       "page": "https://quaternius.com/packs/animateddinosaurs.html",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://quaternius.com/packs/cutemonsters.html",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://quaternius.com/packs/ultimatemonsters.html",
       "forward": "-Y"
     },
     {
@@ -28,10 +24,6 @@
     },
     {
       "page": "https://kenney.nl/assets/animated-characters-survivors",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kaylousberg.itch.io/kaykit-adventurers",
       "forward": "-Y"
     },
     {
@@ -51,12 +43,12 @@
       "filename": "platformerArt_v4.zip"
     },
     {
-      "page": "https://opengameart.org/content/animated-characters-1",
-      "filename": "kenney_animated-characters-1.zip"
+      "page": "https://kenney.nl/assets/toon-characters",
+      "publisher_direct": true
     },
     {
-      "page": "https://opengameart.org/content/animated-characters-2",
-      "filename": "kenney_animated-characters-2.zip"
+      "page": "https://kenney.nl/assets/animal-pack-remastered",
+      "publisher_direct": true
     }
   ]
 }
