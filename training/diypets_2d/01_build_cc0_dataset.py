@@ -22,21 +22,28 @@ def character(seed):
 def geometry(c,action,phase):
     a=2*math.pi*phase; b=c['body']; h=c['head']; leg=c['leg']; bip=c['biped']; lift=.13*max(0,math.sin(a)) if action=='hop' else 0
     sway=.018*math.sin(a) if action=='idle' else 0
-    base=leg*2+.18+lift; headx=.18 if bip else b*.78; heady=base+(.22 if bip else .14)+sway
+    base=leg*2+.14+lift; headx=.14 if bip else b*.65; heady=base+(.20 if bip else .13)+sway
     color=np.array(c['color']); accent=np.array(c['accent']); out=[]
     def add(k,x,y,z,rx,ry,rz,co): out.append((k,np.array([x,y,z]),np.array([rx,ry,rz]),np.asarray(co)))
-    add(1,0,base,0,b,.22 if bip else .19,.21,color)
-    add(2,headx,heady,.01,h,h,.19,color)
-    add(3,headx+h*.74,heady-.035,.035,h*.56,h*.43,.15,accent)
-    for side in (-1,1): add(4,headx-h*.28,heady+h*.87,side*.11,h*.36,c['ear'],.065,accent)
+    add(1,0,base,0,b,.25 if bip else .23,.21,color)
+    add(2,headx,heady,.025,h,h,.19,color)
+    add(3,headx+h*.62,heady-.04,.065,h*.60,h*.43,.15,accent)
+    add(3,headx+h*1.10,heady-.015,.14,h*.16,h*.14,.10,[44,36,38])
+    for side in (-1,1): add(4,headx-h*.22+side*.035,heady+h*.73,side*.11,h*.37,c['ear'],.075,accent)
+    add(2,headx+h*.36,heady+h*.22,.19,.030,.037,.035,[24,24,28])
+    add(2,headx+h*.36+.009,heady+h*.22+.012,.222,.009,.010,.009,[245,245,240])
     for k,sign,near in ((5,1,1),(6,1,-1),(7,-1,1),(8,-1,-1)):
-        step=.095*math.sin(a+(0 if (sign==near) else math.pi)) if action=='walk' else 0
-        foot=lift+(.055*max(0,math.cos(a+(0 if sign==near else math.pi))) if action=='walk' else 0)
+        step=.065*math.sin(a+(0 if (sign==near) else math.pi)) if action=='walk' else 0
+        foot=lift+(.045*max(0,math.cos(a+(0 if sign==near else math.pi))) if action=='walk' else 0)
+        shift=.045 if near<0 else -.015
         if bip and sign==1:
-            add(k,b*.62+step,base-.02,near*.18,.065,leg,.065,color)
+            add(k,b*.52+step*.45+shift,base+.005,near*.18,.085,.18,.085,color)
         else:
-            add(k,(b*.62*sign if not bip else -.025)+step,foot+leg,near*.15,.083,leg,.09,color)
-    add(9,-b-c['tail']*.44,base+.035+.025*math.sin(a),0,c['tail'],.075,.075,accent)
+            x=(b*.48*sign if not bip else -.025)+step+shift
+            top=base+.005; ry=(top-foot)/2
+            add(k,x,foot+ry,near*.15,.096,ry,.10,color)
+            add(k,x+.025,foot+.042,near*.15,.112,.042,.105,accent)
+    add(9,-b-c['tail']*.32,base+.035+.025*math.sin(a),0,c['tail'],.09,.085,accent)
     return out
 
 def normalize(g,rest):
@@ -63,7 +70,8 @@ def render(g,style,hide=False):
 def joints(g):
     result=[]
     for k in range(1,10):
-        p=np.mean([v for j,v,_,_ in g if j==k],axis=0)
+        points=[v for j,v,_,_ in g if j==k]
+        p=np.mean(points,axis=0) if k==4 else points[0]
         result.append([float((p[0]*72+64)/128),float((112-p[1]*72)/128)])
     return result
 
