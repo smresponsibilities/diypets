@@ -1,0 +1,122 @@
+"""Deterministic orthographic parametric 3D renderer; optional Blender asset adapter.
+Logical coordinates x=forward, y=up, z=near (Blender x,z,-y).
+The procedural renderer is analytic, so offline generation does not require bpy.
+"""
+import argparse, json, math, random, tarfile, io
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+PARTS=('bg','torso','head','snout','ears','near_front_leg','far_front_leg','near_back_leg','far_back_leg','tail')
+ACTIONS=('idle','walk','hop')
+STYLES=('pixel','cel','soft')
+N=128
+X,Y=np.meshgrid((np.arange(N)+.5-N/2)/72,(112-np.arange(N)-.5)/72)
+PALETTE=np.array([[0,0,0],[240,160,65],[100,200,250],[245,220,160],[230,120,190],[90,240,110],[30,110,45],[250,110,95],[125,40,40],[160,100,240]],np.uint8)
+CC0='CC0-1.0'
+
+def character(seed):
+    r=np.random.default_rng(seed)
+    return dict(seed=seed, biped=bool(seed%3==0), body=r.uniform(.27,.43), head=r.uniform(.15,.24), ear=r.uniform(.06,.19), tail=r.uniform(.09,.25), leg=r.uniform(.13,.23), color=r.integers(65,225,3).tolist(), accent=r.integers(85,245,3).tolist())
+
+def geometry(c,action,phase):
+    a=2*math.pi*phase; b=c['body']; h=c['head']; leg=c['leg']; bip=c['biped']; lift=.13*max(0,math.sin(a)) if action=='hop' else 0
+    sway=.018*math.sin(a) if action=='idle' else 0
+    base=leg*2+.18+lift; headx=.18 if bip else b*.78; heady=base+(.22 if bip else .14)+sway
+    color=np.array(c['color']); accent=np.array(c['accent']); out=[]
+    def add(k,x,y,z,rx,ry,rz,co): out.append((k,np.array([x,y,z]),np.array([rx,ry,rz]),np.asarray(co)))
+    add(1,0,base,0,b,.22 if bip else .19,.21,color)
+    add(2,headx,heady,.01,h,h,.19,color)
+    add(3,headx+h*.74,heady-.035,.035,h*.56,h*.43,.15,accent)
+    for side in (-1,1): add(4,headx-h*.28,heady+h*.87,side*.11,h*.36,c['ear'],.065,accent)
+    for k,sign,near in ((5,1,1),(6,1,-1),(7,-1,1),(8,-1,-1)):
+        step=.095*math.sin(a+(0 if (sign==near) else math.pi)) if action=='walk' else 0
+        foot=lift+(.055*max(0,math.cos(a+(0 if sign==near else math.pi))) if action=='walk' else 0)
+        if bip and sign==1:
+            add(k,b*.62+step,base-.02,near*.18,.065,leg,.065,color)
+        else:
+            add(k,(b*.62*sign if not bip else -.025)+step,foot+leg,near*.15,.083,leg,.09,color)
+    add(9,-b-c['tail']*.44,base+.035+.025*math.sin(a),0,c['tail'],.075,.075,accent)
+    return out
+
+def normalize(g,rest):
+    lo=min(p[1][1]-p[2][1] for p in rest); hi=max(p[1][1]+p[2][1] for p in rest); s=1/(hi-lo)
+    return [(k,(v-np.array([0,lo,0]))*s,r*s,c) for k,v,r,c in g]
+
+def render(g,style,hide=False):
+    xx,yy=(X[1::2,1::2],Y[1::2,1::2]) if style=='pixel' else (X,Y)
+    shape=xx.shape; depth=np.full(shape,-np.inf); ids=np.zeros(shape,np.uint8); rgb=np.zeros((*shape,3),np.uint8)
+    for k,v,r,c in g:
+        if hide and k!=1: continue
+        u=(xx-v[0])/r[0]; w=(yy-v[1])/r[1]; q=1-u*u-w*w; nz=np.sqrt(np.maximum(q,0)); z=v[2]+r[2]*nz
+        visible=(q>=0)&(z>depth); depth[visible]=z[visible]; ids[visible]=k
+        light=np.clip(.68+.22*nz+.15*w-.12*u,.35,1)
+        if style=='pixel': light=np.where(light>.79,1,.66)
+        elif style=='cel': light=np.where(light>.84,1,np.where(light>.64,.78,.52))
+        rgb[visible]=np.clip(light[visible,None]*c,0,255).astype(np.uint8)
+    if style=='pixel': ids=np.repeat(np.repeat(ids,2,0),2,1); rgb=np.repeat(np.repeat(rgb,2,0),2,1)
+    fg=ids!=0
+    if style=='pixel':
+        pad=np.pad(fg,1); inner=pad[:-2,1:-1]&pad[2:,1:-1]&pad[1:-1,:-2]&pad[1:-1,2:]; rgb[fg&~inner]=[25,22,28]
+    return np.dstack((rgb,fg.astype(np.uint8)*255)),ids
+
+def joints(g):
+    result=[]
+    for k in range(1,10):
+        p=np.mean([v for j,v,_,_ in g if j==k],axis=0)
+        result.append([float((p[0]*72+64)/128),float((112-p[1]*72)/128)])
+    return result
+
+def png(a):
+    b=io.BytesIO(); Image.fromarray(a).save(b,format='PNG'); return b.getvalue()
+
+def sample(c,action,style,palette):
+    c=dict(c)
+    if palette: c['color'],c['accent']=c['accent'],c['color']
+    rest=geometry(c,'idle',0); g0=normalize(rest,rest)
+    frame0,mask=render(g0,style); torso,_=render(g0,style,True)
+    frames=[render(normalize(geometry(c,action,i/8),rest),style)[0] for i in range(8)]
+    return frame0,np.concatenate(frames,axis=1),mask,joints(g0),torso
+
+def write_sample(tar,key,values,meta):
+    f,strip,m,j,t=values
+    payload={'frame_0.png':png(f),'frames_0_to_7.png':png(strip),'part_mask_0.png':png(m),'joints_0.json':json.dumps(j).encode(),'torso_inpaint_0.png':png(t),'meta.json':json.dumps(meta).encode()}
+    for name,data in payload.items():
+        info=tarfile.TarInfo(key+'/'+name); info.size=len(data); info.mtime=0; tar.addfile(info,io.BytesIO(data))
+
+def qa(previews,path):
+    sheet=Image.new('RGB',(4*N,len(previews)*N),(42,42,42))
+    for row,(f,s,m,j,t) in enumerate(previews):
+        for col,a in enumerate((f,s[:,4*N:5*N],PALETTE[m],t)):
+            im=Image.fromarray(a); sheet.paste(im,(col*N,row*N),im if im.mode=='RGBA' else None)
+    sheet.save(path)
+
+def build(out,count=216,palettes=2,seed=1729):
+    out=Path(out); out.mkdir(parents=True,exist_ok=True)
+    if list(out.glob('shard-*.tar')): raise ValueError('output already contains shards; use an empty directory')
+    manifest=[]; previews=[]; rng=random.Random(seed); n=0; tar=None
+    try:
+        for idx in range(count):
+            uid=f'procedural-{seed+idx}'; c=character(seed+idx)
+            manifest.append(dict(uid=uid,url=f'urn:diypets:procedural:{seed+idx}',license=CC0,verification='original parametric geometry generated by this factory; CC0 dedication',seed=seed+idx))
+            for a in ACTIONS:
+                for style in STYLES:
+                    for p in range(palettes):
+                        if n%128==0:
+                            if tar: tar.close()
+                            tar=tarfile.open(out/f'shard-{n//128:05d}.tar','w')
+                        v=sample(c,a,style,p); write_sample(tar,f'{uid}-{a}-{style}-{p}',v,dict(uid=uid,action=ACTIONS.index(a),style=style,palette=p)); n+=1
+                        if len(previews)<20: previews.append(v)
+                        else:
+                            j=rng.randrange(n)
+                            if j<20: previews[j]=v
+                        if tar.fileobj.tell()+sum(x.stat().st_size for x in out.glob('shard-*.tar') if x!=Path(tar.name))>14_900_000_000: raise RuntimeError('dataset size cap exceeded')
+    finally:
+        if tar: tar.close()
+    (out/'LICENSE_MANIFEST.json').write_text(json.dumps({'license':CC0,'assets':manifest},indent=2))
+    qa(previews,out/'dataset_qa_preview.png')
+    total=sum(x.stat().st_size for x in out.iterdir() if x.is_file()); assert total<15_000_000_000
+    print(f'{n} samples / {count} identities / {total} bytes')
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(); p.add_argument('--output',default='dataset'); p.add_argument('--count',type=int,default=216); p.add_argument('--palettes',type=int,default=2); p.add_argument('--seed',type=int,default=1729); args=p.parse_args(); build(args.output,args.count,args.palettes,args.seed)
