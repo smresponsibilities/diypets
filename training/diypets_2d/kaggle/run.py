@@ -23,24 +23,33 @@ def main(payload, config):
         z.extractall(root)
     src=root/'training/diypets_2d'; data=root/'dataset'; sprites=root/'docs/sprites'
     sys.path.insert(0,str(src))
-    from pilot_utils import run_bounded,merge_external,output_budget,mounted_dataset,archive_previews
+    from pilot_utils import run_bounded,merge_external,output_budget,mounted_dataset,archive_previews,find_dataset_mount,resolve_checkpoint
     os.environ['TORCH_HOME']=str(root/'torch_cache')
     def run(*args,until=deadline,env=None):
         run_bounded(args,timeout=until-time.time(),cwd=root,env=env)
+    # Resolve required mounts BEFORE teacher or any optional acquisition.
+    input_root=Path('/kaggle/input')
+    requested=config.get('dataset') or os.environ.get('DIYPETS_TRAINING_DATASET','')
+    resume_source=config.get('resume') or os.environ.get('DIYPETS_RESUME_DATASET','')
+    if isinstance(resume_source,bool): raise ValueError('rebuild kernel with named resume dataset')
+    mount=find_dataset_mount(input_root,'diypets-2d-cc0-dataset')
+    mounted=mounted_dataset(mount) if mount is not None else None
+    if requested and mounted is None: raise RuntimeError('Requested training dataset not mounted; refusing procedural fallback: '+str(requested))
+    checkpoint=resolve_checkpoint(input_root,resume_source,config.get('warm_start',False))
+    if checkpoint: print('Selected attached checkpoint:',checkpoint,flush=True)
     # Complete teacher download before workers start. No CUDA context here.
     run(sys.executable,'-c',"import sys; sys.path.insert(0,"+repr(str(src))+"); from model_pro import DINOv2SemanticBridge; m=DINOv2SemanticBridge(); print('Pretrained DINOv2 cached:',sum(p.numel() for p in m.parameters()),flush=True)",until=min(deadline,time.time()+300))
     # Install export packages before training; no install may consume reserved export time.
     run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2',until=min(deadline,time.time()+300))
     # External acquisition AND rendering are optional and isolated in a separate
     # process group. A timeout never forces procedural data to be regenerated.
-    mounted=mounted_dataset(Path('/kaggle/input/diypets-2d-cc0-dataset'))
     if mounted is not None:
         data=mounted
         print('Verified frozen PR18 dataset mounted:',data,flush=True)
         for name in ('LICENSE_MANIFEST.json','dataset_index.json','dataset_qa_preview.png'):
             if (data/name).is_file(): shutil.copy2(data/name,work/name)
     else:
-        if config.get('dataset'): raise RuntimeError('Requested dataset not mounted; refusing procedural fallback')
+        if requested: raise RuntimeError('Requested dataset not mounted; refusing procedural fallback')
         deps=root/'cc0deps'; external=root/'external'; env=dict(os.environ)
         env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
         env['HOME']=str(root/'external_home'); Path(env['HOME']).mkdir(exist_ok=True)
@@ -60,12 +69,7 @@ def main(payload, config):
             shutil.copy2(data/name,work/name)
         print('Dataset source counts:',(data/'source_counts.json').read_text(),flush=True)
     args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch'],'--microbatch',config.get('microbatch',8),'--workers',2,'--hours',hours,'--tier-weights',config.get('tier_weights','A=0.35,B=0.15,C=0.50'),'--tier-repeat-cap',config.get('tier_repeat_cap',20)]
-    auto=Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt')
-    if auto.is_file(): args.extend(['--resume',auto])
-    elif config['resume']:
-        matches=list(Path('/kaggle/input').rglob('ckpt_latest.pt'))
-        if len(matches)!=1: raise RuntimeError('resume requires exactly one attached ckpt_latest.pt')
-        args.extend(['--resume',matches[0]])
+    if checkpoint: args.extend(['--resume',checkpoint])
     if config.get('warm_start'): args.append('--warm-start')
     # Trainer gets a bounded grace period for its final atomic checkpoint.
     try: run(*args,until=min(end,deadline+120))
