@@ -13,42 +13,6 @@
       "forward": "-Y"
     },
     {
-      "page": "https://opengameart.org/content/cube-pets",
-      "filename": "kenney_cube-pets_1.0.zip",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://quaternius.com/packs/ultimateanimatedanimals.html",
-      "forward": "-Y",
-      "expected_path": "/drive/folders/1uJ3N5HfB7jKTseJUNQr3N4YaN0UuEtHk"
-    },
-    {
-      "page": "https://quaternius.com/packs/farmanimal.html",
-      "forward": "-Y",
-      "expected_path": "/drive/folders/1is1ax2V0mIEDS7BbbzBV_x2Pabya1dVJ"
-    },
-    {
-      "page": "https://quaternius.com/packs/animateddinosaurs.html",
-      "forward": "-Y",
-      "expected_path": "/drive/folders/1u5Fhu3ziuRlGonW6bUI7uClqBGoSNeF6"
-    },
-    {
-      "page": "https://kenney.nl/assets/animated-characters-retro",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kenney.nl/assets/animated-characters-protagonists",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kenney.nl/assets/animated-characters-survivors",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kenney.nl/assets/cube-pets",
-      "forward": "-Y"
-    },
-    {
       "page": "https://opengameart.org/content/animated-characters-1",
       "filename": "kenney_animated-characters-1.zip",
       "forward": "-Y"
@@ -62,6 +26,21 @@
       "page": "https://opengameart.org/content/animated-characters-3",
       "filename": "kenney_animated-characters-3.zip",
       "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-retro",
+      "url": "https://kenney.nl/media/pages/assets/animated-characters-retro/93305a3c49-1774772819/kenney_animated-characters-retro.zip",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-protagonists",
+      "url": "https://kenney.nl/media/pages/assets/animated-characters-protagonists/608191acc4-1774773108/kenney_animated-characters-protagonists.zip",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-survivors",
+      "url": "https://kenney.nl/media/pages/assets/animated-characters-survivors/27b16052a7-1774772958/kenney_animated-characters-survivors.zip",
+      "forward": "-Y"
     }
   ],
   "sprite_packs": [
@@ -70,38 +49,43 @@
       "url": "https://opengameart.org/sites/default/files/cat_run.png",
       "action": "run",
       "cell_width": 66,
-      "cell_height": 66
+      "cell_height": 66,
+      "trim_padding": true
     }
   ],
   "notes": "Curated sprite entries require page, url, action, cell_width, cell_height, row and optional sha256; linked asset-specific CC0 evidence is rechecked.",
   "sprite_archives": [
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Deer.zip"
+      "url": "https://opengameart.org/sites/default/files/All.zip"
     },
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Bear.zip"
+      "url": "https://opengameart.org/sites/default/files/Deer_0.zip"
     },
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Wolf.zip"
+      "url": "https://opengameart.org/sites/default/files/Bear.zip"
     },
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Fox.zip"
+      "url": "https://opengameart.org/sites/default/files/Wolf_2.zip"
     },
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Boar.zip"
+      "url": "https://opengameart.org/sites/default/files/Fox.zip"
     },
     {
       "page": "https://opengameart.org/content/animated-wild-animals",
-      "filename": "Rabbit.zip"
+      "url": "https://opengameart.org/sites/default/files/Boar.zip"
+    },
+    {
+      "page": "https://opengameart.org/content/animated-wild-animals",
+      "url": "https://opengameart.org/sites/default/files/Rabbit.zip"
     },
     {
       "page": "https://opengameart.org/content/fox-animated",
-      "filename": "Fox.zip",
+      "url": "https://opengameart.org/sites/default/files/Fox_0.zip",
       "action_widths": {
         "idle": 17,
         "run": 19
@@ -109,20 +93,12 @@
       "cell_height": 16
     },
     {
-      "page": "https://opengameart.org/content/dog-sprites",
-      "filename": "dog.zip"
-    },
-    {
-      "page": "https://opengameart.org/content/platformer-tiles",
-      "filename": "platformerArt_v4.zip"
+      "page": "https://kenney.nl/assets/animal-pack-remastered",
+      "url": "https://kenney.nl/media/pages/assets/animal-pack-remastered/54a307a369-1774771709/kenney_animal-pack-remastered.zip"
     },
     {
       "page": "https://kenney.nl/assets/toon-characters",
-      "publisher_direct": true
-    },
-    {
-      "page": "https://kenney.nl/assets/animal-pack-remastered",
-      "publisher_direct": true
+      "url": "https://kenney.nl/media/pages/assets/toon-characters/4e8a6e4e53-1774770819/kenney_toon-characters.zip"
     }
   ]
 }

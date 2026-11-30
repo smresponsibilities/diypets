@@ -12,7 +12,7 @@ def union_place(frames):
     if a.ndim!=4 or a.shape[-1]!=4 or len(a)<2: raise ValueError('invalid frames')
     if np.any(~np.isin(a[...,3],[0,255])): raise ValueError('nonbinary alpha')
     a[a[...,3]==0]=0
-    if any(not f[...,3].any() or f[...,3].all() for f in a): raise ValueError('empty or opaque frame')
+    if any(not f[...,3].any() or f[...,3].all() or any(f[y,x,3] for y,x in ((0,0),(0,-1),(-1,0),(-1,-1))) for f in a): raise ValueError('empty or opaque frame/corner')
     yy,xx=np.where(np.any(a[...,3]>0,axis=0))
     x0,x1,y0,y1=xx.min(),xx.max()+1,yy.min(),yy.max()+1
     a=a[:,y0:y1,x0:x1]; h,w=a.shape[1:3]
@@ -38,7 +38,10 @@ def slice_sheet(im,width=None,height=None,row=0):
         if w%h or not 2<=w//h<=16: raise ValueError('ambiguous sprite grid')
         width=height=h
     if not width or not height or w%width or h%height or not 0<=row<h//height: raise ValueError('bad cell grid')
-    return [np.array(im.crop((x,row*height,x+width,(row+1)*height))) for x in range(0,w,width)]
+    frames=[np.array(im.crop((x,row*height,x+width,(row+1)*height))) for x in range(0,w,width)]
+    while frames and not frames[-1][...,3].any(): frames.pop()
+    if len(frames)<2 or any(not f[...,3].any() for f in frames): raise ValueError('empty or interior blank frame')
+    return frames
 
 def from_png(data,entry):
     im=Image.open(io.BytesIO(data))
@@ -56,30 +59,31 @@ def inferred_action(name):
     if 'react' in tokens: found.append('pet_react')
     return found[0] if len(set(found))==1 else None
 
-def hf_entries(limit=200):
-    from datasets import load_dataset
-    from huggingface_hub import HfApi,hf_hub_url
-    repo='nyuuzyou/OpenGameArt-CC0'; revision='refs/convert/parquet'
-    paths=HfApi().list_repo_files(repo,repo_type='dataset',revision=revision)
-    urls=[hf_hub_url(repo,p,repo_type='dataset',revision=revision) for p in paths if '/2d_art/' in p and p.endswith('.parquet')]
-    if not urls: raise ValueError('missing 2d_art parquet split')
-    ds=load_dataset('parquet',data_files=urls,split='train',streaming=True)
+def hf_entries(limit=200,max_pages=74):
+    import requests
+    repo='nyuuzyou/OpenGameArt-CC0'
     n=0
-    for row in ds:
-        if set(row.get('licenses') or [])!={'CC0'}: continue
-        tags=' '.join([row.get('title',''),*(row.get('tags') or [])]).lower()
-        if not re.search(r'animal|creature|character|cat|dog|monster|quadruped|pet',tags): continue
-        if re.search(r'fan.?art|pokemon|nintendo|disney|mario|sonic|tileset|top.?down',tags): continue
-        items=row.get('files') or []
-        if isinstance(items,dict): items=[dict(zip(items.keys(),v)) for v in zip(*items.values())]
-        for item in items:
-            if not item['url'].lower().endswith('.png'): continue
-            action=inferred_action(item.get('name','')) or inferred_action(row.get('title',''))
-            if action and urlparse(row['url']).hostname=='opengameart.org':
-                yield dict(page=row['url'],url=item['url'],action=action)
-                n+=1
-                if n>=limit: return
-
+    for page in range(max_pages):
+        response=requests.get('https://datasets-server.huggingface.co/rows',params=dict(dataset=repo,config='default',split='2d_art',offset=page*100,length=100),timeout=(10,20))
+        response.raise_for_status()
+        rows=response.json().get('rows',[])
+        if not rows: break
+        for item_row in rows:
+            row=item_row['row']
+            if set(row.get('licenses') or [])!={'CC0'}: continue
+            tags=' '.join([row.get('title',''),*(row.get('tags') or [])]).lower()
+            if not re.search(r'animal|creature|character|cat|dog|monster|quadruped|pet',tags): continue
+            if re.search(r'fan.?art|pokemon|nintendo|disney|mario|sonic|tileset|top.?down',tags): continue
+            items=row.get('files') or []
+            if isinstance(items,dict): items=[dict(zip(items.keys(),v)) for v in zip(*items.values())]
+            for item in items:
+                url=item.get('url','')
+                if not url.lower().endswith('.png'): continue
+                action=inferred_action(item.get('name','')) or inferred_action(row.get('title',''))
+                if action and urlparse(row.get('url','')).hostname=='opengameart.org':
+                    yield dict(page=row['url'],url=url,action=action)
+                    n+=1
+                    if n>=limit: return
 def sources(registry):
     def ingest(entries):
         for e in entries:
@@ -104,13 +108,14 @@ def archive_sources(entries):
     for entry in entries:
         try:
             page=entry['page']; _,evidence,links=page_cc0(page)
-            urls=set(pack_links(page,links)) if entry.get('publisher_direct') else {urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
+            urls={urljoin(page,x) for x in links if urljoin(page,x)==entry['url']} if entry.get('url') else {urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
             if len(urls)!=1: raise ValueError('ambiguous archive URL')
             url=urls.pop(); data=get(url); archive_sha=hashlib.sha256(data).hexdigest()
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 infos=z.infolist()
                 if len(infos)>10000 or sum(x.file_size for x in infos)>100_000_000: raise ValueError('archive budget')
                 groups={}
+                print('Sprite archive members',url,[i.filename for i in infos[:45]],flush=True)
                 for info in infos:
                     if not info.filename.lower().endswith('.png') or info.file_size>4_000_000: continue
                     path=Path(info.filename); action=inferred_action(path.stem) or inferred_action(str(path.parent))

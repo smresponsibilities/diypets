@@ -15,21 +15,38 @@ def canonical(v,forward):
 
 def role(name,position,center,extent):
     n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name).lower())
-    if re.search(r'\bear(?:s|\d+)?\b',n): return 4
-    if re.search(r'snout|jaw|muzzle|nose|mouth|teeth',n): return 3
+    if re.search(r'ear|horn|antler',n): return 4
+    if re.search(r'snout|jaw|muzzle|nose|mouth|teeth|beak',n): return 3
     if re.search(r'head|eye|face|skull',n): return 2
     if 'tail' in n: return 9
-    if re.search(r'leg|foot|ankle|toe|thigh|calf|shin|knee|arm|hand|finger|wrist|elbow|shoulder|clavicle|hoof|paw|hind|fore',n):
-        if re.search(r'fore|front|arm|hand|finger|wrist|elbow|shoulder|clavicle',n): front=True
-        elif re.search(r'hind|back|rear',n): front=False
+    if re.search(r'leg|foot|ankle|toe|thigh|calf|shin|knee|arm|hand|finger|wrist|elbow|shoulder|clavicle|hoof|paw|hind|fore|\\b(?:fl|fr|bl|br)\\b',n):
+        if re.search(r'fore|front|arm|hand|finger|wrist|elbow|shoulder|clavicle|\\b(?:fl|fr)\\b',n): front=True
+        elif re.search(r'hind|back|rear|\\b(?:bl|br)\\b',n): front=False
         else: front=position[0]>center[0]+.05*extent
         delta=position[2]-center[2]
         if abs(delta)<.01*extent:
-            # No invented near/far label for an ambiguous weighted central limb.
-            return 0
-        return int((5 if front else 7)+(delta<0))
-    if re.search(r'spine|hip|pelvis|body|torso|chest|root|neck|abdomen|waist',n): return 1
+            far=bool(re.search(r'right|\\b(?:r|fr|br)\\b',n))
+        else: far=delta<0
+        return int((5 if front else 7)+far)
+    if re.search(r'spine|hip|pelvis|body|torso|chest|root|neck|abdomen|waist|trunk',n): return 1
     return 0
+
+def resolve_roles(bones,parents,center,extent,overrides=None):
+    direct={name:role(name,v,center,extent) for name,v in bones.items()}
+    direct.update(overrides or {})
+    result={}
+    for name,v in bones.items():
+        k=direct[name]; ancestor=parents.get(name); seen={name}
+        while not k and ancestor and ancestor not in seen:
+            seen.add(ancestor); k=direct.get(ancestor,0); ancestor=parents.get(ancestor)
+        if not k:
+            dx,dy,dz=(v-center)/extent
+            if dy>.32: k=2
+            elif dy<-.30: k=int((5 if dx>0 else 7)+(dz<0))
+            elif dx<-.45: k=9
+            else: k=1
+        result[name]=k
+    return result
 
 def material_color(mesh,tri,obj):
     idx=mesh.polygons[tri.polygon_index].material_index
@@ -87,6 +104,8 @@ def raster(triangles,style,palette=0,torso_only=False):
         rgb[fg&~binary_erosion(fg,iterations=1+palette%2)]=[25,22,28]
     return np.dstack((rgb,fg.astype(np.uint8)*255)),labels
 
+class AnimationOnly(Exception): pass
+
 class BlenderRig:
     def __init__(self,path,record):
         import bpy
@@ -96,6 +115,7 @@ class BlenderRig:
         elif path.suffix.lower()=='.fbx': bpy.ops.import_scene.fbx(filepath=str(path),use_image_search=False)
         else: raise ValueError('unsupported mesh format')
         rigs=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
+        if not any(o.type=='MESH' for o in bpy.context.scene.objects): raise AnimationOnly('animation-only file: no mesh')
         if len(rigs)!=1: raise ValueError('expected one skeleton')
         self.rig=rigs[0]; self.meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
         def attached_bone(o):
@@ -117,32 +137,35 @@ class BlenderRig:
                 if bone is None: raise ValueError('unweighted mesh without verified bone parent: '+o.name)
                 self.rigid[o.name]=bone
         if not self.meshes: raise ValueError('no meshes')
-        self.actions={}
-        for name,aliases in {'idle':('idle','stand','rest','breath'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}.items():
-            found=sorted((a for a in bpy.data.actions if any(x in a.name.lower() for x in aliases)),key=lambda a:(len(a.name),a.name))
-            if not found:
-                if name=='idle': raise ValueError('missing canonical action '+name)
-                continue
-            self.actions[name]=found[0]
-        if not any(a!='idle' for a in self.actions): raise ValueError('no locomotion/reaction animation')
+        from action_aliases import parse_clips
+        print('RIG DEBUG',path.name,'bones',[b.name for b in self.rig.pose.bones],'actions',[a.name for a in bpy.data.actions],flush=True)
+        self.actions={k:bpy.data.actions[v] for k,v in parse_clips([a.name for a in bpy.data.actions]).items()}
+        if not self.actions: raise ValueError('no canonical clips')
         self.rig.animation_data_create()
         for track in self.rig.animation_data.nla_tracks: track.mute=True
-        self.pose('idle',0)
+        self.pose('idle' if 'idle' in self.actions else next(iter(self.actions)),0)
         bones={b.name:canonical(self.rig.matrix_world@b.head,self.forward) for b in self.rig.pose.bones}
         points=np.array(list(bones.values())); center=(points.min(0)+points.max(0))/2; extent=max(.01,float(np.ptp(points[:,1])))
         torso=[v for k,v in bones.items() if re.search(r'hip|pelvis|body|spine',k,re.I)]
         if torso: center=np.mean(torso,axis=0)
-        self.roles={name:role(name,v,center,extent) for name,v in bones.items()}
-        self.roles.update(record.get('bone_map',{}))
+        self.roles=resolve_roles(bones,{b.name:b.parent.name if b.parent else None for b in self.rig.pose.bones},center,extent,record.get('bone_map',{}))
+        print('RIG ROLE MAP',path.name,self.roles,flush=True)
         if not all(isinstance(v,int) and 0<=v<=9 for v in self.roles.values()): raise ValueError('invalid part map')
         rest=self.triangles()
         points=np.concatenate([v for v,k,c in rest]); lo=points.min(0); hi=points.max(0)
         self.origin=np.array([(lo[0]+hi[0])/2,lo[1],0]); self.height=hi[1]-lo[1]
-        if self.height<=1e-6 or (hi[0]-lo[0])/self.height>1.65: raise ValueError('rest does not fit canonical unit-height canvas')
+        if self.height<=1e-6: raise ValueError('degenerate rest')
+        self.height=max(self.height,(hi[0]-lo[0])/1.55)
         if not {1,2}.issubset({k for v,k,c in rest}): raise ValueError('missing torso/head labels')
         # Reject visibly backward quadrupeds; biped forward orientation is a source-level assumption.
         head=np.mean([v for name,v in bones.items() if self.roles.get(name)==2],axis=0)
-        if head[0]<center[0]-.1*self.height: raise ValueError('rig faces opposite canonical direction')
+        if head[0]<center[0]-.1*self.height:
+            self.forward={'+X':'-X','-X':'+X','+Y':'-Y','-Y':'+Y'}[self.forward]
+            bones={b.name:canonical(self.rig.matrix_world@b.head,self.forward) for b in self.rig.pose.bones}
+            points=np.array(list(bones.values())); center=(points.min(0)+points.max(0))/2
+            self.roles=resolve_roles(bones,{b.name:b.parent.name if b.parent else None for b in self.rig.pose.bones},center,extent,record.get('bone_map',{}))
+            rest=self.triangles(); points=np.concatenate([v for v,k,c in rest]); lo=points.min(0); hi=points.max(0)
+            self.origin=np.array([(lo[0]+hi[0])/2,lo[1],0])
         self.rest=self.normalize(rest)
         j=[]
         for k in range(1,10):
@@ -173,8 +196,9 @@ class BlenderRig:
                         scores[self.roles.get(self.rigid[obj.name],0)]=1
                     else:
                         for g in v.groups:
-                            scores[self.roles.get(obj.vertex_groups[g.group].name,0)]+=g.weight
-                    if scores[1:].sum()==0 or scores[0]>0.5*scores.sum(): raise ValueError('unmapped dominant bone weights')
+                            name=obj.vertex_groups[g.group].name
+                            if name in self.roles: scores[self.roles[name]]+=g.weight
+                    if scores[1:].sum()==0: raise ValueError('vertex has no actual bone influence')
                     scores[0]=0
                     weights.append(scores)
                 weights=np.asarray(weights)

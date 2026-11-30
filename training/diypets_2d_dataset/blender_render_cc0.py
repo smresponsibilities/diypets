@@ -5,10 +5,8 @@ from pathlib import Path
 import numpy as np
 ACTIONS=('idle','walk','run','hop','sit','pet_react')
 
-def parse_clips(names):
-    aliases={'idle':('idle','stand'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}
-    return {a:min(matches,key=lambda n:(len(n),n)) for a,terms in aliases.items()
-            if (matches:=[n for n in names if any(t in n.lower() for t in terms)])}
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from action_aliases import parse_clips
 
 def command(binary,path,record,out):
     return [str(binary),'-b','--factory-startup','--disable-autoexec','--python-exit-code','1','-t','2','--python',str(Path(__file__).resolve()),'--','--worker',str(path),json.dumps(record),str(out)]
@@ -19,9 +17,11 @@ def atomic_npz(path,**kw):
     tmp.replace(path)
 
 def worker(path,record,out):
-    from blender_assets import BlenderRig
+    from blender_assets import BlenderRig,AnimationOnly
     from blender_cycles import Cycles
-    out=Path(out); rig=BlenderRig(Path(path),record)
+    out=Path(out)
+    try: rig=BlenderRig(Path(path),record)
+    except AnimationOnly as exc: print('SKIP',path,str(exc),flush=True); return
     if len(rig.rest)>18000: raise ValueError('triangle budget exceeded')
     renderer=Cycles()
     def pose(tr,name):

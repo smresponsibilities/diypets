@@ -70,7 +70,7 @@ def publish(p,stats,start,status):
     return v
 
 def stop(child):
-    # Include any nested Blender, gdown and Objaverse download subprocesses.
+    # Include any nested Blender, Objaverse download subprocesses.
     try: os.killpg(child.pid,signal.SIGTERM)
     except ProcessLookupError: pass
     try: child.wait(timeout=3)

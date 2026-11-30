@@ -110,7 +110,7 @@ class Tests(unittest.TestCase):
     def test_publisher_links(self):
         from cc0_sources import Links,pack_links
         p=Links(); p.feed('<button onclick="window.open(\'https://drive.google.com/drive/folders/abc?usp=sharing\')">Download</button><a href="https://evil.example/pack.zip">bad</a>')
-        self.assertEqual(pack_links('https://quaternius.com/packs/x.html',p.links),['https://drive.google.com/drive/folders/abc?usp=sharing'])
+        self.assertEqual(pack_links('https://quaternius.com/packs/x.html',p.links),[])
     def test_gltf_dependencies(self):
         from cc0_sources import gltf_dependencies
         with tempfile.TemporaryDirectory() as d:
@@ -119,6 +119,23 @@ class Tests(unittest.TestCase):
             self.assertEqual(gltf_dependencies(p,root)[0]['sha256'],hashlib.sha256(b'abc').hexdigest())
             p.write_text(json.dumps(dict(images=[dict(uri='../other.png')])))
             with self.assertRaises(ValueError): gltf_dependencies(p,root)
+    def test_padding_and_json(self):
+        a=np.zeros((16,96,4),np.uint8)
+        for i in range(4): a[3:13,16*i+3:16*i+13]=255
+        frames=slice_sheet(Image.fromarray(a))
+        self.assertEqual(len(frames),4)
+        self.assertEqual(union_place(frames)[0].shape,(8,128,128,4))
+        from ingest_2d_cc0 import hf_entries
+        from unittest.mock import Mock
+        response=Mock(); response.json.return_value={'rows':[{'row':dict(licenses=['CC0'],title='cat walk',tags=['animal'],url='https://opengameart.org/content/cat',files=[dict(url='https://opengameart.org/sites/default/files/cat.png',name='walk')])}]}
+        with patch('requests.get',return_value=response):
+            self.assertEqual(len(list(hf_entries(limit=1,max_pages=1))),1)
+    def test_role_fallback(self):
+        from blender_assets import resolve_roles
+        bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}
+        roles=resolve_roles(bones,{'Accessory':'Head'},np.zeros(3),2)
+        self.assertEqual(roles,dict(Root=1,Head=2,Accessory=2,**{'DEF-FL_01':5},Mystery=1))
+        self.assertEqual(parse_clips(['Trot','Breathe','Dash','Leap','Crouch','Nod']),dict(zip(ACTIONS,['Breathe','Trot','Dash','Leap','Crouch','Nod'])))
     def test_time_guard(self):
         import time
         with tempfile.TemporaryDirectory() as d,patch.dict('os.environ',{'DIYPETS_SESSION_START':str(time.monotonic()-60)}):

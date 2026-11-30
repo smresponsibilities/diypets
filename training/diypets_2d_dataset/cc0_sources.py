@@ -7,7 +7,6 @@ from html.parser import HTMLParser
 
 CC0='CC0-1.0'
 QUATERNIUS='https://quaternius.com/packs/ultimateanimatedanimals.html'
-QUATERNIUS_FOLDER='https://drive.google.com/drive/folders/1uJ3N5HfB7jKTseJUNQr3N4YaN0UuEtHk'
 KENNEY='https://kenney.nl/assets/mini-characters'
 KENNEY_MIRROR='https://opengameart.org/content/mini-character-1'
 LIMIT=300_000_000
@@ -61,9 +60,10 @@ def candidates(root):
     paths=sorted(root.rglob('*')); result={}
     for p in paths:
         if p.is_file() and p.suffix.lower() in ('.glb','.fbx','.gltf'):
+            if any(x in p.stem.lower() for x in ('animation-only','animation_only','animations-only')): continue
             key=p.stem.casefold()
             if key not in result or p.suffix.lower()=='.glb': result[key]=p
-    return list(result.values())
+    return sorted(result.values(),key=lambda p: (bool(re.search(r'(^|[ _-])(idle|walk|run|jump|animation|anim)([ _-]|$)',p.stem,re.I)),p.as_posix()))
 
 def objaverse_eligible(a):
     if a.get('license')!='cc0': return False
@@ -107,7 +107,6 @@ def verified_file(page,url):
     return data,digest
 
 def additional_packs(root,registry):
-    import subprocess,sys,tempfile
     for entry in registry.get('rig_packs',[]):
         page=entry['page']
         try:
@@ -115,18 +114,13 @@ def additional_packs(root,registry):
             links=[urllib.parse.urljoin(page,x) for x in links]
             dest=root/hashlib.sha256(page.encode()).hexdigest()[:16]; dest.mkdir(parents=True,exist_ok=True)
             urls=pack_links(page,links)
+            if entry.get('url'): urls=[u for u in urls if u==entry['url']]
             if entry.get('filename'):
                 urls=[u for u in urls if urllib.parse.unquote(urllib.parse.urlparse(u).path).rsplit('/',1)[-1]==entry['filename']]
-            if entry.get('expected_path'):
-                urls=[u for u in urls if urllib.parse.urlparse(u).path==entry['expected_path']]
             if len(urls)>1 and (entry.get('filename') or entry.get('expected_path')): raise ValueError('ambiguous pinned download')
             if not urls: raise ValueError('no directly licensed download link')
             for url in sorted(set(urls))[:2]:
-                archive_sha=None
-                if 'drive.google.com/drive/folders/' in url:
-                    subprocess.run([sys.executable,'-m','gdown','--folder',url,'-O',str(dest),'--quiet'],timeout=75,check=True)
-                else:
-                    blob=get(url); archive_sha=hashlib.sha256(blob).hexdigest(); unpack(blob,dest)
+                blob=get(url); archive_sha=hashlib.sha256(blob).hexdigest(); unpack(blob,dest)
                 for z in sorted(dest.rglob('*.zip'))[:8]:
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
                 for path in candidates(dest)[:12]:
@@ -149,12 +143,12 @@ def sources(root,registry):
 def pack_links(page,links):
     from urllib.parse import urljoin,urlparse
     host=urlparse(page).hostname
-    approved={'quaternius.com':{'quaternius.com','drive.google.com','www.dropbox.com'},'kenney.nl':{'kenney.nl','www.kenney.nl','cdn.kenney.nl'},'opengameart.org':{'opengameart.org'}}
+    approved={'quaternius.com':{'quaternius.com'},'kenney.nl':{'kenney.nl','www.kenney.nl','cdn.kenney.nl'},'opengameart.org':{'opengameart.org'}}
     result=[]
     for value in links:
         url=urljoin(page,value); u=urlparse(url)
         if u.scheme!='https' or u.hostname not in approved.get(host,set()): continue
-        if u.path.lower().endswith('.zip') or (u.hostname=='drive.google.com' and '/drive/folders/' in u.path): result.append(url)
+        if u.path.lower().endswith('.zip'): result.append(url)
     return sorted(set(result))
 
 def gltf_dependencies(path,root):
