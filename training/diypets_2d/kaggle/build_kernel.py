@@ -7,7 +7,7 @@ def main():
     if not 1<=a.epochs<=100 or not 200<=a.count<=1000 or not 1<=a.batch<=8: p.error('invalid training bounds')
     if not a.username or '/' in a.username: p.error('invalid Kaggle username')
     kernel=Path(__file__).resolve().parent; root=kernel.parents[2]
-    files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py')]
+    files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py','cc0_sources.py','blender_assets.py','asset_registry.json')]
     files.extend(root/'docs/sprites'/x for x in ('polar_bear.png','highland_cow.png'))
     archive=io.BytesIO()
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
