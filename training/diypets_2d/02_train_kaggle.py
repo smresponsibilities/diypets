@@ -119,7 +119,7 @@ def train(a):
     ds=Sprites(a.dataset); val=Sprites(a.dataset,True); sampler=DistributedSampler(ds,num_replicas=world,rank=rank,shuffle=True,seed=a.seed)
     out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
     deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
-    effective=a.batch; micro=min(a.microbatch,effective)
+    effective=min(a.batch,int(ck.get('effective_batch',a.batch))) if resume else a.batch; micro=min(a.microbatch,effective)
     def any_rank(flag):
         t=torch.tensor(int(flag),device=device)
         if world>1: dist.all_reduce(t,op=dist.ReduceOp.MAX)
@@ -127,25 +127,26 @@ def train(a):
     def save(epoch,batch_offset=0):
         if rank!=0: return
         tmp=out/'ckpt_latest.tmp'
-        torch.save(dict(epoch=epoch,batch_offset=batch_offset,model=raw.state_dict(),ema=ema.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=effective),tmp); os.replace(tmp,out/'ckpt_latest.pt')
+        torch.save(dict(epoch=epoch,batch_offset=batch_offset,model=raw.state_dict(),ema=ema.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=effective,actions=list(ACTIONS),schema_version=2),tmp); os.replace(tmp,out/'ckpt_latest.pt')
     stopped=False
     for epoch in range(start,a.epochs):
         raw.train(); totals=torch.zeros(2,device=device); sampler.set_epoch(epoch)
         lr=a.lr*((epoch+1)/3 if epoch<3 else .5*(1+math.cos(math.pi*(epoch-3)/max(1,a.epochs-3))))
         for g in opt.param_groups: g['lr']=lr
         # Keep the physical loader batch fixed so resume offsets remain stable.
-        dl=DataLoader(ds,batch_size=a.batch,sampler=sampler,num_workers=a.workers,pin_memory=cuda,drop_last=False)
+        dl=DataLoader(ds,batch_size=a.batch,sampler=sampler,num_workers=a.workers,pin_memory=cuda,drop_last=False,generator=torch.Generator().manual_seed(a.seed+epoch*world+rank))
         for bi,batch in enumerate(dl):
             if epoch==start and bi<offset: continue
             if any_rank(time.time()>=deadline):
                 save(epoch,bi); stopped=True; break
-            while True:
+            begin=0
+            while begin<len(batch[0]):
                 opt.zero_grad(set_to_none=True); failed=False; local_loss=0.
-                n=min(effective,len(batch[0]))
+                n=min(effective,len(batch[0])-begin)
                 try:
                     # Effective batch 32/GPU, memory-bounded microbatches.
-                    for lo in range(0,n,micro):
-                        sub=tuple(v[lo:min(lo+micro,n)] for v in batch)
+                    for lo in range(begin,begin+n,micro):
+                        sub=tuple(v[lo:min(lo+micro,begin+n)] for v in batch)
                         with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda): loss,_=forward(raw,sub,device)
                         if not torch.isfinite(loss): raise FloatingPointError('nonfinite loss')
                         weight=len(sub[0])/n; scaler.scale(loss*weight).backward(); local_loss+=float(loss.detach())*weight
@@ -158,15 +159,21 @@ def train(a):
                     elif micro>1: micro=max(1,micro//2)
                     else: raise RuntimeError('OOM at minimum microbatch')
                     print('Coordinated OOM backoff:',effective,micro,flush=True); continue
-                # All ranks successfully finished local backward; now synchronize.
+                # All ranks successfully completed backward. Synchronize packed
+                # gradients once instead of many small NCCL collectives.
                 if world>1:
-                    for p in raw.parameters():
-                        if p.grad is not None: dist.all_reduce(p.grad); p.grad.div_(world)
+                    grads=[p.grad for p in raw.parameters() if p.grad is not None]
+                    packed=torch.cat([g.reshape(-1) for g in grads])
+                    dist.all_reduce(packed); packed.div_(world)
+                    pos=0
+                    for g in grads:
+                        g.copy_(packed[pos:pos+g.numel()].view_as(g)); pos+=g.numel()
+                    del packed
                 scaler.unscale_(opt); torch.nn.utils.clip_grad_norm_(raw.parameters(),1)
                 old_scale=scaler.get_scale(); scaler.step(opt); scaler.update()
                 if ema is not None and scaler.get_scale()>=old_scale: update_ema(ema,raw)
                 totals+=torch.tensor([local_loss,1],device=device)
-                break
+                begin+=n
             if bi%25==0 and rank==0: print('epoch',epoch+1,'batch',bi,'loss',local_loss,'lr',lr,flush=True)
         if stopped:
             print('Graceful time guard reached; checkpoint saved',flush=True); break
