@@ -533,7 +533,7 @@ def test_gpu_pre_push_checks_actual_baked_script(tmp_path):
     cfg=dict(dataset='ci-test/diypets-2d-cc0-dataset',resume='ci-test/diypets-2d-pilot-v1',warm_start=True,hours=10.5,allow_procedural_only=False,fresh_start=False)
     meta=dict(code_file='run.py',dataset_sources=[cfg['dataset'],cfg['resume']],enable_gpu=True,is_private=True,machine_shape='NvidiaTeslaT4')
     def write(config=cfg,metadata=meta):
-        (tmp_path/'run.py').write_text('def main(payload,config): pass\\nif __name__ == "__main__":\\n    main('+repr('encoded-fixture')+', '+repr(config)+')\\n')
+        (tmp_path/'run.py').write_text('def main(payload,config): pass\nif __name__ == "__main__":\n    main('+repr('encoded-fixture')+', '+repr(config)+')\n')
         (tmp_path/'kernel-metadata.json').write_text(json.dumps(metadata))
     write()
     report=verify_bundle(tmp_path,cfg)
