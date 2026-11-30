@@ -5,7 +5,7 @@ from torch import nn
 import torch.nn.functional as F
 
 CLASSES = ('bg','torso','head','snout','ears','near_front_leg','far_front_leg','near_back_leg','far_back_leg','tail')
-ACTIONS = ('idle','walk','hop')
+ACTIONS = ('idle','walk','run','hop','sit','pet_react')
 SIZE = 128
 
 def coordinates(rgba):
@@ -45,8 +45,8 @@ class Attention(nn.Module):
 class DIYPets2DNet(nn.Module):
     def __init__(self):
         super().__init__()
-        widths=(72,144,288,480)
-        self.action=nn.Embedding(3,64)
+        widths=(64,128,256,432)
+        self.action=nn.Embedding(len(ACTIONS),64)
         self.condition=nn.Sequential(nn.Linear(68,128),nn.SiLU(),nn.Linear(128,128))
         self.stem=nn.Conv2d(24,widths[0],1)
         self.enc=nn.ModuleList(nn.ModuleList(Block(c) for _ in range(n)) for c,n in zip(widths,(2,2,4,4)))
