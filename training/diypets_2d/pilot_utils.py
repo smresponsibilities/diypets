@@ -37,23 +37,68 @@ def merge_external(data,external):
     summary=json.loads((external/'source_counts.json').read_text()); summary['procedural_identities']=json.loads((data/'source_counts.json').read_text())['procedural_identities']
     (data/'source_counts.json').write_text(json.dumps(summary,indent=2))
 
-def mounted_dataset(root):
-    """Resolve a complete, frozen PR18 dataset; invalid mounts fail closed."""
+def indexed_shards(data,index,verify_hashes=False,expected_shards=None):
+    """Resolve every indexed tar or its Kaggle-extracted directory, in shard order."""
+    import re
+    data=Path(data)
+    if index.get('schema_version')!=1 or index.get('status')!='complete' or index.get('ready_to_freeze') is not True:
+        raise ValueError('dataset is not a complete frozen PR18 build')
+    records=index['shards']; names=[r['name'] for r in records]
+    if not names or len(set(names))!=len(names) or any(not re.fullmatch(r'shard_[0-9]{4}\.tar',n) for n in names):
+        raise ValueError('invalid indexed shard names')
+    if expected_shards is not None and (len(names)!=expected_shards or set(names)!={f'shard_{i:04d}.tar' for i in range(expected_shards)}):
+        raise ValueError(f'expected all {expected_shards} indexed shards')
+    actual={p.name if p.name.endswith('.tar') else p.name+'.tar' for p in data.iterdir() if re.fullmatch(r'shard_[0-9]{4}(\.tar)?',p.name)}
+    if actual!=set(names): raise ValueError(f'shard inventory mismatch: missing={sorted(set(names)-actual)}, extra={sorted(actual-set(names))}')
+    resolved=[]
+    for rec in sorted(records,key=lambda r:r['name']):
+        tar=data/rec['name']; directory=tar.with_suffix('')
+        if tar.is_file():
+            if tar.stat().st_size!=rec['bytes']: raise ValueError('shard size mismatch: '+tar.name)
+            if verify_hashes:
+                with tar.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+                if digest!=rec['sha256']: raise ValueError('shard checksum mismatch: '+tar.name)
+            resolved.append(tar)
+        elif directory.is_dir():
+            if verify_hashes: print('Kaggle auto-unpacked shard directory:',directory.name,'(original TAR bytes/SHA256 unavailable; checking indexed samples and metadata)',flush=True)
+            resolved.append(directory)
+        else: raise ValueError('missing indexed shard: '+rec['name'])
+    return resolved
+
+def mounted_dataset(root,expected_shards=24):
+    """Resolve a complete frozen PR18 dataset; invalid mounts fail closed."""
     root=Path(root)
     if not root.exists(): return None
     candidates=[p.parent for p in root.rglob('dataset_index.json')]
     if len(candidates)!=1: raise ValueError('expected exactly one mounted dataset index')
     data=candidates[0]; index=json.loads((data/'dataset_index.json').read_text())
-    if index.get('schema_version')!=1 or index.get('status')!='complete' or index.get('ready_to_freeze') is not True: raise ValueError('dataset is not a complete frozen PR18 build')
     if not (data/'LICENSE_MANIFEST.json').is_file(): raise ValueError('missing license manifest')
-    inventory={p.name:p for p in data.glob('shard_*.tar')}
-    records=index['shards']
-    if len(records)!=len(inventory) or {x['name'] for x in records}!=set(inventory): raise ValueError('shard inventory mismatch')
-    for rec in records:
-        path=inventory[rec['name']]
-        with path.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
-        if path.stat().st_size!=rec['bytes'] or digest!=rec['sha256']: raise ValueError('shard checksum mismatch: '+path.name)
+    indexed_shards(data,index,verify_hashes=True,expected_shards=expected_shards)
     return data
+
+def find_dataset_mount(input_root,slug):
+    """Support both flat and nested Kaggle input mount layouts."""
+    root=Path(input_root)
+    if not slug or '/' in slug or slug in ('.','..'): raise ValueError('invalid dataset slug')
+    if not root.exists(): return None
+    paths=sorted({p for p in root.rglob(slug) if p.is_dir() and p.name==slug})
+    if len(paths)>1: raise ValueError('ambiguous dataset mount: '+slug)
+    return paths[0] if paths else None
+
+def resolve_checkpoint(input_root,dataset='',warm_start=False):
+    """Explicit named dataset wins; never search unrelated mounts."""
+    slug=dataset.rsplit('/',1)[-1] if dataset else 'diypets-2d-train'
+    root=find_dataset_mount(input_root,slug)
+    if root is None:
+        if dataset or warm_start: raise ValueError('checkpoint dataset not mounted: '+slug)
+        return None
+    names=('ckpt_best_ema.pt','ckpt_latest.pt') if warm_start else ('ckpt_latest.pt',)
+    for name in names:
+        matches=sorted(p for p in root.rglob(name) if p.is_file())
+        if len(matches)>1: raise ValueError('ambiguous checkpoint: '+name)
+        if matches: return matches[0]
+    if dataset or warm_start: raise ValueError('required checkpoint missing: '+slug)
+    return None
 
 def archive_previews(out,epoch):
     """Keep newest canonical GIFs and contact sheet; archive raw/older previews."""
