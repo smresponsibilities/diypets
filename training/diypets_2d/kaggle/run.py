@@ -23,34 +23,42 @@ def main(payload, config):
         z.extractall(root)
     src=root/'training/diypets_2d'; data=root/'dataset'; sprites=root/'docs/sprites'
     sys.path.insert(0,str(src))
-    from pilot_utils import run_bounded,merge_external,output_budget
+    from pilot_utils import run_bounded,merge_external,output_budget,mounted_dataset,archive_previews
     os.environ['TORCH_HOME']=str(root/'torch_cache')
     def run(*args,until=deadline,env=None):
         run_bounded(args,timeout=until-time.time(),cwd=root,env=env)
     # Complete teacher download before workers start. No CUDA context here.
     run(sys.executable,'-c',"import sys; sys.path.insert(0,"+repr(str(src))+"); from model_pro import DINOv2SemanticBridge; m=DINOv2SemanticBridge(); print('Pretrained DINOv2 cached:',sum(p.numel() for p in m.parameters()),flush=True)",until=min(deadline,time.time()+300))
     # Install export packages before training; no install may consume reserved export time.
-    run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2','onnxconverter-common>=1.14,<2',until=min(deadline,time.time()+300))
+    run(sys.executable,'-m','pip','install','--disable-pip-version-check','onnx>=1.17,<2','onnxruntime>=1.20,<2',until=min(deadline,time.time()+300))
     # External acquisition AND rendering are optional and isolated in a separate
     # process group. A timeout never forces procedural data to be regenerated.
-    deps=root/'cc0deps'; external=root/'external'; env=dict(os.environ)
-    env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
-    env['HOME']=str(root/'external_home'); Path(env['HOME']).mkdir(exist_ok=True)
-    ext_end=min(deadline,time.time()+300)
-    external_ok=False
-    try:
-        run(sys.executable,'-m','pip','install','--disable-pip-version-check','--target',deps,'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6','requests',until=ext_end,env=env)
-        run(sys.executable,'-c',"import bpy, objaverse, gdown; print('Headless Blender',bpy.app.version_string)",until=ext_end,env=env)
-        run(sys.executable,src/'01_build_cc0_dataset.py','--output',external,'--count',0,'--palettes',1,'--external','--registry',src/'asset_registry.json',until=ext_end,env=env)
-        external_ok=True
-    except (subprocess.SubprocessError,OSError) as exc:
-        print('External stage unavailable or exceeded 300s; using procedural-only:',str(exc),flush=True)
-        shutil.rmtree(external,ignore_errors=True)
-    run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1')
-    if external_ok: merge_external(data,external)
-    for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png','source_counts.json'):
-        shutil.copy2(data/name,work/name)
-    print('Dataset source counts:',(data/'source_counts.json').read_text(),flush=True)
+    mounted=mounted_dataset(Path('/kaggle/input/diypets-2d-cc0-dataset'))
+    if mounted is not None:
+        data=mounted
+        print('Verified frozen PR18 dataset mounted:',data,flush=True)
+        for name in ('LICENSE_MANIFEST.json','dataset_index.json','dataset_qa_preview.png'):
+            if (data/name).is_file(): shutil.copy2(data/name,work/name)
+    else:
+        if config.get('dataset'): raise RuntimeError('Requested dataset not mounted; refusing procedural fallback')
+        deps=root/'cc0deps'; external=root/'external'; env=dict(os.environ)
+        env['PYTHONPATH']=str(deps)+os.pathsep+env.get('PYTHONPATH','')
+        env['HOME']=str(root/'external_home'); Path(env['HOME']).mkdir(exist_ok=True)
+        ext_end=min(deadline,time.time()+300)
+        external_ok=False
+        try:
+            run(sys.executable,'-m','pip','install','--disable-pip-version-check','--target',deps,'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6','requests',until=ext_end,env=env)
+            run(sys.executable,'-c',"import bpy, objaverse, gdown; print('Headless Blender',bpy.app.version_string)",until=ext_end,env=env)
+            run(sys.executable,src/'01_build_cc0_dataset.py','--output',external,'--count',0,'--palettes',1,'--external','--registry',src/'asset_registry.json',until=ext_end,env=env)
+            external_ok=True
+        except (subprocess.SubprocessError,OSError) as exc:
+            print('External stage unavailable or exceeded 300s; using procedural-only:',str(exc),flush=True)
+            shutil.rmtree(external,ignore_errors=True)
+        run(sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1')
+        if external_ok: merge_external(data,external)
+        for name in ('LICENSE_MANIFEST.json','dataset_qa_preview.png','source_counts.json'):
+            shutil.copy2(data/name,work/name)
+        print('Dataset source counts:',(data/'source_counts.json').read_text(),flush=True)
     args=[sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',src/'02_train_kaggle.py','--dataset',data,'--sprites',sprites,'--output',work,'--epochs',config['epochs'],'--batch',config['batch'],'--workers',2,'--hours',hours]
     auto=Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt')
     if auto.is_file(): args.extend(['--resume',auto])
@@ -66,6 +74,15 @@ def main(payload, config):
     best=work/'ckpt_best_ema.pt'; latest=work/'ckpt_latest.pt'
     if not latest.is_file(): raise RuntimeError('No completed training checkpoint; do not claim a successful pilot')
     ck=best if best.is_file() else latest
+    # Reserve a bounded final audit BEFORE export, using the exact same EMA checkpoint.
+    try:
+        audit_seconds=min(300,max(0,end-time.time()-300))
+        if audit_seconds<30: raise RuntimeError('insufficient time for final visual audit')
+        run(sys.executable,src/'visual_audit.py','--checkpoint',ck,'--sprites',sprites,'--output',work,'--seconds',audit_seconds,until=min(end-300,time.time()+audit_seconds+30))
+    except (subprocess.SubprocessError,OSError,RuntimeError) as exc:
+        print('Final visual audit incomplete:',str(exc),flush=True)
+        (work/'final_audit_failure.json').write_text(json.dumps({'reason':str(exc)}))
+    archive_previews(work,'final')
     # FP32 is a temporary parity reference; never publish it in /kaggle/working.
     try:
         run(sys.executable,src/'03_export_onnx.py','--checkpoint',ck,'--sprites',sprites,'--output',work,'--fp32-temp',root/'diypets-2d-pro-fp32.onnx',until=end-30)
