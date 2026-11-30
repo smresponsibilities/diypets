@@ -16,6 +16,20 @@ def atomic_npz(path,**kw):
     with tmp.open('wb') as h: np.savez_compressed(h,**kw)
     tmp.replace(path)
 
+ANGLES=(0,12,-12)
+STYLES=('pixel','pixel96','pixel128','cel')
+
+def yaw(points,degrees):
+    theta=np.deg2rad(degrees); c,s=np.cos(theta),np.sin(theta)
+    a=np.asarray(points).copy()
+    x,z=a[...,0].copy(),a[...,2].copy()
+    a[...,0]=c*x+s*z; a[...,2]=-s*x+c*z
+    return a
+
+def projected_joints(points,angle):
+    pts=yaw(points,angle)
+    return [[float((x*72+64)/128),float((112-y*72)/128)] if np.isfinite([x,y,z]).all() else [-1.,-1.] for x,y,z in pts]
+
 def worker(path,record,out):
     from blender_assets import BlenderRig,AnimationOnly
     from blender_cycles import Cycles
@@ -24,21 +38,30 @@ def worker(path,record,out):
     except AnimationOnly as exc: print('SKIP',path,str(exc),flush=True); return
     if len(rig.rest)>18000: raise ValueError('triangle budget exceeded')
     renderer=Cycles()
-    def pose(tr,name):
+    def pose(tr,name,angle):
         if len(tr)>18000: raise ValueError('triangle budget exceeded')
+        tr=[(yaw(v,angle),k,c) for v,k,c in tr]
+        pts=np.concatenate([x[0] for x in tr])
+        if np.max(np.abs(pts[:,0]))> .87: raise ValueError('yaw clips canonical canvas')
         target=out/(name+'.png'); renderer.render(tr,target)
         return dict(v=np.asarray([x[0] for x in tr],np.float32),k=np.asarray([x[1] for x in tr],np.uint8),c=np.asarray([x[2] for x in tr],np.float32))
-    rest=pose(rig.rest,'rest'); torso=pose([x for x in rig.rest if x[1]==1],'torso')
-    atomic_npz(out/'rest.npz',**rest,j=np.asarray(rig.joints))
-    atomic_npz(out/'torso.npz',**torso)
-    for action in ACTIONS:
-        if action not in rig.actions: continue
+    for angle in ANGLES:
+        tag=f'yaw{angle}'
         try:
-            for i,tr in enumerate(rig.cycle(action)):
-                data=pose(tr,f'{action}-{i}'); atomic_npz(out/f'{action}-{i}.npz',**data)
-            (out/(action+'.ready')).touch()
-        except Exception as exc: print('clip rejected',action,exc,flush=True)
-
+            rest=pose(rig.rest,tag+'-rest',angle)
+            torso=pose([x for x in rig.rest if x[1]==1],tag+'-torso',angle)
+            atomic_npz(out/(tag+'-rest.npz'),**rest,j=np.asarray(projected_joints(rig.joints3d,angle)))
+            atomic_npz(out/(tag+'-torso.npz'),**torso)
+        except Exception as exc:
+            print('view rejected',angle,exc,flush=True); continue
+        for action in ACTIONS:
+            if action not in rig.actions: continue
+            try:
+                for i,tr in enumerate(rig.cycle(action)):
+                    name=f'{tag}-{action}-{i}'
+                    data=pose(tr,name,angle); atomic_npz(out/(name+'.npz'),**data)
+                (out/(tag+'-'+action+'.ready')).touch()
+            except Exception as exc: print('clip rejected',angle,action,exc,flush=True)
 
 def base_pose(root,name):
     from blender_assets import raster
@@ -54,7 +77,7 @@ def base_pose(root,name):
     if not len(torso): raise ValueError('missing torso')
     return rgba,parts,112-torso[...,1].mean()*72
 
-def style_pose(base,style,palette):
+def style_pose(base,style,palette,outline=None):
     from audit_gaps import seal_defects
     from scipy.ndimage import binary_erosion
     from PIL import Image
@@ -67,35 +90,47 @@ def style_pose(base,style,palette):
     else: rgba=rgba.copy(); parts=parts.copy()
     fg=parts>0
     if fg.any():
-        pix=rgba[fg,:3][:,[2,0,1] if palette else [0,1,2]]
+        pix=rgba[fg,:3].astype(np.float32)
+        if palette==1: pix=np.clip(pix*np.array([1.13,.93,.76])+np.array([10,5,0]),0,255)
+        if palette==2: pix=np.clip(pix*.76+np.array([14,18,23]),0,255)
+        pix=pix.astype(np.uint8)
         if style=='cel': pix=np.minimum(255,((pix.astype(np.int16)+16)//32)*32).astype(np.uint8)
-        rgba[fg,:3]=np.asarray(Image.fromarray(pix.reshape(1,-1,3)).quantize(colors=7+8*palette,dither=Image.Dither.NONE).convert('RGB')).reshape(-1,3)
-        rgba[fg&~binary_erosion(fg,iterations=1+palette%2),:3]=[25,22,28]
+        rgba[fg,:3]=np.asarray(Image.fromarray(pix.reshape(1,-1,3)).quantize(colors=(10,16,24)[palette]-1,dither=Image.Dither.NONE).convert('RGB')).reshape(-1,3)
+        rgba[fg&~binary_erosion(fg,iterations=outline if outline is not None else 1+palette%2),:3]=[25,22,28]
     return seal_defects(rgba,parts,center)
-def render_asset(path,record,timeout=210,binary=None):
+def render_asset(path,record,timeout=600,binary=None):
     if not binary: raise ValueError('verified Blender CLI required')
     with tempfile.TemporaryDirectory(prefix='diypets-rig-') as d:
         root=Path(d); env=dict(os.environ,CUDA_VISIBLE_DEVICES='',OMP_NUM_THREADS='2',OPENBLAS_NUM_THREADS='2')
         child=subprocess.Popen(command(binary,path,record,root),env=env)
-        end=time.monotonic()+timeout; done=set(); rest=None; torso=None
+        end=time.monotonic()+timeout; done=set(); cache={}; seen=set()
         try:
             while True:
-                for action in ACTIONS:
-                    if action in done or not (root/(action+'.ready')).exists(): continue
-                    done.add(action)
-                    with np.load(root/'rest.npz',allow_pickle=False) as z: joints=z['j'].tolist()
-                    # Rasterize each pose once; style variants reuse exact aligned buffers.
-                    try:
-                        if rest is None: rest=base_pose(root,'rest'); torso=base_pose(root,'torso')
-                        poses=[base_pose(root,f'{action}-{i}') for i in range(8)]
-                    except Exception as exc: print('pose rejected',action,exc,flush=True); continue
-                    for style in ('pixel','pixel96','pixel128','cel'):
-                        for palette in (0,1):
-                            try:
-                                f,m=style_pose(rest,style,palette); t,_=style_pose(torso,style,palette)
-                                frames=[style_pose(pose,style,palette)[0] for pose in poses]
-                                yield action,style+'-'+str(palette),(f,np.concatenate(frames,1),m,joints,t)
-                            except Exception as exc: print('sample rejected',action,style,exc,flush=True)
+                for angle in ANGLES:
+                    tag=f'yaw{angle}'
+                    for action in ACTIONS:
+                        key=(angle,action)
+                        if key in done or not (root/(tag+'-'+action+'.ready')).exists(): continue
+                        done.add(key)
+                        with np.load(root/(tag+'-rest.npz'),allow_pickle=False) as z: joints=z['j'].tolist()
+                        try:
+                            if angle not in cache: cache[angle]=(base_pose(root,tag+'-rest'),base_pose(root,tag+'-torso'))
+                            rest,torso=cache[angle]
+                            poses=[base_pose(root,f'{tag}-{action}-{i}') for i in range(8)]
+                        except Exception as exc: print('pose rejected',angle,action,exc,flush=True); continue
+                        for style in STYLES:
+                            for palette in (0,1,2):
+                                for outline in (1,2):
+                                    try:
+                                        f,m=style_pose(rest,style,palette,outline); t,_=style_pose(torso,style,palette,outline)
+                                        frames=[style_pose(pose,style,palette,outline)[0] for pose in poses]
+                                        strip=np.concatenate(frames,1)
+                                        import hashlib
+                                        digest=hashlib.sha256(strip.tobytes()+m.tobytes()+f.tobytes()).digest()
+                                        if digest in seen: continue
+                                        seen.add(digest)
+                                        yield action,f'{tag}-{style}-coat{palette}-ink{outline}',(f,strip,m,joints,t)
+                                    except Exception as exc: print('sample rejected',action,style,exc,flush=True)
                 if child.poll() is not None: break
                 if time.monotonic()>=end: print('Rig timeout',record['uid'],flush=True); break
                 time.sleep(.15)

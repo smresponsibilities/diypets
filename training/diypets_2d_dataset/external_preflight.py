@@ -16,6 +16,7 @@ def worker(tier,spool,registry_path):
     def report(): atomic_json(spool/'stats.json',stats)
     report(); n=0
     def save(rec,a,style,v):
+        rec=dict(rec,facing='right')
         nonlocal n
         try: validate(v,a,tier=='A')
         except ValueError as e:
@@ -83,7 +84,7 @@ def stop(child):
     except ProcessLookupError: pass
     child.wait(timeout=5)
 
-def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=1800,preflight_only=False):
+def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,preflight_only=False):
     start=time.monotonic(); cutoff=min(deadline,start+preflight_seconds)
     stats={}; children={}; passed=False; result=None
     with tempfile.TemporaryDirectory(prefix='diypets-external-') as tmp:
@@ -112,7 +113,7 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=1800,pre
                 now=time.monotonic()
                 if not passed and (now>=cutoff or all(c.poll() is not None for c in children.values())):
                     break
-                if passed and (now>=min(deadline,start+external_seconds) or all(c.poll() is not None for c in children.values())): break
+                if passed and (now>=min(deadline,start+external_seconds) or all(c.poll() is not None for c in children.values()) or (p.tiers['A']>=3000 and p.tiers['B']>=150)): break
                 time.sleep(.25)
         finally:
             for c in children.values(): stop(c)
@@ -120,6 +121,10 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=1800,pre
         if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
             passed=True
         if not result: result=publish(p,stats,start,'passed' if passed else 'failed')
+        import shutil
+        for name in ('tier_b_rejections.json','tier_b_qa_contact_sheet.png','tier_b_discovery.json'):
+            src=root/'B'/name
+            if src.is_file(): shutil.copyfile(src,p.out/name)
         print('EXTERNAL FINAL '+json.dumps(summary(p,stats,time.monotonic()-start,'passed' if passed else 'failed'),sort_keys=True),flush=True)
         return passed,result
 

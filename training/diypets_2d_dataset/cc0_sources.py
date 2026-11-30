@@ -24,6 +24,7 @@ class Links(HTMLParser):
 
 def get(url,limit=LIMIT):
     if urllib.parse.urlparse(url).scheme!='https': raise ValueError('HTTPS required')
+    if urllib.parse.urlparse(url).hostname in ('drive.google.com','docs.google.com','drive.usercontent.google.com'): raise ValueError('Google Drive banned')
     import requests
     data=bytearray()
     import time
@@ -33,7 +34,7 @@ def get(url,limit=LIMIT):
         if not r.ok:
             print('HTTP MAGIC',url,next(r.iter_content(4),b'')[:4].hex(),flush=True)
             r.raise_for_status()
-        if any(urllib.parse.urlparse(x.url).scheme!='https' for x in [*r.history,r]): raise ValueError('insecure redirect')
+        if any(urllib.parse.urlparse(x.url).scheme!='https' or urllib.parse.urlparse(x.url).hostname in ('drive.google.com','docs.google.com','drive.usercontent.google.com') for x in [*r.history,r]): raise ValueError('insecure or Drive redirect')
         for chunk in r.iter_content(65536):
             if time.monotonic()>deadline: raise TimeoutError('download wall-time limit')
             if not data: print('HTTP MAGIC',url,chunk[:4].hex(),flush=True)
@@ -85,7 +86,7 @@ def discover_objaverse():
     species={'dog','cat','cow','horse','bear','rabbit','sheep','pig','elephant','giraffe','lion','tiger','fox','deer','goat','monkey','zebra','wolf','panda'}
     uids={u for category,values in categories.items() if category.lower().split('(')[0].strip() in species for u in values}
     # Fixed, bounded metadata discovery; no object download before the exact CC0 filter.
-    return {u:'-Y' for u in sorted(uids,key=lambda x:hashlib.sha256(x.encode()).hexdigest())[:768]}
+    return {u:'-Y' for u in sorted(uids,key=lambda x:hashlib.sha256(x.encode()).hexdigest())[:2500]}
 
 def objaverse_assets(root,approved_uids):
     """Only manually reviewed UID candidates; exact license filter BEFORE load_objects."""
@@ -94,10 +95,13 @@ def objaverse_assets(root,approved_uids):
     annotations=objaverse.load_annotations(uids=list(approved_uids))
     accepted={u:a for u,a in annotations.items() if u in approved_uids and objaverse_eligible(a)}
     if not accepted: return
-    accepted=dict(list(sorted(accepted.items()))[:12])
-    paths=objaverse.load_objects(uids=sorted(accepted),download_processes=2)
-    print('Objaverse verified CC0 selected:',len(accepted),'downloaded:',len(paths),flush=True)
-    for uid,p in paths.items():
+    accepted=dict(list(sorted(accepted.items()))[:80])
+    print('Objaverse verified CC0 selected:',len(accepted),flush=True)
+    for uid in sorted(accepted):
+        try: paths=objaverse.load_objects(uids=[uid],download_processes=1)
+        except Exception as exc: print('Objaverse object skipped',uid,str(exc),flush=True); continue
+        if uid not in paths: continue
+        p=paths[uid]
         if uid not in accepted: raise ValueError('unexpected downloaded UID')
         path=Path(p)
         if path.suffix.lower()!='.glb' or path.stat().st_size>LIMIT: continue
@@ -131,10 +135,11 @@ def additional_packs(root,registry):
                 unpack(blob,dest)
                 for z in sorted(dest.rglob('*.zip'))[:8]:
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
-                for path in candidates(dest)[:12]:
+                for path in candidates(dest)[:int(entry.get('max_models',80))]:
                     if path.stat().st_size>LIMIT: continue
                     try: dependencies=gltf_dependencies(path,dest)
                     except ValueError as exc: print('Unsafe glTF rejected',path,exc,flush=True); continue
+                    print('RIG CANDIDATE',page,path.relative_to(dest).as_posix(),flush=True)
                     yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,embedded_license_sha256=embedded_license,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
                 if candidates(dest): break
         except Exception as exc: print('Pack rejected',page,exc,flush=True)

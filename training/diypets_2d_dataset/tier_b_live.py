@@ -48,7 +48,12 @@ def explicit(im,w,h,row,count=None):
     frames=slice_sheet(im,w,h,row)
     if count is not None and len(frames)!=count: raise ValueError(f'expected {count} frames, got {len(frames)}')
     return frames
-def values(frames,action):
+def canonical_frames(frames,facing):
+    if facing not in ('left','right'): raise ValueError('unverified source facing; review before admission')
+    return [np.ascontiguousarray(f[:,::-1] if facing=='left' else f) for f in frames]
+
+def values(frames,action,facing='right'):
+    frames=canonical_frames(frames,facing)
     # Every original phase must pass QA, including phases skipped by 8-frame sampling.
     out,_,scale=union_place(frames,action)
     if all(np.array_equal(frames[0],f) for f in frames[1:]): raise ValueError('static repeated frames')
@@ -88,14 +93,20 @@ class Report:
                 bg=Image.new('RGB',(80,72),(200,200,200)); bg.paste(f,((80-f.width)//2,(72-f.height)//2),f)
                 im.paste(bg,(6+j*96,y+20))
         im.save(self.root/'tier_b_qa_contact_sheet.png')
+def e_facing(entry,identity,name):
+    if name in entry.get('facing_by_member',{}): return entry['facing_by_member'][name]
+    species=identity.removeprefix('scratchio-')
+    return entry.get('facing_by_identity',{}).get(species,entry.get('facing'))
+
 def accepted_sources(report=None,inventory=False,discover=True):
     manifest=json.loads(MANIFEST.read_text()); seen=set()
     def candidate(entry,identity,action,name,frames,source_sha,evidence):
         try:
-            v=values(frames,action); digest=sha(v[1].tobytes()); shape=sequence_hash(v)
+            facing=e_facing(entry,identity,name)
+            v=values(frames,action,facing); digest=sha(v[1].tobytes()); shape=sequence_hash(v)
             if digest in seen or shape in seen: raise ValueError('duplicate content/silhouette')
             seen.update((digest,shape))
-            rec=dict(uid='tier-b:'+sha((entry['url']+'#'+name).encode()),identity=identity,url=entry['url'],member=name,license='CC0-1.0',license_url=entry['page'],license_evidence_sha256=evidence,sha256=source_sha,sequence_sha256=digest,silhouette_sha256=shape)
+            rec=dict(uid='tier-b:'+sha((entry['url']+'#'+name).encode()),identity=identity,facing='right',source_facing=facing,url=entry['url'],member=name,license='CC0-1.0',license_url=entry['page'],license_evidence_sha256=evidence,sha256=source_sha,sequence_sha256=digest,silhouette_sha256=shape)
             if report: report.add(identity,action,name,'accepted',frames=[v[1][:,128*i:128*(i+1)] for i in range(8)])
             yield rec,action,'native',v
         except ValueError as e:

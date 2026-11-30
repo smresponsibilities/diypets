@@ -24,3 +24,5 @@ Rectangular single-action sheets: enumerate horizontal/vertical uniform grids, r
 Tier B uses explicit source manifest, exact SHA-256 and CC0 publisher links, /tmp cache, separate live gate (6 unique sequences / 3 identities), no binary assets in git. Unpinned inventory is diagnostic only and cannot pass. Normalization rejects opaque raw cells (<5% transparent perimeter), checks all original phases, and deduplicates palette-independent silhouette loops.
 
 Manifest SHA-256 values captured from the actual CI inventory (all sources and 7,302 metadata rows); native 1x animated GIFs decoded using PIL's compositor. Sit transition and ambiguous jump/fall rows held out. Oversized separate PNG sources are rejected without fractional scaling.
+
+Dataset v2: verified facing per Tier B source/identity, canonical horizontal flip before normalization; unknown facing is held out. Tier A yaw 0/+12/-12 uses real geometry and aligned Cycles, masks, 3D projected joints, four styles, three coats and two outlines. Full runs with fewer than 1500 A or 60 B remain non-freezable. Targets are not guaranteed by the six-sample live smoke gate. No Drive redirects.

@@ -167,13 +167,14 @@ class BlenderRig:
             rest=self.triangles(); points=np.concatenate([v for v,k,c in rest]); lo=points.min(0); hi=points.max(0)
             self.origin=np.array([(lo[0]+hi[0])/2,lo[1],0])
         self.rest=self.normalize(rest)
-        j=[]
+        j=[]; j3=[]
         for k in range(1,10):
             pts=[v for name,v in bones.items() if self.roles.get(name)==k]
-            if not pts: j.append([-1.,-1.]); continue
-            x,y,_=(np.mean(pts,axis=0)-self.origin)/self.height
+            if not pts: j.append([-1.,-1.]); j3.append([float('nan')]*3); continue
+            x,y,z=(np.mean(pts,axis=0)-self.origin)/self.height
             j.append([float((x*72+64)/128),float((112-y*72)/128)])
-        self.joints=j
+            j3.append([float(x),float(y),float(z)])
+        self.joints=j; self.joints3d=np.asarray(j3)
         self.frames={}
     def pose(self,name,phase):
         action=self.actions[name]; ad=self.rig.animation_data; ad.action=action

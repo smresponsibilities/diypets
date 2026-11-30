@@ -150,6 +150,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(sequence_hash(v),sequence_hash((recolor[:,:128],recolor,None,None,None)))
         a=np.full((32,32,4),255,np.uint8); a[16,16]=0
         with self.assertRaises(ValueError): raw_alpha_check(a)
+    def test_canonical_facing_and_yaw(self):
+        from tier_b_live import canonical_frames,values
+        from blender_render_cc0 import yaw,projected_joints
+        a=np.zeros((4,16,20,4),np.uint8)
+        for i in range(4):
+            a[i,5:13,3+i%2:12+i%2]=[170,90,60,255]
+            a[i,4:7,3+i%2:6+i%2]=[220,190,130,255]
+        orig=[f.copy() for f in a]
+        flipped=canonical_frames(orig,'left')
+        np.testing.assert_array_equal(flipped[0],orig[0][:,::-1])
+        left=values(orig,'walk','left'); right=values(flipped,'walk','right')
+        np.testing.assert_array_equal(left[1],right[1])
+        self.assertEqual([int(np.where(left[1][:,128*i:128*(i+1),3])[0].max()) for i in range(8)],[126]*8)
+        with self.assertRaises(ValueError): canonical_frames(orig,None)
+        v=np.array([[1.,.5,0.]])
+        self.assertAlmostEqual(yaw(v,12)[0,1],.5)
+        self.assertGreater(projected_joints(v,12)[0][0],.5)
     def test_role_fallback(self):
         from blender_assets import resolve_roles
         bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}

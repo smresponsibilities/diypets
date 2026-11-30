@@ -73,10 +73,12 @@ class Packer:
         try: validate(v,a,tier!='B')
         except ValueError as e:
             self.rejected[tier+': '+str(e)]+=1; return False
+        if tier=='B' and rec.get('identity') and rec.get('facing')!='right': raise ValueError('Tier B facing must be canonical right')
+        rec=dict(rec,facing='right')
         uid=rec['uid']
         old=self.assets.get(uid)
         if old is not None and any(old.get(k)!=rec.get(k) for k in ('sha256','url','license')): raise ValueError('UID collision')
-        meta=dict(uid=uid,tier=tier,action=ACTIONS.index(a),action_name=a,style=style,**{k:tier!='B' for k in FLAGS})
+        meta=dict(uid=uid,tier=tier,facing='right',action=ACTIONS.index(a),action_name=a,style=style,**{k:tier!='B' for k in FLAGS})
         members=payload(v,meta)
         size=sum(512+((len(b)+511)//512)*512 for b in members.values())
         if self.bytes+size+10_000_000>=CAP: raise RuntimeError('15GB output budget exceeded')
@@ -107,7 +109,7 @@ class Packer:
         if not self.n and status=='complete': raise RuntimeError('no accepted samples')
         self.preview()
         (self.out/'LICENSE_MANIFEST.json').write_bytes(js(dict(license='CC0-1.0',assets=list(self.assets.values()))))
-        index=dict(schema_version=1,status=status,preflight=preflight,ready_to_freeze=status=='complete' and strict,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
+        index=dict(schema_version=1,dataset_version=2,status=status,preflight=preflight,ready_to_freeze=status=='complete' and strict,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
         for p in sorted(self.out.glob('shard_*.tar')):
             with p.open('rb') as h: digest=hashlib.file_digest(h,'sha256').hexdigest()
             index['shards'].append(dict(name=p.name,bytes=p.stat().st_size,sha256=digest))
@@ -130,7 +132,7 @@ class Packer:
             pool=self.previews[t]
             for row,(a,s) in enumerate(pool[:3]):
                 sheet.paste(tile(s[:,512:640]),(col*512,row*540+28))
-                d.text((col*512+8,row*540+7),f'Tier {t} | {a}',fill='white')
+                d.text((col*512+8,row*540+7),f'Tier {t} | {a} | +X (right)',fill='white')
             chosen.extend((t,a,s) for a,s in pool)
         sheet.save(self.out/'dataset_qa_preview.png')
         with zipfile.ZipFile(self.out/'dataset_qa_gifs.zip','w',zipfile.ZIP_DEFLATED) as z:
@@ -180,6 +182,8 @@ def build(out,count=2000,shards=24,offline=False,registry_path=None,live_preflig
             if status=='procedural_qa_incomplete': raise RuntimeError(f'only {accepted}/{count} procedural identities passed QA')
             print('SESSION TIME GUARD: partial dataset finalized; inspect index before freeze',flush=True)
             return index
+        if not offline and (p.tiers['A']<1500 or p.tiers['B']<60):
+            return p.finish(strict=False,status='external_scale_shortfall',preflight=preflight)
         return p.finish(strict=not offline,status='complete',preflight=preflight)
     except Exception:
         # Preserve all complete samples and provenance even on source failures.

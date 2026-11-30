@@ -13,34 +13,28 @@
       "forward": "-Y"
     },
     {
-      "page": "https://opengameart.org/content/animated-characters-1",
-      "filename": "kenney_animated-characters-1.zip",
-      "forward": "-Y"
+      "page": "https://opengameart.org/content/lowpoly-animated-monsters",
+      "filename": "Animated Monster Pack by @Quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
     },
     {
-      "page": "https://opengameart.org/content/animated-characters-2",
-      "filename": "kenney_animated-characters-2.zip",
-      "forward": "-Y"
+      "page": "https://opengameart.org/content/textured-cute-monster-pack",
+      "filename": "cute_animated_monsters_-_aug_2020.zip",
+      "forward": "-Y",
+      "max_models": 80
     },
     {
-      "page": "https://opengameart.org/content/animated-characters-3",
-      "filename": "kenney_animated-characters-3.zip",
-      "forward": "-Y"
+      "page": "https://opengameart.org/content/5-low-poly-animals",
+      "filename": "Animals Pack by Quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
     },
     {
-      "page": "https://kenney.nl/assets/animated-characters-retro",
-      "url": "https://kenney.nl/media/pages/assets/animated-characters-retro/93305a3c49-1774772819/kenney_animated-characters-retro.zip",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kenney.nl/assets/animated-characters-protagonists",
-      "url": "https://kenney.nl/media/pages/assets/animated-characters-protagonists/608191acc4-1774773108/kenney_animated-characters-protagonists.zip",
-      "forward": "-Y"
-    },
-    {
-      "page": "https://kenney.nl/assets/animated-characters-survivors",
-      "url": "https://kenney.nl/media/pages/assets/animated-characters-survivors/27b16052a7-1774772958/kenney_animated-characters-survivors.zip",
-      "forward": "-Y"
+      "page": "https://opengameart.org/content/animated-characters-pack",
+      "filename": "ultimate_animated_character_pack_by_quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
     }
   ],
   "sprite_packs": [
@@ -76,5 +70,9 @@
       "page": "https://kenney.nl/assets/toon-characters",
       "url": "https://kenney.nl/media/pages/assets/toon-characters/4e8a6e4e53-1774770819/kenney_toon-characters.zip"
     }
-  ]
+  ],
+  "v2_targets": {
+    "tier_a": 1500,
+    "tier_b": 60
+  }
 }

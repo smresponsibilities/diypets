@@ -53,7 +53,7 @@ def slice_sheet(im,width=None,height=None,row=0):
     if len(frames)<2 or any(not f[...,3].any() for f in frames): raise ValueError('empty or interior blank frame')
     return frames
 
-def candidate_grid(im,action):
+def candidate_grid(im,action,return_layout=False):
     """A single-action strip may have rectangular cells, or be vertical.
     Evaluate all original phases, never crop around each frame independently.
     Refuse grids with foreground touching an internal cut or multiple islands.
@@ -93,7 +93,7 @@ def candidate_grid(im,action):
     if len(candidates)!=1: raise ValueError(f'ambiguous/invalid rectangular grid {w}x{h}: {[(v,c,len(f)) for v,c,f,_ in candidates]}')
     vertical,cell,frames,placed=candidates[0]
     print('Verified rectangular sprite grid',w,h,'vertical' if vertical else 'horizontal','cell',cell,'phases',len(frames),flush=True)
-    return placed
+    return (frames,dict(cell_width=im.width if vertical else cell,cell_height=cell if vertical else im.height,vertical=vertical,frame_count=len(frames))) if return_layout else placed
 
 def from_png(data,entry):
     im=Image.open(io.BytesIO(data))

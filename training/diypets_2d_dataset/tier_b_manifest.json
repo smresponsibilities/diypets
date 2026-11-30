@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "metadata": {
     "url": "https://huggingface.co/datasets/nyuuzyou/OpenGameArt-CC0/resolve/9c26738cbece58950c8208debb0d3f257fa7c975/2D_Art.jsonl.zst",
     "sha256": "18ddbb500576cce577a974ab0d5e5e5de78127cd061cf439a0e6b34e6b1be7e4"
@@ -69,6 +69,10 @@
           "run": 6,
           "walk": 8
         }
+      },
+      "facing": null,
+      "facing_by_identity": {
+        "Rabbit": "left"
       }
     },
     {
@@ -108,7 +112,8 @@
           "idle",
           4
         ]
-      ]
+      ],
+      "facing": "left"
     },
     {
       "id": "jason-white_0",
@@ -144,7 +149,8 @@
         16,
         16
       ],
-      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
+      "note": "Visual v1 QA confirms right-facing. Unverified row 3 excluded; coats share identity.",
+      "facing": "right"
     },
     {
       "id": "jason-black_0",
@@ -180,7 +186,8 @@
         16,
         16
       ],
-      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
+      "note": "Visual v1 QA confirms right-facing. Unverified row 3 excluded; coats share identity.",
+      "facing": "right"
     },
     {
       "id": "jason-brown",
@@ -216,7 +223,8 @@
         16,
         16
       ],
-      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
+      "note": "Visual v1 QA confirms right-facing. Unverified row 3 excluded; coats share identity.",
+      "facing": "right"
     },
     {
       "id": "alizard-run",
@@ -231,7 +239,8 @@
         66
       ],
       "action": "run",
-      "count": 5
+      "count": 5,
+      "facing": null
     },
     {
       "id": "alizard-jump",
@@ -246,7 +255,8 @@
         66
       ],
       "action": "hop",
-      "count": 4
+      "count": 4,
+      "facing": null
     },
     {
       "id": "alizard-tail",
@@ -261,7 +271,8 @@
         66
       ],
       "action": "idle",
-      "count": 2
+      "count": 2,
+      "facing": null
     },
     {
       "id": "alizard-sit",
@@ -276,7 +287,8 @@
         66
       ],
       "action": "sit",
-      "count": 4
+      "count": 4,
+      "facing": null
     },
     {
       "id": "shepardskin",
@@ -294,7 +306,8 @@
         "dog/dog_stand_barkx1.gif": "pet_react",
         "dog/dog_stand_lookx1.gif": "idle",
         "dog/dog_walkx1.gif": "walk"
-      }
+      },
+      "facing": null
     },
     {
       "id": "pzuh",
@@ -308,7 +321,7 @@
         "cat",
         "dog"
       ],
-      "frame_pattern": "^(Idle|Walk|Run|Jump) \\\\((\\\\d+)\\\\)\\\\.png$",
+      "frame_pattern": "^(Idle|Walk|Run|Jump) \\((\\d+)\\)\\.png$",
       "frame_counts": {
         "Idle": 10,
         "Walk": 10,
@@ -324,7 +337,8 @@
           547,
           481
         ]
-      }
+      },
+      "facing": null
     }
   ]
 }
