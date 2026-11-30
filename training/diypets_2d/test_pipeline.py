@@ -17,7 +17,7 @@ def test_sample_contract_and_determinism():
         assert np.asarray(j).shape==(9,2) and np.isfinite(j).all()
         assert (np.asarray(j)>=0).all() and (np.asarray(j)<=1).all()
         assert torso.shape==f.shape and torso[:,:,3].any()
-        assert not np.array_equal(s[:,:128],s[:,512:640])
+        assert not np.array_equal(s[:,:128],s[:,384:512])
         assert (f[f[:,:,3]==0,:3]==0).all()
 
 def test_dataset_manifest_and_tar(tmp_path):
@@ -31,7 +31,7 @@ def test_dataset_manifest_and_tar(tmp_path):
                 assert np.asarray(Image.open(io.BytesIO(tar.extractfile(f).read()))).max()<=9
     a,b=t.Sprites(tmp_path),t.Sprites(tmp_path,True)
     assert {m['uid'] for _,_,m in a.items}.isdisjoint({m['uid'] for _,_,m in b.items})
-    assert len(a)+len(b)==108
+    assert len(a)+len(b)==12*len(d.ACTIONS)*len(d.STYLES)
 
 def test_invariants():
     f=torch.zeros(2,4,128,128); f[:,3,20:30,20:30]=1; f[:,3,22:25,22:25]=0
@@ -40,7 +40,7 @@ def test_invariants():
 
 def test_model_contract_and_periodicity():
     torch.set_num_threads(2); torch.manual_seed(1); m=DIYPets2DNet().eval()
-    assert 14_000_000<sum(p.numel() for p in m.parameters())<16_000_000
+    assert 11_000_000<sum(p.numel() for p in m.parameters())<14_000_000
     r=coordinates(torch.rand(1,4,128,128)); a=torch.tensor([0])
     with torch.no_grad():
         x=m(r,a,torch.tensor([0.])); y=m(r,a,torch.tensor([1.]))
@@ -95,7 +95,17 @@ def test_gap_classification_threshold_and_anatomy():
 def test_gap_audit_preview(tmp_path):
     from audit_gaps import audit
     report=audit(tmp_path,count=8)
-    assert report['totals']['frames']==8*3*8
+    assert report['totals']['frames']==8*len(d.ACTIONS)*8
     assert report['totals']['enclosed_components']==report['totals']['legitimate_arches']+report['totals']['unwanted_holes']
     assert Image.open(tmp_path/'dataset_qa_preview.png').size==(512,2560)
     assert json.loads((tmp_path/'gap_audit.json').read_text())==report
+
+def test_seal_defects_preserves_arch():
+    from audit_gaps import seal_defects, classify_gaps
+    m=np.zeros((24,24),np.uint8); m[10:16,5:12]=5; m[10:16,10:12]=7; m[11:14,6:10]=0
+    m[2:8,5:12]=2; m[4,7]=0
+    rgba=np.repeat((m!=0)[:,:,None].astype(np.uint8)*255,4,axis=2)
+    r,labels=seal_defects(rgba,m,9)
+    assert labels[4,7]==2 and r[4,7,3]==255
+    assert np.array_equal(labels[11:14,6:10],m[11:14,6:10])
+    assert classify_gaps(labels,9)['unwanted_holes']==0
