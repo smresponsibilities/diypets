@@ -1,57 +1,108 @@
-"""Opset-17 export and strict CPU ONNX Runtime parity gate."""
-import argparse, json
+"""ONNX export: strict measured parity, mixed-precision INT8 candidates."""
+import argparse, json, hashlib
 from pathlib import Path
 import numpy as np
 import torch
-from model import DIYPets2DNet,coordinates
+from model import DIYPets2DNet,coordinates,ACTIONS
 
 def cases(sprites=None):
     generator=torch.Generator().manual_seed(42)
     for batch in (1,2):
         r=torch.rand(batch,4,128,128,generator=generator)
         r[:,3]=(r[:,3]>.7).float()
-        yield coordinates(r),torch.arange(batch)%3,torch.linspace(0,.875,batch)
+        yield coordinates(r),torch.arange(batch)%len(ACTIONS),torch.linspace(0,.875,batch)
     r=torch.zeros(3,4,128,128); r[:,:,22:108,20:105]=1
     yield coordinates(r),torch.arange(3),torch.tensor([0.,.375,.875])
     if sprites:
         import importlib
         sprite_frame=importlib.import_module('02_train_kaggle').sprite_frame
-        for name in ('polar_bear','highland_cow'):
-            r=sprite_frame(Path(sprites)/(name+'.png'))[None].repeat(3,1,1,1)
-            yield coordinates(r),torch.arange(3),torch.tensor([0.,.375,.875])
+        for path in sorted(Path(sprites).glob('*.png')):
+            r=sprite_frame(path)[None].repeat(len(ACTIONS),1,1,1)
+            yield coordinates(r),torch.arange(len(ACTIONS)),torch.linspace(0,.875,len(ACTIONS))
+
+def weight_qdq(src,dst,deep_only):
+    """Actual per-output-channel INT8 stored weights; FP32 activations.
+    Keeping activation quantization out of flow reconstruction avoids error
+    amplification through grid sampling. This is not full integer inference."""
+    import onnx
+    from onnx import numpy_helper,helper
+    m=onnx.load(str(src)); inits={x.name:x for x in m.graph.initializer}
+    selected={}
+    for n in m.graph.node:
+        if n.op_type not in ('MatMul','Gemm','Conv') or len(n.input)<2: continue
+        w=n.input[1]
+        if w not in inits: continue
+        a=numpy_helper.to_array(inits[w])
+        if a.dtype!=np.float32 or a.size<4096: continue
+        if deep_only and not any(x in n.name for x in ('/enc.3/','/enc.2/','/dec.2/','/down.2/')): continue
+        if any(x in n.name for x in ('frame_head','parts_head','torso_head','film','condition','attn')): continue
+        axis=1 if n.op_type=='MatMul' else 0
+        if n.op_type=='Gemm' and not any(x.name=='transB' and x.i for x in n.attribute): axis=1
+        if w in selected and selected[w]!=axis: continue
+        selected[w]=axis
+    prefix=[]
+    for name,axis in selected.items():
+        a=numpy_helper.to_array(inits[name]); axes=tuple(i for i in range(a.ndim) if i!=axis)
+        scale=np.maximum(np.max(np.abs(a),axis=axes)/127,1e-12).astype(np.float32)
+        shape=[1]*a.ndim; shape[axis]=len(scale)
+        q=np.clip(np.rint(a/scale.reshape(shape)),-127,127).astype(np.int8)
+        m.graph.initializer.remove(inits[name])
+        m.graph.initializer.extend([numpy_helper.from_array(q,name+'.int8'),numpy_helper.from_array(scale,name+'.scale'),numpy_helper.from_array(np.zeros_like(scale,dtype=np.int8),name+'.zero')])
+        prefix.append(helper.make_node('DequantizeLinear',[name+'.int8',name+'.scale',name+'.zero'],[name],axis=axis,name=name+'.dequant'))
+    old=list(m.graph.node); del m.graph.node[:]; m.graph.node.extend(prefix+old)
+    onnx.checker.check_model(m); onnx.save(m,str(dst))
+    return len(selected)
 
 def export(checkpoint,output,sprites=None):
     import onnx
     import onnxruntime as ort
     from onnxruntime.quantization import quantize_dynamic,QuantType
+    from onnxconverter_common.float16 import convert_float_to_float16
     torch.set_num_threads(2); torch.manual_seed(7)
     m=DIYPets2DNet().eval()
-    if checkpoint: m.load_state_dict(torch.load(checkpoint,map_location='cpu',weights_only=True)['model'])
+    if checkpoint:
+        ck=torch.load(checkpoint,map_location='cpu',weights_only=True); m.load_state_dict(ck.get('ema',ck['model']))
     out=Path(output); out.mkdir(parents=True,exist_ok=True)
-    fp=out/'diypets-2d-v1.onnx'; quant=out/'diypets-2d-v1-int8.onnx'
+    fp=out/'diypets-2d-v1.onnx'; half=out/'diypets-2d-v1-fp16.onnx'; quant=out/'diypets-2d-v1-int8.onnx'
     names=['sprite','action_id','phase']; outputs=['frame_rgba','part_logits','joint_heatmaps','torso_rgba']
     args=next(cases())
     with torch.no_grad():
         torch.onnx.export(m,args,str(fp),input_names=names,output_names=outputs,dynamic_axes={n:{0:'batch'} for n in names+outputs},opset_version=17,dynamo=False)
     onnx.checker.check_model(str(fp))
-    # ConvInteger lacks portable CPU kernels; the ConvNeXt pointwise matrices carry most weights.
-    quantize_dynamic(str(fp),str(quant),per_channel=True,weight_type=QuantType.QInt8,op_types_to_quantize=['MatMul','Gemm'],extra_options={'MatMulConstBOnly':True})
-    onnx.checker.check_model(str(quant))
+    fp16=convert_float_to_float16(onnx.load(str(fp)),keep_io_types=True)
+    onnx.checker.check_model(fp16); onnx.save(fp16,str(half))
     options=ort.SessionOptions(); options.intra_op_num_threads=2; options.inter_op_num_threads=1
-    sessions=[ort.InferenceSession(str(x),sess_options=options,providers=['CPUExecutionProvider']) for x in (fp,quant)]
-    diffs=np.zeros((2,4))
+    fixtures=[]
     with torch.no_grad():
         for args in cases(sprites):
-            expected=[x.numpy() for x in m(*args)]; feed={n:x.numpy() for n,x in zip(names,args)}
-            for i,session in enumerate(sessions):
-                actual=session.run(outputs,feed)
-                for j,(a,b) in enumerate(zip(expected,actual)):
-                    if a.shape!=b.shape or not np.isfinite(b).all(): raise RuntimeError('invalid ONNX result')
-                    diffs[i,j]=max(diffs[i,j],float(np.max(np.abs(a-b))))
-    report={'params':sum(p.numel() for p in m.parameters()),'fp32_bytes':fp.stat().st_size,'int8_bytes':quant.stat().st_size,'fp32_max_abs_by_head':dict(zip(outputs,diffs[0].tolist())),'int8_max_abs_by_head':dict(zip(outputs,diffs[1].tolist()))}
+            fixtures.append(({n:x.numpy() for n,x in zip(names,args)},[x.numpy() for x in m(*args)]))
+    def measure(path):
+        session=ort.InferenceSession(str(path),sess_options=options,providers=['CPUExecutionProvider']); diffs=np.zeros(4)
+        for feed,expected in fixtures:
+            for j,(a,b) in enumerate(zip(expected,session.run(outputs,feed))):
+                if a.shape!=b.shape or not np.isfinite(b).all(): raise RuntimeError('invalid ONNX result')
+                diffs[j]=max(diffs[j],float(np.max(np.abs(a-b))))
+        return dict(zip(outputs,diffs.tolist()))
+    fp_error=measure(fp); attempts=[]; selected=None
+    # The original run met size but failed RGBA parity. Test dynamic first,
+    # then weight-only QDQ with protected shallow/flow-sensitive layers.
+    for mode in ('dynamic','deep_weight_qdq','all_weight_qdq'):
+        candidate=out/('candidate-'+mode+'.onnx')
+        try:
+            if mode=='dynamic':
+                quantize_dynamic(str(fp),str(candidate),per_channel=True,weight_type=QuantType.QInt8,op_types_to_quantize=['MatMul','Gemm'],extra_options={'MatMulConstBOnly':True})
+                n=None
+            else: n=weight_qdq(fp,candidate,mode=='deep_weight_qdq')
+            onnx.checker.check_model(str(candidate)); error=measure(candidate); size=candidate.stat().st_size
+            entry=dict(mode=mode,bytes=size,max_abs_by_head=error,quantized_weight_tensors=n); attempts.append(entry); print(json.dumps(entry),flush=True)
+            if max(error.values())<1e-2 and size<30_000_000:
+                candidate.replace(quant); selected=entry; break
+        except Exception as exc:
+            attempts.append(dict(mode=mode,error=str(exc))); print(mode,str(exc),flush=True)
+        finally: candidate.unlink(missing_ok=True)
+    report=dict(params=sum(p.numel() for p in m.parameters()),fp32_bytes=fp.stat().st_size,fp16_bytes=half.stat().st_size,fp32_max_abs_by_head=fp_error,int8=selected,attempts=attempts,weights='ema' if checkpoint else 'random_smoke')
     (out/'onnx_parity.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report),flush=True)
-    if diffs[0].max()>=1e-4 or diffs[1].max()>=1e-2 or quant.stat().st_size>=30_000_000:
-        raise RuntimeError('ONNX parity or size target failed; do not release these weights')
+    if max(fp_error.values())>=1e-4 or selected is None: raise RuntimeError('ONNX parity or size target failed; do not release these weights')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('--checkpoint'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites'); p.add_argument('--smoke-test',action='store_true'); a=p.parse_args()
