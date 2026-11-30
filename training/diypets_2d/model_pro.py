@@ -135,10 +135,10 @@ def composite_warp(ref_rgba,flow,synth,gate,warp_mode='bilinear'):
     warp=F.grid_sample(premul,grid,mode=warp_mode,padding_mode='zeros',align_corners=True)
     direct=(synth.float()+1)*.5; direct=torch.cat((direct[:,:3]*direct[:,3:4],direct[:,3:4]),1)
     blend=gate.float()*warp+(1-gate.float())*direct; a=blend[:,3:4]
-    # No discontinuous Where at alpha=1e-4 and no 10,000x amplification.
-    # RGB remains exact straight alpha above 1%; only almost invisible
-    # RGB fades continuously to zero beneath that floor.
-    rgb=blend[:,:3]/a.clamp_min(.01)
+    # Limit amplification to 16x (old discontinuity amplified up to 10,000x).
+    # Straight RGB is unchanged for alpha >= 1/16. Below it, fade RGB
+    # continuously to black while preserving alpha, including transparent edges.
+    rgb=blend[:,:3]/a.clamp_min(.0625)
     return torch.cat((rgb,a),1)*2-1
 
 class FlowGuidedPixelHead(nn.Module):
