@@ -66,4 +66,5 @@ def test_triangle_occlusion_and_hidden_torso():
     t,tm=raster([(a,1,np.array([1.,0,0])),(front,5,np.array([0.,1,0]))],'cel',torso_only=True)
     assert np.all(m[m>0]==5) and np.all(tm[tm>0]==1)
     assert np.array_equal(f[:,:,3],t[:,:,3]) and np.any(t[:,:,3])
-    assert role('RearLeg.L',np.array([-.2,.2,.1]),np.zeros(3),1)==7
+    label=role('RearLeg.L',np.array([-.2,.2,.1]),np.zeros(3),1)
+    assert type(label) is int and label==7
