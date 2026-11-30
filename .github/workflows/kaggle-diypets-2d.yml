@@ -34,19 +34,28 @@ on:
         type: number
         default: 0
       training_dataset:
-        description: Optional frozen CC0 dataset owner/diypets-2d-cc0-dataset
+        description: Frozen CC0 dataset owner/diypets-2d-cc0-dataset (required unless procedural opt-in)
         type: string
         default: ''
       max_session_hours:
         description: Pilot wall-clock budget (0.5 to 10.5 hours)
         type: number
-        default: 3.0
+        default: 0
       warm_start:
-        description: Reset training schedule and initialize from attached EMA (new dataset only)
+        description: Explicit EMA warm start or exact resume (inherit uses repository variable)
+        type: choice
+        options: [inherit, 'true', 'false']
+        default: inherit
+      allow_procedural_only:
+        description: Explicitly allow inline generation WITHOUT a training dataset (manual dispatch only)
+        type: boolean
+        default: false
+      fresh_start:
+        description: Explicitly train from scratch WITHOUT a checkpoint dataset (manual dispatch only)
         type: boolean
         default: false
       resume_dataset:
-        description: Optional private Kaggle dataset owner/slug with ckpt_latest.pt
+        description: Private checkpoint dataset owner/slug (required unless fresh start)
         type: string
         default: ''
 permissions:
@@ -103,13 +112,14 @@ jobs:
           kaggle --version
       - name: Test self-contained kernel bundle
         run: |
-          python training/diypets_2d/kaggle/build_kernel.py --username ci-test
+          python training/diypets_2d/kaggle/build_kernel.py --username ci-test --training-dataset ci-test/diypets-2d-cc0-dataset --resume-dataset ci-test/diypets-2d-pilot-v1 --warm-start --hours 10.5
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset ci-test/diypets-2d-cc0-dataset --resume-dataset ci-test/diypets-2d-pilot-v1 --warm-start true --hours 10.5
           python -m py_compile training/diypets_2d/kaggle/run.py
           python -c "import json; assert json.load(open('training/diypets_2d/kaggle/kernel-metadata.json'))['id'] == 'ci-test/diypets-2d-train'"
   launch-kaggle:
     if: >-
       (github.event_name == 'workflow_dispatch' &&
-       (github.ref_name == 'feat/diypets-2d-model' || github.ref_name == 'main')) ||
+       github.ref_name == 'feat/diypets-2d-model') ||
       (github.event_name == 'pull_request' &&
        github.event.action == 'labeled' &&
        github.event.label.name == 'run-kaggle' &&
@@ -135,8 +145,10 @@ jobs:
           EPOCHS: ${{ inputs.epochs || 80 }}
           IDENTITIES: ${{ inputs.identities || 1200 }}
           BATCH: ${{ inputs.batch || 16 }}
-          MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || 3.0 }}
-          WARM_START: ${{ inputs.warm_start || vars.DIYPETS_WARM_START || 'false' }}
+          MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || '' }}
+          WARM_START: ${{ (inputs.warm_start != 'inherit' && inputs.warm_start) || vars.DIYPETS_WARM_START || '' }}
+          ALLOW_PROCEDURAL_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_procedural_only || false }}
+          FRESH_START: ${{ github.event_name == 'workflow_dispatch' && inputs.fresh_start || false }}
           TIER_WEIGHTS: ${{ inputs.tier_weights || vars.DIYPETS_TIER_WEIGHTS || 'A=0.35,B=0.15,C=0.50' }}
           TIER_REPEAT_CAP: ${{ inputs.tier_repeat_cap || vars.DIYPETS_TIER_REPEAT_CAP || 20 }}
           MICRO_BATCH: ${{ inputs.microbatch || vars.DIYPETS_MICROBATCH || 8 }}
@@ -149,11 +161,19 @@ jobs:
             echo "::error::Missing KAGGLE_USERNAME or KAGGLE_API_TOKEN repository secret"
             exit 1
           fi
+          # Reject missing launch settings before installing Kaggle or submitting anything.
+          if [[ -z "$TRAINING_DATASET" && "$ALLOW_PROCEDURAL_ONLY" != "true" ]]; then echo '::error::Set repository variable DIYPETS_TRAINING_DATASET (or explicit manual procedural opt-in)'; exit 1; fi
+          if [[ -z "$RESUME_DATASET" && "$FRESH_START" != "true" ]]; then echo '::error::Set repository variable DIYPETS_RESUME_DATASET (or explicit manual fresh start)'; exit 1; fi
+          if [[ "$WARM_START" != "true" && "$WARM_START" != "false" ]]; then echo '::error::Set repository variable DIYPETS_WARM_START to true or false'; exit 1; fi
+          if [[ -z "$MAX_SESSION_HOURS" ]]; then echo '::error::Set repository variable MAX_SESSION_HOURS explicitly'; exit 1; fi
+          EXTRA=(); VERIFY_EXTRA=()
+          if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
+          if [[ "$ALLOW_PROCEDURAL_ONLY" == "true" ]]; then EXTRA+=(--allow-procedural-only); VERIFY_EXTRA+=(--allow-procedural-only); fi
+          if [[ "$FRESH_START" == "true" ]]; then EXTRA+=(--fresh-start); VERIFY_EXTRA+=(--fresh-start); fi
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --tier-weights "$TIER_WEIGHTS" --tier-repeat-cap "$TIER_REPEAT_CAP" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" "${EXTRA[@]}"
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --warm-start "$WARM_START" --hours "$MAX_SESSION_HOURS" "${VERIFY_EXTRA[@]}"
           python -m pip install -U kaggle six
           python -c "import six; print('six', six.__version__)"
           kaggle --version
-          EXTRA=()
-          if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
-          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --tier-weights "$TIER_WEIGHTS" --tier-repeat-cap "$TIER_REPEAT_CAP" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" "${EXTRA[@]}"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
