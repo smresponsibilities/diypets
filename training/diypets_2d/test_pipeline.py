@@ -32,7 +32,8 @@ def test_dataset_manifest_and_tar(tmp_path):
     a,b=t.Sprites(tmp_path),t.Sprites(tmp_path,True)
     assert {m['uid'] for _,_,m in a.items}.isdisjoint({m['uid'] for _,_,m in b.items})
     assert len(a)+len(b)==12*len(d.ACTIONS)*len(d.STYLES)
-    ref,seq,act,parts,joints,torso=b[0]
+    ref,seq,act,parts,joints,torso,flags=b[0]
+    assert flags.tolist()==[True,True,True]
     assert ref.shape==(4,128,128) and seq.shape==(8,4,128,128)
     assert ref.min()>=-1 and seq.max()<=1 and torso.min()>=-1
     assert 0<=act<len(d.ACTIONS) and parts.shape==(128,128) and joints.shape==(9,128,128)
@@ -211,3 +212,95 @@ def test_external_merge(tmp_path):
     assert (a/'shard-00000.tar').read_bytes()==b'procedural-1'
     assert (a/'shard-00001.tar').read_bytes()==b'external-1'
     assert len(json.loads((a/'LICENSE_MANIFEST.json').read_text())['assets'])==2
+
+def test_sharp_warp_parity(tmp_path):
+    import onnxruntime as ort
+    from model_pro import composite_warp
+    from torch import nn
+    class Warp(nn.Module):
+        def forward(self,ref,flow,synth,gate): return composite_warp(ref,flow,synth,gate)
+    ref=torch.full((2,4,128,128),-1.)
+    ref[:,3,16:112,16:112]=1
+    ref[:,:3,16:112,16:112]=torch.where(torch.arange(96)[None,None,None,:]%2==0,1.,-1.)
+    # Subpixel translation, a grazing edge, and nearly transparent synthesis.
+    flow=torch.zeros(2,2,128,128); flow[:,0]=.25/63.5; flow[:,1]=-1.4/63.5
+    flow[1,0]=-.31
+    synth=torch.full_like(ref,-1.); synth[:,0]=1; synth[:,3]=-.9998
+    gate=torch.full((2,1,128,128),.999)
+    inputs=(ref,flow,synth,gate); model=Warp().eval()
+    with torch.no_grad():
+        expected=model(*inputs)
+        # The old hard cutoff flips RGB by order one around tiny alpha.
+        s1=synth.clone(); s2=synth.clone()
+        s1[:,3]=-.99981; s2[:,3]=-.99979
+        tiny_gate=torch.zeros_like(gate)
+        assert (model(ref,flow,s1,tiny_gate)-model(ref,flow,s2,tiny_gate)).abs().max()<.005
+        old=lambda x: torch.where(x>1e-4,torch.ones_like(x),torch.zeros_like(x))*2-1
+        assert (old((s1[:,3]+1)*.5)-old((s2[:,3]+1)*.5)).abs().max()==2
+    path=tmp_path/'sharp.onnx'
+    torch.onnx.export(model,inputs,str(path),opset_version=17,dynamo=False,input_names=['ref','flow','synth','gate'],output_names=['rgba'])
+    sess=ort.InferenceSession(str(path),providers=['CPUExecutionProvider'])
+    got=sess.run(None,{k:v.numpy() for k,v in zip(['ref','flow','synth','gate'],inputs)})[0]
+    err=float(np.max(np.abs(got-expected.numpy())))
+    print('sharp nonzero flow FP32 compositor max_abs',err)
+    assert err<.005
+
+def test_pr18_mounted_webdataset(tmp_path):
+    import hashlib
+    from pilot_utils import mounted_dataset
+    # Exact PR18 schema: underscore shard names, dotted member names,
+    # optional labels on Tier B; pick one UID in each split.
+    uids={}
+    for i in range(100):
+        uid=f'asset-{i}'
+        v=int(hashlib.sha256(uid.encode()).hexdigest()[:8],16)%10==0
+        uids.setdefault(v,uid)
+    root=tmp_path/'nested'; root.mkdir()
+    ref=np.zeros((128,128,4),np.uint8); ref[30:90,30:90]=[255,0,0,255]
+    strip=np.concatenate([ref]*8,axis=1)
+    def png(x):
+        b=io.BytesIO(); Image.fromarray(x).save(b,format='PNG'); return b.getvalue()
+    tarpath=root/'shard_0000.tar'
+    with tarfile.open(tarpath,'w') as tar:
+        for i,uid in enumerate(uids.values()):
+            supervised=uid==uids[False]
+            meta=dict(uid=uid,action=1,action_name='walk',tier='C' if supervised else 'B',has_part_mask=supervised,has_joints=supervised,has_torso=supervised)
+            fields={'frame_0.png':png(ref),'frames_0_to_7.png':png(strip),'meta.json':json.dumps(meta).encode()}
+            if supervised: fields.update({'part_mask_0.png':png((ref[:,:,3]>0).astype(np.uint8)),'joints_0.json':json.dumps([[.5,.5]]*9).encode(),'torso_inpaint_0.png':png(ref)})
+            for name,blob in fields.items():
+                info=tarfile.TarInfo(f'{i:09d}.{name}'); info.size=len(blob); tar.addfile(info,io.BytesIO(blob))
+    (root/'LICENSE_MANIFEST.json').write_text(json.dumps(dict(assets=[dict(uid=uid,license='CC0-1.0') for uid in uids.values()])))
+    index=dict(schema_version=1,status='complete',ready_to_freeze=True,total_samples=2,shards=[dict(name=tarpath.name,bytes=tarpath.stat().st_size,sha256=hashlib.sha256(tarpath.read_bytes()).hexdigest())])
+    (root/'dataset_index.json').write_text(json.dumps(index))
+    assert mounted_dataset(tmp_path)==root
+    a,b=t.Sprites(root),t.Sprites(root,True)
+    assert a[0][-1].tolist()==[True]*3 and b[0][-1].tolist()==[False]*3
+    assert b[0][1].shape==(8,4,128,128)
+    assert b[0][3].count_nonzero()==0 and b[0][4].count_nonzero()==0 and b[0][5].max()==-1
+    index['ready_to_freeze']=False; (root/'dataset_index.json').write_text(json.dumps(index))
+    import pytest
+    with pytest.raises(ValueError): mounted_dataset(tmp_path)
+
+def test_masked_auxiliary_gradients():
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    torch.set_num_threads(2); torch.manual_seed(42)
+    cfg=DIYPets2DProConfig.tiny_ci(); model=DIYPets2DPro(cfg).train()
+    bridge=DINOv2SemanticBridge(cfg.dino_dim,False)
+    criterion=JiTFlowMatchingLoss(w_repa=0)
+    ref=torch.full((1,4,128,128),-1.); ref[:,:,32:96,32:96]=1
+    target=ref[:,None].repeat(1,8,1,1,1)
+    args=(model,bridge,ref,target,torch.tensor([1]),(ref[:,3]>0).long(),torch.zeros(1,9,128,128),ref)
+    out=criterion(*args,supervision=torch.zeros(1,3,dtype=torch.bool))
+    assert all(out[k]==0 for k in ('loss_part','loss_joint','loss_torso'))
+    out['loss'].backward()
+    for head in (model.part_head,model.joint_head,model.torso_head):
+        assert all(p.grad is not None and p.grad.count_nonzero()==0 for p in head.parameters())
+    assert model.pixel_head.synth_out.weight.grad.abs().sum()>0
+    model.zero_grad(set_to_none=True)
+    out=criterion(*args,supervision=torch.tensor([[True,False,True]]))
+    assert out['loss_part']>0 and out['loss_torso']>0 and out['loss_joint']==0
+    out['loss'].backward()
+    assert model.part_head.weight.grad.abs().sum()>0
+    assert model.joint_head.weight.grad.count_nonzero()==0
+    assert model.torso_head.weight.grad.abs().sum()>0
