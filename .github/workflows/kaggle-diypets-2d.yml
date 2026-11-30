@@ -18,9 +18,17 @@ on:
         type: number
         default: 1200
       batch:
-        description: Effective eight-frame sequences per GPU (microbatch 2)
+        description: Effective eight-frame sequences per GPU
         type: number
         default: 16
+      microbatch:
+        description: Initial sequences per microbatch (OOM backoff enabled)
+        type: number
+        default: 8
+      training_dataset:
+        description: Optional frozen CC0 dataset owner/diypets-2d-cc0-dataset
+        type: string
+        default: ''
       max_session_hours:
         description: Pilot wall-clock budget (0.5 to 10.5 hours)
         type: number
@@ -116,7 +124,9 @@ jobs:
           IDENTITIES: ${{ inputs.identities || 1200 }}
           BATCH: ${{ inputs.batch || 16 }}
           MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || 3.0 }}
-          RESUME_DATASET: ${{ inputs.resume_dataset || '' }}
+          MICRO_BATCH: ${{ inputs.microbatch || vars.DIYPETS_MICROBATCH || 8 }}
+          TRAINING_DATASET: ${{ inputs.training_dataset || vars.DIYPETS_TRAINING_DATASET || '' }}
+          RESUME_DATASET: ${{ inputs.resume_dataset || vars.DIYPETS_RESUME_DATASET || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -127,6 +137,6 @@ jobs:
           python -m pip install -U kaggle six
           python -c "import six; print('six', six.__version__)"
           kaggle --version
-          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --resume-dataset "$RESUME_DATASET"
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
