@@ -21,7 +21,7 @@ def main(payload, config):
     generator=[sys.executable,src/'01_build_cc0_dataset.py','--output',data,'--count',config['count'],'--compact','--palettes','1']
     try:
         subprocess.run([sys.executable,'-m','pip','install','--disable-pip-version-check','--target',str(deps),'bpy>=4.5,<6','objaverse==0.1.7','gdown>=5,<6'],check=True,timeout=360)
-        subprocess.run([sys.executable,'-c','import bpy, objaverse, gdown; print('Headless Blender', bpy.app.version_string)'],env=env,check=True,timeout=60)
+        subprocess.run([sys.executable,'-c',"import bpy, objaverse, gdown; print(\'Headless Blender\', bpy.app.version_string)"],env=env,check=True,timeout=60)
         generator.extend(['--external','--registry',src/'asset_registry.json'])
     except (subprocess.SubprocessError,OSError) as exc:
         print('Optional Blender/acquisition dependencies unavailable; original procedural dataset only:',str(exc),flush=True)
