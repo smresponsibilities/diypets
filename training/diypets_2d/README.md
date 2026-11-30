@@ -1,0 +1,66 @@
+# DIYPets-2D v1 (experimental)
+Model 1 is independent of the deterministic 3D inflator. 15,148,992 trainable
+parameters; no VAE. The interface is NCHW float32, sprite [B,6,128,128]
+(straight RGBA in [0,1] + XY in [-1,1]), action_id int64 [B] (idle=0,
+walk=1, hop=2), phase float32 [B] in cycles. Nine foreground parts plus bg
+make **10** logits. Joint heatmaps have nine channels. Outputs: animation
+RGBA, part logits, joint heatmaps, isolated unoccluded torso RGBA.
+
+## Dataset
+```sh
+python training/diypets_2d/01_build_cc0_dataset.py --output dataset --count 216
+```
+Default: 216 original parametric identities x 3 actions x 3 styles x 2
+palettes = 3,888 samples, 31,104 target frames. Original analytic 3D
+ellipsoids are rasterized with shared orthographic projection and exact
+visibility labels; no external asset or Blender is needed for this fallback.
+Optional `--blender-rigs path` saves original one-hot-weighted Blender rest
+rigs. `--external --registry training/diypets_2d/asset_registry.json` enables
+Blender GLB/FBX import, skin-weight face labels, and canonical actions.
+Blender uses native Z-up; logical Y-up is normalized at ground zero.
+The external source acquisition and Blender import paths are fail-closed,
+and no model with ambiguous weights or missing actions is accepted.
+Publisher CC0 pages and asset URLs/hashes are recorded. Objaverse candidates
+must have exact `license == "cc0"`, animated metadata, animal/character
+tags, and pass rig validation. Uploader assertions are evidence, not an
+independent legal guarantee; inspect the manifest before redistribution.
+The built-in mascots are intended as original CC0 data. No repository
+sprites participate in the training dataset; they are audit inputs only.
+Review dataset_qa_preview.png and LICENSE_MANIFEST.json before using weights.
+Procedural geometric simplification and anatomically enclosed gaps remain
+quality limitations; the output invariant metrics are diagnostic, not a
+guarantee that learned output is valid.
+
+## Local validation
+```sh
+python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r training/diypets_2d/requirements-ci.txt
+python -m pytest -q training/diypets_2d/test_pipeline.py
+python training/diypets_2d/02_train_kaggle.py --smoke-test
+python training/diypets_2d/03_export_onnx.py --smoke-test --output /tmp/diypets-onnx --sprites docs/sprites
+```
+The exporter rejects FP32 parity >=1e-4, dynamic INT8 parity >=1e-2 or
+INT8 size >=30,000,000 bytes. Only constant MatMul/Gemm weights are quantized
+to avoid unsupported CPU ConvInteger kernels. Model size and parity targets
+must be measured, not assumed. The smoke export uses random weights.
+
+## Kaggle Free run
+Create repository Actions secrets KAGGLE_USERNAME and KAGGLE_KEY. The workflow
+is configured for manual dispatch; GitHub requires the workflow to be on the
+default branch for the Run workflow UI. This branch must not be merged without
+review. Alternatively from a clean feature-branch checkout with the Kaggle CLI:
+```sh
+python training/diypets_2d/kaggle/build_kernel.py --username YOUR_KAGGLE_USERNAME
+kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4
+```
+The packager embeds code and the two audit sprite PNGs; never embeds credentials.
+It mutates the generated run.py and metadata locally; use a clean checkout
+for each submission, do not commit the generated payload.
+The Kaggle script checks two actual T4 GPUs, tries optional acquisition in an
+isolated package target, falls back to procedural data, runs torchrun DDP FP16,
+saves ckpt_latest.pt atomically every epoch, metrics.jsonl, dataset preview and
+manifest, real-mascot audit PNGs every five epochs, and ONNX exports after training.
+Kaggle availability and quotas are external constraints. Resume by attaching
+a private dataset containing exactly one ckpt_latest.pt; pass resume_dataset
+owner/slug to workflow or --resume-dataset to packager. Resume epochs are
+total epochs. No automatic cross-session checkpoint transfer is assumed.
