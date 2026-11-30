@@ -34,3 +34,11 @@ Tiny results are smoke only; eye/neutral-pockets checks are proxies and need
 semantic validation. The pure math engine maps sit to sleep (no exact sit action).
 The benchmark does not use the training audit's fractional sprite normalization:
 it preserves integer pixel blocks and fails if a tile cannot fit.
+
+Optional --grid-lock snaps whole native cells; --outline-lock makes alpha crisp
+and applies a one-native-pixel inner contour only when Tile 0 uses dark ink.
+--baseline-lock corrects a one-pixel walk/idle drift for 1x grids; on larger
+grids it intentionally does not shift the frame by a fractional native pixel.
+The benchmark's locked variant enables these flags in addition to palette lock.
+For a dynamically linked runtime build use --no-default-features --features
+load-dynamic on the runtime crate, with ORT_DYLIB_PATH set to a compatible library.

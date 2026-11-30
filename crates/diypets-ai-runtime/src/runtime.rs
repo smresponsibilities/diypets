@@ -6,7 +6,15 @@ use crate::manifest::{Registry, TensorSpec, ModelSpec};
 
 static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
 fn environment() -> Result<&'static Environment> {
-    ENV.get_or_init(|| ort::init().with_name("diypets").with_telemetry(false).build().map_err(|e| e.to_string()))
+    ENV.get_or_init(|| {
+        #[cfg(feature = "load-dynamic")]
+        let builder = if let Some(path) = std::env::var_os("ORT_DYLIB_PATH") {
+            ort::init_from(std::path::PathBuf::from(path)).map_err(|e|e.to_string())?
+        } else { ort::init() };
+        #[cfg(not(feature = "load-dynamic"))]
+        let builder = ort::init();
+        builder.with_name("diypets").with_telemetry(false).build().map_err(|e|e.to_string())
+    })
         .as_ref().map_err(|e| anyhow::anyhow!("{e}"))
 }
 fn providers(request: &str) -> Result<Vec<ExecutionProviderDispatch>> {
@@ -57,9 +65,9 @@ impl Model {
     pub fn load(registry: &Registry, id: &str) -> Result<Self> {
         let (spec, path) = registry.verified_path(id)?;
         let request = std::env::var("DIYPETS_EP").unwrap_or_else(|_| "auto".into());
-        let mut builder = Session::builder(environment()?)?.with_execution_providers(providers(&request)?)?;
+        let mut builder = Session::builder(environment()?)?.with_execution_providers(providers(&request)?).map_err(|e| anyhow::anyhow!("{e}"))?;
         if !matches!(request.as_str(), "cpu" | "auto") {
-            builder = builder.with_config_entry("session.disable_cpu_ep_fallback", "1")?;
+            builder = builder.with_disable_cpu_fallback().map_err(|e| anyhow::anyhow!("{e}"))?;
         }
         let session = builder.commit_from_file(path)?;
         validate(session.inputs(), &spec.inputs)?;

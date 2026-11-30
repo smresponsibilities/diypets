@@ -25,6 +25,67 @@ pub fn lock_palette(im:&mut RgbaImage,palette:&[[u8;3]]) {
         p.0[..3].copy_from_slice(nearest);
     }}
 }
+// Quantize only whole native cells. No fractional resize, flood fill or
+// topology-based deletion. Resolve ties deterministically in RGBA order.
+pub fn lock_grid(im:&mut RgbaImage,grid:Grid) {
+    let s=grid.scale as i32;
+    if s<=1{return;}
+    let mut by=grid.y as i32-s;
+    while by<im.height() as i32 {
+        let mut bx=grid.x as i32-s;
+        while bx<im.width() as i32 {
+            let mut counts=std::collections::BTreeMap::<[u8;4],usize>::new();
+            for y in by.max(0)..(by+s).min(im.height() as i32) {
+                for x in bx.max(0)..(bx+s).min(im.width() as i32) {
+                    let p=im.get_pixel(x as u32,y as u32);
+                    let c=if p[3]<128 {[0;4]} else {[p[0],p[1],p[2],255]};
+                    *counts.entry(c).or_default()+=1;
+                }
+            }
+            if let Some((c,_))=counts.into_iter().max_by(|a,b|a.1.cmp(&b.1).then_with(||b.0.cmp(&a.0))) {
+                for y in by.max(0)..(by+s).min(im.height() as i32) {
+                    for x in bx.max(0)..(bx+s).min(im.width() as i32) {
+                        im.put_pixel(x as u32,y as u32,Rgba(c));
+                    }
+                }
+            }
+            bx+=s;
+        }
+        by+=s;
+    }
+}
+fn dark(p:&Rgba<u8>)->bool { 299*p[0] as u32+587*p[1] as u32+114*p[2] as u32<85000 }
+fn boundary(im:&RgbaImage,x:u32,y:u32,s:i32)->bool {
+    [(s,0),(-s,0),(0,s),(0,-s)].iter().any(|&(dx,dy)|{
+        let (a,b)=(x as i32+dx,y as i32+dy);
+        a<0 || b<0 || a>=im.width() as i32 || b>=im.height() as i32 || im.get_pixel(a as u32,b as u32)[3]<128
+    })
+}
+// Only apply a one-native-pixel dark inner contour if the input actually
+// uses a predominantly dark outer contour. Never add foreground outside
+// the predicted silhouette.
+pub fn lock_outline(im:&mut RgbaImage,reference:&RgbaImage,grid:Grid) {
+    let s=grid.scale as i32;
+    let mut count=0; let mut ink=std::collections::BTreeMap::<[u8;4],usize>::new();
+    for (x,y,p) in reference.enumerate_pixels() {
+        if p[3]>=128 && boundary(reference,x,y,s) {
+            count+=1;
+            if dark(p) { *ink.entry([p[0],p[1],p[2],255]).or_default()+=1; }
+        }
+    }
+    let ink_count:usize=ink.values().sum();
+    let color=if count>0 && ink_count*5>=count*3 {
+        ink.into_iter().max_by(|a,b|a.1.cmp(&b.1).then_with(||b.0.cmp(&a.0))).map(|(c,_)|c)
+    } else {None};
+    for p in im.pixels_mut() { if p[3]<128 {*p=Rgba([0;4]);}else{p[3]=255;} }
+    lock_grid(im,grid);
+    if let Some(c)=color {
+        let old=im.clone();
+        for (x,y,p) in im.enumerate_pixels_mut() {
+            if p[3]>0 && boundary(&old,x,y,s) {*p=Rgba(c);}
+        }
+    }
+}
 pub fn baseline(im:&RgbaImage)->Option<u32> { im.enumerate_pixels().filter(|(_,_,p)|p[3]>=128).map(|(_,y,_)|y).max() }
 pub fn lock_baseline(im:&mut RgbaImage,ref_y:u32,grid:Grid) {
     let Some(y)=baseline(im) else{return;};
@@ -40,5 +101,7 @@ mod tests {
     #[test] fn exact_grid() {
         let i=RgbaImage::from_fn(128,128,|x,y|if (4..124).contains(&x)&&(4..124).contains(&y){Rgba([(x/4%2) as u8*255,0,0,255])}else{Rgba([0;4])});
         assert_eq!(detect_grid(&i).scale,4);
+        let mut noisy=i.clone(); noisy.put_pixel(5,5,Rgba([12,13,14,255]));
+        lock_grid(&mut noisy,detect_grid(&i)); assert_eq!(noisy,i);
     }
 }

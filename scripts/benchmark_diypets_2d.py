@@ -92,7 +92,7 @@ def inspect(im,reference):
         if all(0<y<127 and 0<x<127 and fg[y-1,x] and fg[y+1,x] and fg[y,x-1] and fg[y,x+1] for y,x in c):
             pockets+=1
     yy=np.nonzero(fg)[0]
-    return {"grid_scale":grid(im),"grid_ok":grid(im)>=grid(reference),
+    return {"grid_scale":grid(im),"grid_ok":grid(im)==grid(reference),
             "corners_clear":all(a[y,x,3]==0 for y,x in ((0,0),(0,127),(127,0),(127,127))),
             "neutral_pocket_proxy_count":pockets,"opaque_islands_ge2":sum(len(c)>=2 for c in islands),
             "opaque_specks":sum(len(c)==1 for c in islands),"micro_pinholes":sum(len(c)<=4 for c in holes),
@@ -170,7 +170,7 @@ def main():
         records={};sheets=[]
         for action in a.actions:
             run=a.out/pet/action
-            subprocess.run([str(a.creator.resolve()),"animate-ai","--input",str(path),"--model-dir",str(a.model_dir),"--action",action,"--palette-lock","--out-dir",str(run)],check=True)
+            subprocess.run([str(a.creator.resolve()),"animate-ai","--input",str(path),"--model-dir",str(a.model_dir),"--action",action,"--palette-lock","--grid-lock","--outline-lock","--baseline-lock","--out-dir",str(run)],check=True)
             variants={"Pure math":rig_frames(ref,action),"Raw AI":strip(run/"raw_strip.png"),"Palette AI":strip(run/"sprite_strip.png")}
             records[action]={k:metrics(v,ref,action) for k,v in variants.items()}
             sheets.append(visuals(a.out,pet,action,variants))

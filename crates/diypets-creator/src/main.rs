@@ -18,7 +18,7 @@ mod ai {
     #[derive(Subcommand)]
     enum Command { AnimateAi(Args) }
     #[derive(Clone,Copy,ValueEnum)]
-    enum Action { Idle, Walk, Run, Hop, Sit, PetReact }
+    enum Action { Idle, Walk, Run, Hop, Sit, #[value(name="pet_react", alias="pet-react")] PetReact }
     #[derive(clap::Args)]
     struct Args {
         #[arg(long)] input: PathBuf,
@@ -29,6 +29,8 @@ mod ai {
         #[arg(long,default_value_t=42)] seed:u64,
         #[arg(long)] palette_lock:bool,
         #[arg(long)] baseline_lock:bool,
+        #[arg(long)] outline_lock:bool,
+        #[arg(long)] grid_lock:bool,
         #[arg(long)] shifted_schedule:bool,
         #[arg(long)] out_dir:PathBuf,
         #[arg(long)] noise_f32:Option<PathBuf>,
@@ -37,6 +39,7 @@ mod ai {
     pub fn run()->Result<()> {
         let Command::AnimateAi(a)=Cli::parse().command;
         let sprite=image::open(&a.input)?.to_rgba8();
+        ensure!(sprite.dimensions()==(128,128),"input must be 128x128");
         let grid=postprocess::detect_grid(&sprite);
         let registry=Registry::load(a.model_dir.as_deref())?;
         let start=Instant::now();
@@ -58,6 +61,8 @@ mod ai {
         for (i,frame) in anim.frames.iter_mut().enumerate() {
             image::imageops::replace(&mut raw_strip,frame,(i*128) as i64,0);
             if a.palette_lock {postprocess::lock_palette(frame,&palette);}
+            if a.grid_lock {postprocess::lock_grid(frame,grid);}
+            if a.outline_lock {postprocess::lock_outline(frame,&sprite,grid); }
             if a.baseline_lock && matches!(a.action,Action::Idle|Action::Walk) {
                 if let Some(y)=postprocess::baseline(&sprite){postprocess::lock_baseline(frame,y,grid);}
             }
@@ -73,7 +78,7 @@ mod ai {
             let data:Vec<u8>=heads.clean.iter().flat_map(|x|x.to_le_bytes()).collect();
             fs::write(a.out_dir.join("clean.f32"),data)?;
         }
-        let metrics=serde_json::json!({"steps":a.steps,"cfg":a.cfg,"seed":a.seed,"schedule":schedule,"load_ms":load_ms,"inference_ms":inference_ms,"grid_scale":grid.scale,"grid_origin":[grid.x,grid.y],"palette_lock":a.palette_lock,"baseline_lock":a.baseline_lock,"palette_colors":palette.len()});
+        let metrics=serde_json::json!({"steps":a.steps,"cfg":a.cfg,"seed":a.seed,"schedule":schedule,"load_ms":load_ms,"inference_ms":inference_ms,"grid_scale":grid.scale,"grid_origin":[grid.x,grid.y],"palette_lock":a.palette_lock,"baseline_lock":a.baseline_lock,"outline_lock":a.outline_lock,"grid_lock":a.grid_lock,"palette_colors":palette.len()});
         fs::write(a.out_dir.join("metrics.json"),serde_json::to_vec_pretty(&metrics)?)?;
         Ok(())
     }
