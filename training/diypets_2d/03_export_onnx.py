@@ -139,14 +139,25 @@ def export(checkpoint,output,sprites=None,fp32_temp=None):
     del graph
     opts=ort.SessionOptions(); opts.intra_op_num_threads=2; opts.inter_op_num_threads=1
     with torch.no_grad(): expected=[[x.numpy() for x in wrapped(*args)] for args in data]
+    diagnostics={}
     def measure(path):
         sess=ort.InferenceSession(str(path),sess_options=opts,providers=['CPUExecutionProvider'])
-        errs=np.zeros(len(OUTPUTS))
-        for args,truth in zip(data,expected):
+        errs=np.zeros(len(OUTPUTS)); details={}; alpha_err={'alpha':0.,'rgb_alpha_below_1pct':0.,'rgb_alpha_1_to_50pct':0.,'rgb_alpha_at_least_50pct':0.}
+        for fixture,(args,truth) in enumerate(zip(data,expected)):
             got=sess.run(OUTPUTS,{k:v.numpy() for k,v in zip(INPUTS,args)})
             for i,(a,b) in enumerate(zip(truth,got)):
                 if a.shape!=b.shape or not np.isfinite(b).all(): raise RuntimeError('ONNX shape/finiteness mismatch')
-                errs[i]=max(errs[i],float(np.max(np.abs(a-b))))
+                delta=np.abs(a-b); err=float(delta.max())
+                if OUTPUTS[i] not in details or err>errs[i]:
+                    ix=np.unravel_index(delta.argmax(),delta.shape)
+                    details[OUTPUTS[i]]=dict(fixture=fixture,index=list(map(int,ix)),expected=float(a[ix]),actual=float(b[ix]),error=err)
+                errs[i]=max(errs[i],err)
+                if i==0:
+                    alpha=(a[:,:,3:4]+1)*.5
+                    alpha_err['alpha']=max(alpha_err['alpha'],float(delta[:,:,3:4].max()))
+                    for name,mask in [('rgb_alpha_below_1pct',alpha<.01),('rgb_alpha_1_to_50pct',(alpha>=.01)&(alpha<.5)),('rgb_alpha_at_least_50pct',alpha>=.5)]:
+                        alpha_err[name]=max(alpha_err[name],float(np.where(mask,delta[:,:,:3],0).max()))
+        diagnostics[path.name]=dict(worst_by_head=details,rgba_error_by_alpha=alpha_err)
         return dict(zip(OUTPUTS,errs.tolist()))
     fp_err=measure(fp); attempts=[]; selected=None; precision=None
     # Direct typed conversion; do not retry the known broken generic converter.
@@ -162,7 +173,7 @@ def export(checkpoint,output,sprites=None,fp32_temp=None):
         except Exception as exc: attempts.append(dict(compute_half=compute_half,error=str(exc)))
     report=dict(params=sum(p.numel() for p in model.parameters()),fixture_count=len(data),fp32_bytes=fp.stat().st_size,
         fp16_bytes=half.stat().st_size if half.exists() else None,fp32_max_abs_by_head=fp_err,
-        fp16_max_abs_by_head=selected,attempts=attempts,weights='ema' if checkpoint else 'tiny_ci_nonzero_flow',precision=precision)
+        fp16_max_abs_by_head=selected,attempts=attempts,diagnostics=diagnostics,weights='ema' if checkpoint else 'tiny_ci_nonzero_flow',precision=precision)
     (out/'onnx_parity.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report),flush=True)
     if max(fp_err.values())>=.005 or selected is None:
         half.unlink(missing_ok=True); raise RuntimeError('Pro ONNX parity failed (<0.005 required)')
