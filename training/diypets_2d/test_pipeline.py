@@ -508,6 +508,59 @@ def test_scoped_kaggle_checkpoint_lookup(tmp_path):
     (root/'ckpt_best_ema.pt').write_bytes(b'duplicate')
     with pytest.raises(ValueError): resolve_checkpoint(tmp_path,name,True)
 
+
+def test_gpu_launch_contract_rejects_empty_and_invalid_inputs():
+    import pytest
+    from launch_config import validate_launch
+    good=dict(dataset='ci-test/diypets-2d-cc0-dataset',resume='ci-test/diypets-2d-pilot-v1',warm_start=True,hours=10.5,allow_procedural_only=False,fresh_start=False)
+    assert validate_launch(good)==[good['dataset'],good['resume']]
+    for change in (
+        dict(dataset='',resume='',warm_start=False,hours=3),
+        dict(dataset=''),dict(resume=''),dict(dataset='https://kaggle.com/diypets-2d-cc0-dataset'),
+        dict(dataset='/diypets-2d-cc0-dataset'),dict(dataset='owner/other'),
+        dict(resume='owner/'),dict(resume='owner/a b'),dict(resume=good['dataset']),
+        dict(hours=float('nan')),dict(hours=0),dict(hours=11),dict(warm_start='true'),
+        dict(allow_procedural_only=True),dict(fresh_start=True),
+    ):
+        with pytest.raises(ValueError): validate_launch(dict(good,**change))
+    assert validate_launch(dict(good,resume='',warm_start=False,fresh_start=True))==[good['dataset']]
+    assert validate_launch(dict(good,dataset='',resume='',warm_start=False,fresh_start=True,allow_procedural_only=True))==[]
+    with pytest.raises(ValueError): validate_launch(dict(good,dataset='',resume='',warm_start=False,fresh_start=True))
+
+def test_gpu_pre_push_checks_actual_baked_script(tmp_path):
+    import pytest
+    from launch_config import verify_bundle
+    cfg=dict(dataset='ci-test/diypets-2d-cc0-dataset',resume='ci-test/diypets-2d-pilot-v1',warm_start=True,hours=10.5,allow_procedural_only=False,fresh_start=False)
+    meta=dict(code_file='run.py',dataset_sources=[cfg['dataset'],cfg['resume']],enable_gpu=True,is_private=True,machine_shape='NvidiaTeslaT4')
+    def write(config=cfg,metadata=meta):
+        (tmp_path/'run.py').write_text('def main(payload,config): pass\\nif __name__ == "__main__":\\n    main('+repr('encoded-fixture')+', '+repr(config)+')\\n')
+        (tmp_path/'kernel-metadata.json').write_text(json.dumps(metadata))
+    write()
+    report=verify_bundle(tmp_path,cfg)
+    assert report['DIYPETS_TRAINING_DATASET']==cfg['dataset'] and report['DIYPETS_RESUME_DATASET']==cfg['resume']
+    assert report['DIYPETS_WARM_START'] is True and report['MAX_SESSION_HOURS']==10.5
+    for changed in (dict(dataset_sources=[]),dict(dataset_sources=[cfg['dataset']]),dict(is_private=False),dict(enable_gpu=False)):
+        write(metadata=dict(meta,**changed))
+        with pytest.raises(ValueError): verify_bundle(tmp_path,cfg)
+    write(config=dict(cfg,hours=3))
+    with pytest.raises(ValueError): verify_bundle(tmp_path,cfg)
+    write(config=dict(cfg,warm_start=False))
+    with pytest.raises(ValueError): verify_bundle(tmp_path,cfg)
+    write(config=dict(cfg,dataset='',resume='',warm_start=False,hours=3),metadata=dict(meta,dataset_sources=[]))
+    with pytest.raises(ValueError): verify_bundle(tmp_path,cfg)
+
+def test_packager_missing_datasets_fails_before_mutation():
+    import os, subprocess, sys
+    from pathlib import Path
+    kernel=Path(__file__).resolve().parent/'kaggle'
+    paths=[kernel/'run.py',kernel/'kernel-metadata.json']
+    original=[p.read_bytes() for p in paths]
+    env=dict(os.environ)
+    for name in ('DIYPETS_TRAINING_DATASET','DIYPETS_RESUME_DATASET'): env.pop(name,None)
+    result=subprocess.run([sys.executable,str(kernel/'build_kernel.py'),'--username','ci-test'],env=env,capture_output=True,text=True)
+    assert result.returncode!=0 and 'DIYPETS_TRAINING_DATASET is required' in result.stderr
+    assert [p.read_bytes() for p in paths]==original
+
 if __name__=='__main__':
     import sys
     if '--tier-gloo-worker' in sys.argv: _tier_gloo_worker()
