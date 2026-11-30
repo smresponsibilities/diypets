@@ -105,7 +105,7 @@ def fp16_weight_graph(proto,compute_half=False,protect_pixel=True):
     del graph.value_info[:]
     return proto,count
 
-def export(checkpoint,output,sprites=None):
+def export(checkpoint,output,sprites=None,fp32_temp=None):
     import onnx
     import onnxruntime as ort
     from onnxconverter_common.float16 import convert_float_to_float16
@@ -118,7 +118,7 @@ def export(checkpoint,output,sprites=None):
     if ck: model.load_state_dict(ck['ema']); del ck
     bridge=DINOv2SemanticBridge(cfg.dino_dim,load_pretrained=bool(checkpoint)).eval()
     wrapped=ExportModel(model).eval(); out=Path(output); out.mkdir(parents=True,exist_ok=True)
-    fp=out/'diypets-2d-pro-fp32.onnx'; half=out/'diypets-2d-pro-fp16.onnx'
+    fp=Path(fp32_temp) if fp32_temp else out/'diypets-2d-pro-fp32.onnx'; half=out/'diypets-2d-pro-fp16.onnx'
     data=list(fixtures(bridge,sprites)); del bridge
     with torch.no_grad():
         torch.onnx.export(wrapped,data[0],str(fp),input_names=INPUTS,output_names=OUTPUTS,
@@ -169,7 +169,7 @@ def export(checkpoint,output,sprites=None):
         half.unlink(missing_ok=True); raise RuntimeError('Pro ONNX parity failed (<0.005 required)')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--checkpoint'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites')
+    p=argparse.ArgumentParser(); p.add_argument('--checkpoint'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites'); p.add_argument('--fp32-temp')
     p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); a=p.parse_args()
     if not a.checkpoint and not a.smoke_test: p.error('checkpoint required outside CI')
-    export(a.checkpoint,a.output,a.sprites)
+    export(a.checkpoint,a.output,a.sprites,a.fp32_temp)
