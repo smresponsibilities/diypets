@@ -167,6 +167,16 @@ class Tests(unittest.TestCase):
         v=np.array([[1.,.5,0.]])
         self.assertAlmostEqual(yaw(v,12)[0,1],.5)
         self.assertGreater(projected_joints(v,12)[0][0],.5)
+    def test_anatomical_forward(self):
+        from blender_assets import infer_forward,canonical
+        bones={'Head':np.array([0.,-2.,2.]),'Body':np.array([0.,0.,1.]),'FrontLeg.L':np.array([1.,-1.,.5]),'FrontLeg.R':np.array([-1.,-1.,.5]),'BackLeg.L':np.array([1.,1.,.5]),'BackLeg.R':np.array([-1.,1.,.5])}
+        axis,evidence=infer_forward(bones)
+        self.assertEqual(axis,'-Y')
+        self.assertGreater(canonical(bones['Head'],axis)[0],0)
+        swapped={k:v[[1,0,2]] for k,v in bones.items()}
+        self.assertEqual(infer_forward(swapped)[0],'-X')
+        with self.assertRaises(ValueError): infer_forward({'Bone':np.array([0.,0.,0.]),'Bone.001':np.array([0.,0.,1.])})
+        self.assertEqual(infer_forward({'Head':np.array([0.,0.,2.]),'Eye.L':np.array([.2,1.,2.]),'Eye.R':np.array([-.2,1.,2.]),'Body':np.array([0.,0.,0.])})[0],'+Y')
     def test_role_fallback(self):
         from blender_assets import resolve_roles
         bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}

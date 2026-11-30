@@ -30,3 +30,5 @@ Dataset v2: verified facing per Tier B source/identity, canonical horizontal fli
 The bounded Tier B mining workflow produces candidate manifests and visual phase strips for review. It never admits unverified facing or automatically labels rows as training data. Accepted review entries use pinned hashes and explicit strip/GIF layouts. Combined CI includes a 120-second expansion audit rather than exiting after the first six samples.
 
 Four additional sources from visual review of real CI-mined strips are pinned with member digests. Official Blender mirror fallback and CI binary cache mitigate transient HTTP 403. Numbered PNG groups are mined as whole sequences, with exact member hashes, instead of treating each as a sheet.
+
+Post-v2 QA: real rigs must establish an anatomical horizontal forward axis using named fore/hind, face/head, head/tail or head/torso landmarks; ambiguous or contradictory rigs are rejected. Orientation evidence and archive member names are recorded in provenance. This intentionally may reduce accepted counts; no silhouette or CC0 gates relaxed.

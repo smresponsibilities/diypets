@@ -16,8 +16,9 @@ def worker(tier,spool,registry_path):
     def report(): atomic_json(spool/'stats.json',stats)
     report(); n=0
     def save(rec,a,style,v):
-        rec=dict(rec,facing='right')
         nonlocal n
+        if rec.get('facing')!='right' or (tier=='A' and not rec.get('orientation_evidence')):
+            print('External QA reject',tier,rec['uid'],a,'unverified orientation',flush=True); return
         try: validate(v,a,tier=='A')
         except ValueError as e:
             print('External QA reject',tier,rec['uid'],a,str(e),flush=True); return

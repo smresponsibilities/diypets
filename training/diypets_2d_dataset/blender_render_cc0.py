@@ -37,6 +37,7 @@ def worker(path,record,out):
     try: rig=BlenderRig(Path(path),record)
     except AnimationOnly as exc: print('SKIP',path,str(exc),flush=True); return
     if len(rig.rest)>18000: raise ValueError('triangle budget exceeded')
+    (out/'orientation.json').write_text(json.dumps(rig.orientation,sort_keys=True))
     renderer=Cycles()
     def pose(tr,name,angle):
         if len(tr)>18000: raise ValueError('triangle budget exceeded')
@@ -112,6 +113,8 @@ def render_asset(path,record,timeout=600,binary=None):
                         key=(angle,action)
                         if key in done or not (root/(tag+'-'+action+'.ready')).exists(): continue
                         done.add(key)
+                        record['orientation_evidence']=json.loads((root/'orientation.json').read_text())
+                        record['facing']='right'
                         with np.load(root/(tag+'-rest.npz'),allow_pickle=False) as z: joints=z['j'].tolist()
                         try:
                             if angle not in cache: cache[angle]=(base_pose(root,tag+'-rest'),base_pose(root,tag+'-torso'))

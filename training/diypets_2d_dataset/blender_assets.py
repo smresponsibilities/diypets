@@ -13,6 +13,46 @@ def canonical(v,forward):
     v=np.asarray(v)
     return np.stack((v[...,:2]@f,v[...,2],v[...,:2]@side),-1)
 
+def infer_forward(world_bones):
+    """Infer horizontal anatomical forward from named paired or facial landmarks.
+    Never infer facing from generic height-based part fallbacks or a pack default.
+    """
+    def clean(name):
+        return re.sub(r'[^a-z0-9]', '', name.lower())
+    named=[(clean(n),np.asarray(v,dtype=float)) for n,v in world_bones.items() if not clean(n).endswith('end')]
+    if not named: raise ValueError('no orientation landmarks')
+    pts=np.array([v for _,v in named])
+    extent=max(float(np.ptp(pts,axis=0).max()),1e-8)
+    def mean(pattern):
+        selected=[v for n,v in named if re.search(pattern,n)]
+        return np.mean(selected,axis=0) if selected else None
+    front=mean(r'front(?:up|low)?(?:leg|foot)|ikfront|foreleg|forefoot')
+    back=mean(r'back(?:up|low)?(?:leg|foot)|ikback|hindleg|hindfoot|rearleg|rearfoot')
+    face=mean(r'eye|eyebrow|snout|muzzle|nose|beak|mouth|jaw')
+    head=mean(r'head|skull')
+    torso=mean(r'body|torso|chest|hip|pelvis|spine')
+    tail=mean(r'tail')
+    candidates=[]
+    for label,positive,negative in [('front-hind',front,back),('face-head',face,head),('head-tail',head,tail),('head-torso',head,torso),('face-torso',face,torso)]:
+        if positive is None or negative is None: continue
+        delta=(positive-negative)[:2]
+        if np.linalg.norm(delta)<.035*extent: continue
+        direction=delta/np.linalg.norm(delta)
+        # Side view must have a clear horizontal forward axis, not a nearly
+        # diagonal or symmetric skeleton whose orientation cannot be proven.
+        scores={k:float(direction@v) for k,v in FORWARD.items()}
+        axis=max(scores,key=scores.get)
+        if scores[axis]<.87: continue
+        candidates.append((label,axis,scores[axis]))
+    if not candidates: raise ValueError('ambiguous rig facing: no reliable anatomical landmark pair')
+    method,axis,confidence=candidates[0]
+    # Prefer independent fore/hind or facial evidence; conflicting cues are
+    # held out instead of using an arbitrary rotation.
+    for other,direction,_ in candidates:
+        if other in ('front-hind','face-head','head-tail') and direction!=axis:
+            raise ValueError('conflicting rig facing landmarks: '+str(candidates))
+    return axis,dict(method=method,axis=axis,confidence=round(confidence,5),landmarks=[list(x) for x in candidates])
+
 def role(name,position,center,extent):
     n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name).lower())
     if re.search(r'\\bears?(?:\\d+)?\\b|horn|antler',n): return 4
@@ -144,7 +184,10 @@ class BlenderRig:
         self.rig.animation_data_create()
         for track in self.rig.animation_data.nla_tracks: track.mute=True
         self.pose('idle' if 'idle' in self.actions else next(iter(self.actions)),0)
-        bones={b.name:canonical(self.rig.matrix_world@b.head,self.forward) for b in self.rig.pose.bones}
+        world_bones={b.name:np.asarray(self.rig.matrix_world@b.head) for b in self.rig.pose.bones}
+        self.forward,self.orientation=infer_forward(world_bones)
+        print('RIG FACING',path.name,self.orientation,flush=True)
+        bones={name:canonical(v,self.forward) for name,v in world_bones.items()}
         points=np.array(list(bones.values())); center=(points.min(0)+points.max(0))/2; extent=max(.01,float(np.ptp(points[:,1])))
         torso=[v for k,v in bones.items() if re.search(r'hip|pelvis|body|spine',k,re.I)]
         if torso: center=np.mean(torso,axis=0)
@@ -157,15 +200,6 @@ class BlenderRig:
         if self.height<=1e-6: raise ValueError('degenerate rest')
         self.height=max(self.height,(hi[0]-lo[0])/1.55)
         if not {1,2}.issubset({k for v,k,c in rest}): raise ValueError('missing torso/head labels')
-        # Reject visibly backward quadrupeds; biped forward orientation is a source-level assumption.
-        head=np.mean([v for name,v in bones.items() if self.roles.get(name)==2],axis=0)
-        if head[0]<center[0]-.1*self.height:
-            self.forward={'+X':'-X','-X':'+X','+Y':'-Y','-Y':'+Y'}[self.forward]
-            bones={b.name:canonical(self.rig.matrix_world@b.head,self.forward) for b in self.rig.pose.bones}
-            points=np.array(list(bones.values())); center=(points.min(0)+points.max(0))/2
-            self.roles=resolve_roles(bones,{b.name:b.parent.name if b.parent else None for b in self.rig.pose.bones},center,extent,record.get('bone_map',{}))
-            rest=self.triangles(); points=np.concatenate([v for v,k,c in rest]); lo=points.min(0); hi=points.max(0)
-            self.origin=np.array([(lo[0]+hi[0])/2,lo[1],0])
         self.rest=self.normalize(rest)
         j=[]; j3=[]
         for k in range(1,10):

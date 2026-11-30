@@ -140,7 +140,7 @@ def additional_packs(root,registry):
                     try: dependencies=gltf_dependencies(path,dest)
                     except ValueError as exc: print('Unsafe glTF rejected',path,exc,flush=True); continue
                     print('RIG CANDIDATE',page,path.relative_to(dest).as_posix(),flush=True)
-                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,embedded_license_sha256=embedded_license,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
+                    yield path,dict(uid=hashlib.sha256((page+path.relative_to(dest).as_posix()).encode()).hexdigest(),url=url,member=path.relative_to(dest).as_posix(),license=CC0,license_url=page,license_evidence_sha256=evidence,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),archive_sha256=archive_sha,embedded_license_sha256=embedded_license,dependencies=dependencies,source=page,forward=entry.get('forward','-Y'))
                 if candidates(dest): break
         except Exception as exc: print('Pack rejected',page,exc,flush=True)
 
