@@ -1,0 +1,40 @@
+{
+  "auto_discover_objaverse": true,
+  "objaverse_approved": {},
+  "rig_packs": [
+    {
+      "page": "https://quaternius.com/packs/farmanimal.html",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://quaternius.com/packs/animateddinosaurs.html",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://quaternius.com/packs/cutemonsters",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://quaternius.com/packs/ultimatemonsters.html",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-retro",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-protagonists",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/animated-characters-survivors",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://kaylousberg.itch.io/kaykit-adventurers",
+      "forward": "-Y"
+    }
+  ],
+  "sprite_packs": [],
+  "notes": "Curated sprite entries require page, url, action, cell_width, cell_height, row and optional sha256; linked asset-specific CC0 evidence is rechecked."
+}

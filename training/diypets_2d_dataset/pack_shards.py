@@ -1,0 +1,178 @@
+
+"""Streaming, bounded CPU dataset build. PNG-compressed members in seekable tar."""
+import argparse, hashlib, io, json, random, tarfile, tempfile, zipfile
+from collections import Counter
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import label, binary_fill_holes, generate_binary_structure
+from procedural_cc0 import ACTIONS, identities, sequences
+from audit_gaps import classify_gaps
+CROSS=generate_binary_structure(2,1)
+CAP=15_000_000_000
+FLAGS=('has_part_mask','has_joints','has_torso')
+
+def png(a):
+    b=io.BytesIO(); Image.fromarray(a).save(b,format='PNG',compress_level=6); return b.getvalue()
+def js(v): return json.dumps(v,sort_keys=True,separators=(',',':')).encode()
+def check_frame(f):
+    if f.shape!=(128,128,4) or f.dtype!=np.uint8: raise ValueError('bad RGBA shape')
+    if not np.isin(f[...,3],[0,255]).all(): raise ValueError('nonbinary alpha')
+    m=f[...,3]>0
+    if m[0].any() or m[-1].any() or m[:,0].any() or m[:,-1].any(): raise ValueError('no transparent border')
+    labs,n=label(m,structure=CROSS); sizes=np.bincount(labs.ravel())[1:]
+    if n!=1 or (sizes>=2).sum()!=1: raise ValueError('fragmented or empty sprite')
+    holes,n=label(binary_fill_holes(m,structure=CROSS)&~m,structure=CROSS)
+    ys,xs=np.where(m); top,bottom=ys.min(),ys.max()
+    # Without per-phase semantic labels, conservatively accept only substantial
+    # narrow lower-body enclosed arches, not interior torso/face pinholes.
+    for k in range(1,n+1):
+        hy,hx=np.where(holes==k)
+        if len(hy)<12 or hy.min()<top+.60*(bottom-top) or np.ptp(hy)<2:
+            raise ValueError('interior hole')
+    return int(bottom)
+
+def validate(values,action,supervised):
+    f,s,m,j,t=values
+    if action not in ACTIONS or s.shape!=(128,1024,4): raise ValueError('invalid action/strip')
+    bottoms=[check_frame(s[:,i*128:(i+1)*128]) for i in range(8)]
+    check_frame(f)
+    if action in ('walk','idle') and max(bottoms)-min(bottoms)>2: raise ValueError('foot baseline jitter')
+    if not supervised:
+        if any(x is not None for x in (m,j,t)): raise ValueError('fabricated auxiliary labels')
+        return
+    if m.shape!=(128,128) or m.dtype!=np.uint8 or m.max()>9 or not np.array_equal(m>0,f[...,3]>0):
+        raise ValueError('part mask mismatch')
+    if not (m==1).any() or not (m==2).any(): raise ValueError('missing torso/head')
+    center=np.where(m==1)[0].mean()
+    if classify_gaps(m,center)['unwanted_holes']: raise ValueError('rest defects')
+    j=np.asarray(j,float)
+    if j.shape!=(9,2) or not np.isfinite(j).all() or not (((j>=0)&(j<=1)).all(1)|(j==-1).all(1)).all(): raise ValueError('joint schema')
+    if t.shape!=f.shape or not t[...,3].any() or not np.isin(t[...,3],[0,255]).all(): raise ValueError('invalid torso')
+
+def payload(values,meta):
+    f,s,m,j,t=values
+    out={'frame_0.png':png(f),'frames_0_to_7.png':png(s),'meta.json':js(meta)}
+    if meta['has_part_mask']: out['part_mask_0.png']=png(m)
+    if meta['has_joints']: out['joints_0.json']=js(j)
+    if meta['has_torso']: out['torso_inpaint_0.png']=png(t)
+    return out
+
+class Packer:
+    def __init__(self,out,shards=24,seed=1729):
+        self.out=Path(out); self.out.mkdir(parents=True,exist_ok=True)
+        if any(self.out.iterdir()): raise ValueError('output directory must be empty')
+        if not 1<=shards<=35: raise ValueError('shard count')
+        self.shards=shards; self.tars={}; self.bytes=0; self.n=0; self.assets={}
+        self.tiers=Counter(); self.actions=Counter(); self.flags=Counter(); self.rejected=Counter()
+        self.previews={x:[] for x in 'ABC'}; self.rng=random.Random(seed)
+    def emit(self,tier,rec,a,style,v):
+        if tier not in 'ABC' or len(tier)!=1: raise ValueError('tier')
+        if rec.get('license')!='CC0-1.0' or not rec.get('url') or not rec.get('uid') or len(rec.get('sha256',''))!=64: raise ValueError('unverified provenance')
+        if tier!='C' and not (rec.get('license_evidence_sha256') or rec.get('annotation_sha256')): raise ValueError('missing upstream evidence')
+        try: validate(v,a,tier!='B')
+        except ValueError as e:
+            self.rejected[tier+': '+str(e)]+=1; return False
+        uid=rec['uid']
+        old=self.assets.get(uid)
+        if old is not None and any(old.get(k)!=rec.get(k) for k in ('sha256','url','license')): raise ValueError('UID collision')
+        meta=dict(uid=uid,tier=tier,action=ACTIONS.index(a),action_name=a,style=style,**{k:tier!='B' for k in FLAGS})
+        members=payload(v,meta)
+        size=sum(512+((len(b)+511)//512)*512 for b in members.values())
+        if self.bytes+size+10_000_000>=CAP: raise RuntimeError('15GB output budget exceeded')
+        ix=self.n%self.shards
+        if ix not in self.tars: self.tars[ix]=tarfile.open(self.out/f'shard_{ix:04d}.tar','w')
+        tar=self.tars[ix]
+        for name,b in members.items():
+            info=tarfile.TarInfo(f'{self.n:09d}.{name}'); info.size=len(b); info.mtime=0
+            tar.addfile(info,io.BytesIO(b))
+        self.bytes+=size; self.n+=1
+        self.assets.setdefault(uid,dict(rec,tier=tier,sample_count=0))['sample_count']+=1
+        self.tiers[tier]+=1; self.actions[a]+=1
+        for k in FLAGS: self.flags[k+('=true' if meta[k] else '=false')]+=1
+        pool=self.previews[tier]; item=(a,v[1].copy())
+        if len(pool)<20: pool.append(item)
+        else:
+            j=self.rng.randrange(self.tiers[tier])
+            if j<20: pool[j]=item
+        return True
+    def close(self):
+        for t in self.tars.values(): t.close()
+        self.tars.clear()
+    def finish(self,strict=True):
+        self.close()
+        if strict and (any(self.tiers[t]==0 for t in 'ABC') or len(list(self.out.glob('shard_*.tar')))<20):
+            raise RuntimeError('missing required tier or insufficient shards; do not freeze')
+        if not self.n: raise RuntimeError('no accepted samples')
+        self.preview()
+        (self.out/'LICENSE_MANIFEST.json').write_bytes(js(dict(license='CC0-1.0',assets=list(self.assets.values()))))
+        index=dict(schema_version=1,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
+        for p in sorted(self.out.glob('shard_*.tar')):
+            with p.open('rb') as h: digest=hashlib.file_digest(h,'sha256').hexdigest()
+            index['shards'].append(dict(name=p.name,bytes=p.stat().st_size,sha256=digest))
+        (self.out/'dataset_index.json').write_bytes(js(index))
+        paths=list(self.out.iterdir())
+        if len(paths)>=50 or sum(p.stat().st_size for p in paths)>=CAP: raise RuntimeError('output limit')
+        print(json.dumps({k:v for k,v in index.items() if k!='shards'},indent=2),flush=True)
+        return index
+    def preview(self):
+        def tile(f):
+            f=Image.fromarray(f).resize((512,512),Image.Resampling.NEAREST)
+            bg=Image.new('RGB',(512,512)); d=ImageDraw.Draw(bg)
+            for y in range(0,512,32):
+                for x in range(0,512,32):
+                    d.rectangle((x,y,x+31,y+31),fill=(185,185,185) if (x//32+y//32)%2 else (225,225,225))
+            bg.paste(f,mask=f.getchannel('A')); return bg
+        sheet=Image.new('RGB',(3*512,3*540),(31,31,31)); d=ImageDraw.Draw(sheet)
+        chosen=[]
+        for col,t in enumerate('ABC'):
+            pool=self.previews[t]
+            for row,(a,s) in enumerate(pool[:3]):
+                sheet.paste(tile(s[:,512:640]),(col*512,row*540+28))
+                d.text((col*512+8,row*540+7),f'Tier {t} | {a}',fill='white')
+            chosen.extend((t,a,s) for a,s in pool)
+        sheet.save(self.out/'dataset_qa_preview.png')
+        with zipfile.ZipFile(self.out/'dataset_qa_gifs.zip','w',zipfile.ZIP_DEFLATED) as z:
+            # Stratify across all populated tiers before filling the remaining slots.
+            selected=[]
+            for t in 'ABC':
+                pool=[v for v in chosen if v[0]==t]; self.rng.shuffle(pool); selected.extend(pool[:6])
+            remaining=[v for v in chosen if not any(v[2] is x[2] for x in selected)]
+            self.rng.shuffle(remaining); selected.extend(remaining[:max(0,20-len(selected))])
+            for i,(t,a,s) in enumerate(selected[:20]):
+                frames=[tile(s[:,k*128:(k+1)*128]) for k in range(8)]
+                b=io.BytesIO(); frames[0].save(b,format='GIF',save_all=True,append_images=frames[1:],duration=140,loop=0,disposal=2)
+                z.writestr(f'{i:02d}_{t}_{a}.gif',b.getvalue())
+
+def build(out,count=2000,shards=24,offline=False,registry_path=None):
+    registry=json.loads(Path(registry_path or Path(__file__).with_name('asset_registry.json')).read_text())
+    p=Packer(out,shards)
+    try:
+        if not offline:
+            from cc0_sources import sources
+            from blender_render_cc0 import render_asset
+            from ingest_2d_cc0 import sources as sprites
+            with tempfile.TemporaryDirectory(prefix='diypets-sources-') as tmp:
+                for path,rec in sources(Path(tmp),registry):
+                    for a,style,v in render_asset(path,rec): p.emit('A',rec,a,style,v)
+                for rec,a,style,v in sprites(registry): p.emit('B',rec,a,style,v)
+        accepted=0
+        for c,rec in identities(count*4):
+            # Require all six canonical actions per identity before counting it.
+            pending=[]
+            for a,style,v in sequences(c):
+                try: validate(v,a,True)
+                except ValueError as e: p.rejected['C: '+str(e)]+=1; break
+                pending.append((a,style,v))
+            if len(pending)!=len(ACTIONS): continue
+            for a,style,v in pending: p.emit('C',rec,a,style,v)
+            accepted+=1
+            if accepted==count: break
+        if accepted!=count: raise RuntimeError(f'only {accepted}/{count} procedural identities passed QA')
+        return p.finish(strict=not offline)
+    finally: p.close()
+
+if __name__=='__main__':
+    ap=argparse.ArgumentParser(); ap.add_argument('--output',required=True); ap.add_argument('--count',type=int,default=2000); ap.add_argument('--shards',type=int,default=24); ap.add_argument('--offline',action='store_true'); ap.add_argument('--registry'); a=ap.parse_args()
+    if a.count<1 or (not a.offline and (a.count!=2000 or not 20<=a.shards<=35)): ap.error('production requires 2000 identities and 20-35 shards')
+    build(a.output,a.count,a.shards,a.offline,a.registry)
