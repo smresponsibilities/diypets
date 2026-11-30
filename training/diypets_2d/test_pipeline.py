@@ -47,3 +47,23 @@ def test_model_contract_and_periodicity():
     assert [z.shape[1] for z in x]==[4,10,9,4]
     assert all(z.shape[-2:]==(128,128) and torch.isfinite(z).all() for z in x)
     assert all(torch.allclose(i,j,atol=2e-6,rtol=1e-5) for i,j in zip(x,y))
+
+def test_cc0_filter_and_ambiguous_metadata():
+    from cc0_sources import objaverse_eligible
+    good={'license':'cc0','animationCount':2,'tags':[{'name':'animal'}]}
+    assert objaverse_eligible(good)
+    for license in ('by','by-sa','CC0','cc0-1.0',None,'by-nc'):
+        assert not objaverse_eligible(dict(good,license=license))
+    assert not objaverse_eligible(dict(good,animationCount=0))
+    assert not objaverse_eligible(dict(good,tags=[]))
+    assert not objaverse_eligible(dict(good,name='Pokemon fanart'))
+
+def test_triangle_occlusion_and_hidden_torso():
+    from blender_assets import raster,role
+    a=np.array([[-.3,.2,0],[.3,.2,0],[0,.8,0]])
+    front=a.copy(); front[:,2]=1
+    f,m=raster([(a,1,np.array([1.,0,0])),(front,5,np.array([0.,1,0]))],'cel')
+    t,tm=raster([(a,1,np.array([1.,0,0])),(front,5,np.array([0.,1,0]))],'cel',torso_only=True)
+    assert np.all(m[m>0]==5) and np.all(tm[tm>0]==1)
+    assert np.array_equal(f[:,:,3],t[:,:,3]) and np.any(t[:,:,3])
+    assert role('RearLeg.L',np.array([-.2,.2,.1]),np.zeros(3),1)==7
