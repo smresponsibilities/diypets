@@ -51,6 +51,7 @@ def explicit(im,w,h,row,count=None):
 def values(frames,action):
     # Every original phase must pass QA, including phases skipped by 8-frame sampling.
     out,_,scale=union_place(frames,action)
+    if all(np.array_equal(frames[0],f) for f in frames[1:]): raise ValueError('static repeated frames')
     for i in range(len(frames)):
         try: check_frame(union_place(frames[i:]+frames[:i],action)[0][0])
         except ValueError as e: raise ValueError(f'phase {i}: {e}') from e
@@ -125,6 +126,18 @@ def accepted_sources(report=None,inventory=False,discover=True):
                     infos=z.infolist()
                     if len(infos)>10000 or sum(i.file_size for i in infos)>100_000_000: raise ValueError('archive budget')
                     print('TIER_B_MEMBERS',e['id'],[i.filename for i in infos[:90]],flush=True)
+                    if e['kind']=='gif_archive':
+                        from PIL import ImageSequence
+                        for member,action in e['animations'].items():
+                            try:
+                                im=Image.open(io.BytesIO(z.read(member)))
+                                if im.format!='GIF' or not im.is_animated: raise ValueError('not animated GIF')
+                                frames=[np.array(frame.convert('RGBA')) for frame in ImageSequence.Iterator(im)]
+                                print('TIER_B_GIF_LAYOUT',member,im.size,len(frames),flush=True)
+                                yield from candidate(e,e['identity'],action,member,frames,digest,evidence)
+                            except Exception as exc:
+                                if report: report.add(e['identity'],action,member,'rejected',str(exc))
+                        continue
                     groups={}
                     for info in infos:
                         if not info.filename.lower().endswith('.png') or info.file_size>4_000_000: continue
@@ -133,7 +146,7 @@ def accepted_sources(report=None,inventory=False,discover=True):
                             species=path.stem.split('_')[0]; action=inferred_action(path.stem)
                             if species not in e['cells'] or not action: continue
                             im=image(z.read(info)); w,h=e['cells'][species]
-                            try: frames=explicit(im,w,h,0)
+                            try: frames=explicit(im,w,h,0,e['frame_counts'][species][action])
                             except ValueError as exc:
                                 if report: report.add('scratchio-'+species,action,info.filename,'rejected',str(exc),[np.array(im)])
                                 continue
@@ -147,7 +160,53 @@ def accepted_sources(report=None,inventory=False,discover=True):
                                 species=next((s for s in e.get('species',[]) if s in str(path).lower()),None)
                                 if not species: continue
                                 identity=e['identity_prefix']+'-'+species
-                            m=re.search(r'^(.*?)[_ -]?(\d+)$',path.stem)
+                            m=re.fullmatch(e.get('frame_pattern',r'^(.*?)[_ -]?(\d+)\.png
+                            if m: groups.setdefault((identity,action,str(path.parent),m.group(1)),[]).append((int(m.group(2)),info))
+                            else:
+                                im=image(z.read(info))
+                                try:
+                                    placed=candidate_grid(im,action)
+                                    yield from candidate(e,identity,action,info.filename,list(placed),digest,evidence)
+                                except ValueError as exc:
+                                    if report: report.add(identity,action,info.filename,'rejected',str(exc),[np.array(im)])
+                    for (identity,action,parent,stem),members in sorted(groups.items()):
+                        members.sort(key=lambda x:x[0]); nums=[n for n,_ in members]
+                        if len(nums)<2 or nums!=list(range(nums[0],nums[0]+len(nums))): continue
+                        if e.get('frame_counts',{}).get(stem,len(nums))!=len(nums):
+                            if report: report.add(identity,action,parent+'/'+stem,'rejected','incorrect frame count')
+                            continue
+                        frames=[np.array(image(z.read(info))) for _,info in members]
+                        name=parent+'/'+stem
+                        yield from candidate(e,identity,action,name,frames,digest,evidence)
+        except Exception as exc:
+            if report: report.add(e['id'],'',e['url'],'rejected',str(exc))
+            print('TIER_B_SOURCE_ERROR',e['id'],str(exc),flush=True)
+    # Metadata is independently pinned and parsed; discovered assets are not admitted
+    # without a pinned explicit source manifest entry and author-verified action layout.
+    if discover:
+        try:
+            from ingest_2d_cc0 import hf_entries
+            count=sum(1 for _ in metadata_rows(inventory))
+            shortlist=list(hf_entries(limit=200)) if not inventory else []
+            print('TIER_B_METADATA_ROWS',count,'locally filtered candidates',len(shortlist),flush=True)
+            if report: (report.root/'tier_b_discovery.json').write_text(json.dumps(shortlist,indent=2))
+        except Exception as exc:
+            print('TIER_B_METADATA_ERROR',str(exc),flush=True)
+            if report: report.add('metadata','',manifest['metadata']['url'],'rejected',str(exc))
+def main():
+    ap=argparse.ArgumentParser(); ap.add_argument('--output',required=True); ap.add_argument('--inventory',action='store_true'); args=ap.parse_args()
+    report=Report(args.output); rows=[]
+    try:
+        for rec,a,style,v in accepted_sources(report,args.inventory): rows.append(dict(identity=rec['identity'],action=a,sha256=rec['sequence_sha256'],silhouette_sha256=rec['silhouette_sha256']))
+    finally: report.finish()
+    ids=sorted({r['identity'] for r in rows})
+    passed=len(rows)>=6 and len(ids)>=3 and not args.inventory
+    summary=dict(tier_b_sequences_ingested=len(rows),tier_b_identities=len(ids),identities=ids,status='passed' if passed else 'inventory' if args.inventory else 'failed')
+    (Path(args.output)/'tier_b_summary.json').write_text(json.dumps(summary,indent=2))
+    print('TIER_B_SUMMARY '+json.dumps(summary),flush=True)
+    if not passed: raise SystemExit(1)
+if __name__=='__main__': main()
+),path.name)
                             if m: groups.setdefault((identity,action,str(path.parent),m.group(1)),[]).append((int(m.group(2)),info))
                             else:
                                 im=image(z.read(info))

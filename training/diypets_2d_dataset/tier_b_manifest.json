@@ -2,7 +2,7 @@
   "version": 1,
   "metadata": {
     "url": "https://huggingface.co/datasets/nyuuzyou/OpenGameArt-CC0/resolve/9c26738cbece58950c8208debb0d3f257fa7c975/2D_Art.jsonl.zst",
-    "sha256": null
+    "sha256": "18ddbb500576cce577a974ab0d5e5e5de78127cd061cf439a0e6b34e6b1be7e4"
   },
   "sources": [
     {
@@ -10,7 +10,7 @@
       "page": "https://opengameart.org/content/animated-wild-animals",
       "url": "https://opengameart.org/sites/default/files/All.zip",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "15d0f3a23ab9f6886a93607e99d5321d342f23f03350ba40bf71085ec5a8b048",
       "kind": "wild",
       "cells": {
         "Bear": [
@@ -37,6 +37,38 @@
           64,
           40
         ]
+      },
+      "frame_counts": {
+        "Bear": {
+          "idle": 12,
+          "run": 5,
+          "walk": 8
+        },
+        "Boar": {
+          "idle": 8,
+          "run": 6,
+          "walk": 8
+        },
+        "Deer": {
+          "idle": 10,
+          "run": 6,
+          "walk": 8
+        },
+        "Fox": {
+          "idle": 6,
+          "run": 6,
+          "walk": 8
+        },
+        "Rabbit": {
+          "hop": 10,
+          "idle": 10,
+          "run": 6
+        },
+        "Wolf": {
+          "pet_react": 10,
+          "run": 6,
+          "walk": 8
+        }
       }
     },
     {
@@ -44,7 +76,7 @@
       "page": "https://opengameart.org/content/dog-3",
       "url": "https://opengameart.org/sites/default/files/dog_medium.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "77a32e17840c921f939a754cc5d73622334e568a0bc2c40d55d534b487d2a58a",
       "kind": "grid",
       "identity": "rmazanek-dog",
       "cell": [
@@ -65,11 +97,11 @@
           5
         ],
         [
-          "sit",
-          3
+          null,
+          null
         ],
         [
-          "idle",
+          "sit",
           4
         ],
         [
@@ -83,10 +115,9 @@
       "page": "https://opengameart.org/content/dog-spritesheets",
       "url": "https://opengameart.org/sites/default/files/spritesheet_white_0.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "0febeba5cca4020b3b04b2657c5a5afe4e2ccb3653247a5be5f8507d3d5062f9",
       "kind": "grid",
       "identity": "jason-dog",
-      "grid_columns": 6,
       "rows": [
         [
           "idle",
@@ -101,10 +132,6 @@
           null
         ],
         [
-          "hop",
-          null
-        ],
-        [
           null,
           null
         ],
@@ -112,17 +139,21 @@
           "pet_react",
           null
         ]
-      ]
+      ],
+      "cell": [
+        16,
+        16
+      ],
+      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
     },
     {
       "id": "jason-black_0",
       "page": "https://opengameart.org/content/dog-spritesheets",
       "url": "https://opengameart.org/sites/default/files/spritesheet_black_0.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "81930d8c01d95deb2a2361e8d15ed2d9dffe4c0af80ae8d9ddc776e1f508cf89",
       "kind": "grid",
       "identity": "jason-dog",
-      "grid_columns": 6,
       "rows": [
         [
           "idle",
@@ -137,10 +168,6 @@
           null
         ],
         [
-          "hop",
-          null
-        ],
-        [
           null,
           null
         ],
@@ -148,17 +175,21 @@
           "pet_react",
           null
         ]
-      ]
+      ],
+      "cell": [
+        16,
+        16
+      ],
+      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
     },
     {
       "id": "jason-brown",
       "page": "https://opengameart.org/content/dog-spritesheets",
       "url": "https://opengameart.org/sites/default/files/spritesheet_brown.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "3aefb65615a6639a80e01d3045c2d70b87bbd4555794f34993aadcfd232fd4e3",
       "kind": "grid",
       "identity": "jason-dog",
-      "grid_columns": 6,
       "rows": [
         [
           "idle",
@@ -173,10 +204,6 @@
           null
         ],
         [
-          "hop",
-          null
-        ],
-        [
           null,
           null
         ],
@@ -184,14 +211,19 @@
           "pet_react",
           null
         ]
-      ]
+      ],
+      "cell": [
+        16,
+        16
+      ],
+      "note": "Publisher lists jump and fall; row 3 held out pending explicit phase verification."
     },
     {
       "id": "alizard-run",
       "page": "https://opengameart.org/content/pixel-wolf",
       "url": "https://opengameart.org/sites/default/files/wolf_run.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "21482877247fa214159d55d43f0dd82a2ce96229c65e1342788554ba8e540a63",
       "kind": "strip",
       "identity": "alizard-wolf",
       "cell": [
@@ -206,7 +238,7 @@
       "page": "https://opengameart.org/content/pixel-wolf",
       "url": "https://opengameart.org/sites/default/files/wolf_jump.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "8a13908baec52b5016629141e157808fe9dc194e2d7e1284bbe4dae6720327ff",
       "kind": "strip",
       "identity": "alizard-wolf",
       "cell": [
@@ -221,7 +253,7 @@
       "page": "https://opengameart.org/content/pixel-wolf",
       "url": "https://opengameart.org/sites/default/files/wolf_tail.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "2d2e02c1537704b348943b44907c7b5f030f98bb8845c354392eb4c08caa4f7c",
       "kind": "strip",
       "identity": "alizard-wolf",
       "cell": [
@@ -236,7 +268,7 @@
       "page": "https://opengameart.org/content/pixel-wolf",
       "url": "https://opengameart.org/sites/default/files/wolf_sit.png",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "1cd45a97886316a2531ee2b58572b4a82469213fad797d9f1de1e789238fbc75",
       "kind": "strip",
       "identity": "alizard-wolf",
       "cell": [
@@ -251,23 +283,48 @@
       "page": "https://opengameart.org/content/dog-sprites",
       "url": "https://opengameart.org/sites/default/files/dog.zip",
       "license": "CC0-1.0",
-      "sha256": null,
-      "kind": "frame_archive",
+      "sha256": "8be4b9fb53772ff9e74ff6101af113d317900db60b239f67c6078d3c84a6798e",
+      "kind": "gif_archive",
       "identity": "shepardskin-dog",
-      "native_only": true
+      "native_only": true,
+      "animations": {
+        "dog/dog_sitx1.gif": "sit",
+        "dog/dog_sit_barkx1.gif": "pet_react",
+        "dog/dog_sit_lookx1.gif": "sit",
+        "dog/dog_stand_barkx1.gif": "pet_react",
+        "dog/dog_stand_lookx1.gif": "idle",
+        "dog/dog_walkx1.gif": "walk"
+      }
     },
     {
       "id": "pzuh",
       "page": "https://opengameart.org/content/cat-dog-free-sprites",
       "url": "https://opengameart.org/sites/default/files/CatnDog.zip",
       "license": "CC0-1.0",
-      "sha256": null,
+      "sha256": "e60f863e5abdce6fcded54f6b82bbda752ba0b555bc69c76c7da42d692e7b47c",
       "kind": "frame_archive",
       "identity_prefix": "pzuh",
       "species": [
         "cat",
         "dog"
-      ]
+      ],
+      "frame_pattern": "^(Idle|Walk|Run|Jump) \\\\((\\\\d+)\\\\)\\\\.png$",
+      "frame_counts": {
+        "Idle": 10,
+        "Walk": 10,
+        "Run": 8,
+        "Jump": 8
+      },
+      "cell_sizes": {
+        "cat": [
+          542,
+          474
+        ],
+        "dog": [
+          547,
+          481
+        ]
+      }
     }
   ]
 }

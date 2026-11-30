@@ -29,8 +29,10 @@ def get(url,limit=LIMIT):
     import time
     deadline=time.monotonic()+60
     with requests.get(url,headers={'User-Agent':'DIYPets-CC0-Factory/1.0'},timeout=(10,30),stream=True) as r:
-        print('HTTP RESPONSE',r.status_code,r.url,r.headers.get('Content-Type',''),flush=True)
-        r.raise_for_status()
+        print('HTTP RESPONSE',r.status_code,r.url.split('?')[0],r.headers.get('Content-Type',''),flush=True)
+        if not r.ok:
+            print('HTTP MAGIC',url,next(r.iter_content(4),b'')[:4].hex(),flush=True)
+            r.raise_for_status()
         if any(urllib.parse.urlparse(x.url).scheme!='https' for x in [*r.history,r]): raise ValueError('insecure redirect')
         for chunk in r.iter_content(65536):
             if time.monotonic()>deadline: raise TimeoutError('download wall-time limit')

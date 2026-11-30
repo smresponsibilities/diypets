@@ -140,6 +140,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(v.shape,(8,128,128,4))
         self.assertEqual(np.where(v[2,:,:,3])[1].min()-np.where(v[0,:,:,3])[1].min(),9)
         with self.assertRaises(ValueError): candidate_grid(Image.fromarray(np.full((24,80,4),255,np.uint8)),'walk')
+    def test_tier_b_manifest(self):
+        from tier_b_live import MANIFEST,sequence_hash
+        from ingest_2d_cc0 import raw_alpha_check
+        m=json.loads(MANIFEST.read_text())
+        self.assertTrue(all(len(e['sha256'])==64 and e['license']=='CC0-1.0' for e in m['sources']))
+        self.assertEqual(len(m['metadata']['sha256']),64)
+        v=fixture(); recolor=v[1].copy(); recolor[recolor[...,3]>0,:3]=[0,0,255]
+        self.assertEqual(sequence_hash(v),sequence_hash((recolor[:,:128],recolor,None,None,None)))
+        a=np.full((32,32,4),255,np.uint8); a[16,16]=0
+        with self.assertRaises(ValueError): raw_alpha_check(a)
     def test_role_fallback(self):
         from blender_assets import resolve_roles
         bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}
