@@ -63,7 +63,8 @@ def pack_assets(root):
         subprocess.run([sys.executable,'-m','gdown','--folder',QUATERNIUS_FOLDER,'-O',str(dest),'--quiet'],check=True,timeout=180)
         for archive in sorted(dest.rglob('*.zip')):
             if archive.stat().st_size<=LIMIT: unpack(archive.read_bytes(),archive.with_suffix(''))
-        for path in candidates(dest)[:24]:
+        found=candidates(dest); print('Quaternius downloaded unique GLB/FBX identities:',len(found),flush=True)
+        for path in found[:24]:
             yield path,dict(uid='quaternius:'+path.relative_to(dest).as_posix(),url=QUATERNIUS_FOLDER,license=CC0,license_url=QUATERNIUS,license_evidence_sha256=digest,sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source='quaternius',forward='-Y')
     except Exception as exc: print('Quaternius skipped:',str(exc),flush=True)
     # Kenney's own OpenGameArt upload; verify both pages before requesting the ZIP.
@@ -75,7 +76,8 @@ def pack_assets(root):
         urls=[u for u in urls if urllib.parse.urlparse(u).hostname=='opengameart.org']
         if len(set(urls))!=1: raise ValueError('publisher archive link ambiguous')
         url=urls[0]; blob=get(url); dest=root/'kenney'; unpack(blob,dest)
-        for path in candidates(dest)[:24]:
+        found=candidates(dest); print('Kenney downloaded unique GLB/FBX identities:',len(found),flush=True)
+        for path in found[:24]:
             yield path,dict(uid='kenney:'+path.relative_to(dest).as_posix(),url=url,license=CC0,license_url=KENNEY,license_evidence_sha256=digest,mirror_license_evidence_sha256=mirror_digest,archive_sha256=hashlib.sha256(blob).hexdigest(),sha256=hashlib.sha256(path.read_bytes()).hexdigest(),source='kenney',forward='-Y')
     except Exception as exc: print('Kenney skipped:',str(exc),flush=True)
 
@@ -105,6 +107,7 @@ def objaverse_assets(root,approved_uids):
     if not accepted: return
     accepted=dict(list(sorted(accepted.items()))[:12])
     paths=objaverse.load_objects(uids=sorted(accepted),download_processes=2)
+    print('Objaverse verified CC0 selected:',len(accepted),'downloaded:',len(paths),flush=True)
     for uid,p in paths.items():
         if uid not in accepted: raise ValueError('unexpected downloaded UID')
         path=Path(p)
