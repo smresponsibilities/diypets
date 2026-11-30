@@ -1,0 +1,24 @@
+"""Bundle the exact checked-out revision into one Kaggle script, no repo credentials."""
+import argparse,base64,io,json,os,zipfile
+from pathlib import Path
+
+def main():
+    p=argparse.ArgumentParser(); p.add_argument('--username',required=True); p.add_argument('--epochs',type=int,default=20); p.add_argument('--count',type=int,default=216); p.add_argument('--batch',type=int,default=4); p.add_argument('--resume-dataset',default=''); a=p.parse_args()
+    if not 1<=a.epochs<=100 or not 200<=a.count<=1000 or not 1<=a.batch<=8: p.error('invalid training bounds')
+    if not a.username or '/' in a.username: p.error('invalid Kaggle username')
+    kernel=Path(__file__).resolve().parent; root=kernel.parents[2]
+    files=[root/'training/diypets_2d'/x for x in ('model.py','01_build_cc0_dataset.py','02_train_kaggle.py','03_export_onnx.py')]
+    files.extend(root/'docs/sprites'/x for x in ('polar_bear.png','highland_cow.png'))
+    archive=io.BytesIO()
+    with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+        for f in files: z.write(f,f.relative_to(root).as_posix())
+    payload=base64.b64encode(archive.getvalue()).decode()
+    config=dict(epochs=a.epochs,count=a.count,batch=a.batch,resume=bool(a.resume_dataset))
+    template=kernel/'run.py'; text=template.read_text()
+    template.write_text(text+'\nif __name__ == "__main__":\n    main('+repr(payload)+', '+repr(config)+')\n')
+    meta=kernel/'kernel-metadata.json'; m=json.loads(meta.read_text()); m['id']=a.username+'/diypets-2d-v1'
+    if a.resume_dataset: m['dataset_sources']=[a.resume_dataset]
+    meta.write_text(json.dumps(m,indent=2)+'\n')
+    print('Kaggle bundle generated: '+str(len(payload))+' encoded bytes; no credentials embedded')
+
+if __name__=='__main__': main()
