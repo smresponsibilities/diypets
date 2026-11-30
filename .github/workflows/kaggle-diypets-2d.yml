@@ -116,6 +116,31 @@ jobs:
           python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset ci-test/diypets-2d-cc0-dataset --resume-dataset ci-test/diypets-2d-pilot-v1 --warm-start true --hours 10.5
           python -m py_compile training/diypets_2d/kaggle/run.py
           python -c "import json; assert json.load(open('training/diypets_2d/kaggle/kernel-metadata.json'))['id'] == 'ci-test/diypets-2d-train'"
+      - name: Verify configured repository variables without Kaggle submission
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          TRAINING_DATASET: ${{ vars.DIYPETS_TRAINING_DATASET }}
+          RESUME_DATASET: ${{ vars.DIYPETS_RESUME_DATASET }}
+          WARM_START: ${{ vars.DIYPETS_WARM_START }}
+          MAX_SESSION_HOURS: ${{ vars.MAX_SESSION_HOURS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$TRAINING_DATASET" && -z "$RESUME_DATASET" && -z "$WARM_START" && -z "$MAX_SESSION_HOURS" ]]; then
+            echo '::notice::No repository launch variables configured; label-triggered submission remains blocked'
+            exit 0
+          fi
+          if [[ -z "$TRAINING_DATASET" || -z "$RESUME_DATASET" || -z "$MAX_SESSION_HOURS" || ( "$WARM_START" != "true" && "$WARM_START" != "false" ) ]]; then
+            echo '::error::Incomplete repository launch variables; set all four before GPU submission'
+            exit 1
+          fi
+          # Restore only the two locally generated fixture files. No commit, credentials, or network submission.
+          git restore -- training/diypets_2d/kaggle/run.py training/diypets_2d/kaggle/kernel-metadata.json
+          EXTRA=()
+          if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
+          python training/diypets_2d/kaggle/build_kernel.py --username ci-test --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --hours "$MAX_SESSION_HOURS" "${EXTRA[@]}"
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --warm-start "$WARM_START" --hours "$MAX_SESSION_HOURS"
+          echo 'Repository configuration verified locally; no Kaggle submission performed'
   launch-kaggle:
     if: >-
       (github.event_name == 'workflow_dispatch' &&
