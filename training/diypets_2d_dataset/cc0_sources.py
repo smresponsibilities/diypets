@@ -137,6 +137,7 @@ def additional_packs(root,registry):
                     if z.stat().st_size<=LIMIT: unpack(z.read_bytes(),z.with_suffix(''))
                 for path in candidates(dest)[:int(entry.get('max_models',80))]:
                     if path.stat().st_size>LIMIT: continue
+                    if page.endswith('/prototype-kit') and not path.stem.startswith('animal-'): continue
                     try: dependencies=gltf_dependencies(path,dest)
                     except ValueError as exc: print('Unsafe glTF rejected',path,exc,flush=True); continue
                     print('RIG CANDIDATE',page,path.relative_to(dest).as_posix(),flush=True)

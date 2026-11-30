@@ -54,8 +54,8 @@ def worker(path,record,out):
         tag=f'yaw{angle}'
         try:
             rest_profile=verify(rig.rest_landmarks,angle)
-            rest=pose(rig.rest,tag+'-rest',angle,rig.surfaces)
-            torso=pose([x for x in rig.rest if x[1]==1],tag+'-torso',angle,[s for x,s in zip(rig.rest,rig.surfaces) if x[1]==1])
+            rest=pose(rig.rest,tag+'-rest',angle,rig.rest_surfaces)
+            torso=pose([x for x in rig.rest if x[1]==1],tag+'-torso',angle,[s for x,s in zip(rig.rest,rig.rest_surfaces) if x[1]==1])
             atomic_npz(out/(tag+'-rest.npz'),**rest,j=np.asarray(projected_joints(rig.joints3d,angle)))
             atomic_npz(out/(tag+'-torso.npz'),**torso)
         except Exception as exc:
@@ -69,6 +69,7 @@ def worker(path,record,out):
                     name=f'{tag}-{action}-{i}'
                     data=pose(tr,name,angle,rig.surfaces); atomic_npz(out/(name+'.npz'),**data)
                 evidence=dict(angle=angle,rest=rest_profile,phases=profiles,min_ratio=min(v['ratio'] for phase in [rest_profile,*profiles] for v in phase.values()))
+                (out/(tag+'-'+action+'.texture.json')).write_text(json.dumps(rig.materials.report(),sort_keys=True))
                 (out/(tag+'-'+action+'.profile.json')).write_text(json.dumps(evidence,sort_keys=True))
                 (out/(tag+'-'+action+'.ready')).touch()
             except Exception as exc: print('clip rejected',angle,action,exc,flush=True)
@@ -124,7 +125,7 @@ def render_asset(path,record,timeout=600,binary=None):
                         done.add(key)
                         record['orientation_evidence']=json.loads((root/'orientation.json').read_text())
                         record['facing']='right'
-                        record['texture_binding']=json.loads((root/'texture_binding.json').read_text())
+                        record['texture_binding']=json.loads((root/(tag+'-'+action+'.texture.json')).read_text())
                         record['camera_profile']=json.loads((root/(tag+'-'+action+'.profile.json')).read_text())
                         record['model_name']=Path(path).stem
                         with np.load(root/(tag+'-rest.npz'),allow_pickle=False) as z: joints=z['j'].tolist()

@@ -198,8 +198,9 @@ class BlenderRig:
         print('RIG ROLE MAP',path.name,self.roles,flush=True)
         if not all(isinstance(v,int) and 0<=v<=9 for v in self.roles.values()): raise ValueError('invalid part map')
         from blender_materials import Materials
-        self.materials=Materials(bpy,path,record); self.surfaces=None
+        self.materials=Materials(bpy,path,record)
         rest=self.triangles()
+        self.rest_surfaces=self.current_surfaces
         self.texture_binding=self.materials.report()
         points=np.concatenate([v for v,k,c in rest]); lo=points.min(0); hi=points.max(0)
         self.origin=np.array([(lo[0]+hi[0])/2,lo[1],0]); self.height=hi[1]-lo[1]
@@ -215,7 +216,7 @@ class BlenderRig:
             j.append([float((x*72+64)/128),float((112-y*72)/128)])
             j3.append([float(x),float(y),float(z)])
         self.joints=j; self.joints3d=np.asarray(j3)
-        self.frames={}; self.phase_landmarks={}
+        self.frames={}; self.phase_landmarks={}; self.phase_surfaces={}
         self.rest_landmarks=self.landmarks()
     def pose(self,name,phase):
         action=self.actions[name]; ad=self.rig.animation_data; ad.action=action
@@ -229,7 +230,7 @@ class BlenderRig:
         world={b.name:np.asarray(ev.matrix_world@b.head) for b in ev.pose.bones}
         return {k:tuple((canonical(v,self.forward)-self.origin)/self.height for v in pair) for k,pair in landmark_pairs(world).items()}
     def triangles(self):
-        dg=self.bpy.context.evaluated_depsgraph_get(); result=[]; surfaces=[]; signature=[]
+        dg=self.bpy.context.evaluated_depsgraph_get(); result=[]; surfaces=[]
         for obj in self.meshes:
             ev=obj.evaluated_get(dg); mesh=ev.to_mesh()
             try:
@@ -252,21 +253,17 @@ class BlenderRig:
                 for tri in mesh.loop_triangles:
                     ids=list(tri.vertices); k=int(weights[ids].sum(0).argmax())
                     if k==0: raise ValueError('unmapped face')
-                    signature.append((obj.name,tuple(ids),tri.polygon_index))
-                    if self.surfaces is None:
-                        c,surface=self.materials.surface(mesh,tri,obj); surfaces.append((c,surface))
-                    else: c=self.surfaces[len(result)][0]
+                    c,surface=self.materials.surface(mesh,tri,obj); surfaces.append((c,surface))
                     result.append((pts[ids],k,c))
             finally: ev.to_mesh_clear()
         if not result: raise ValueError('empty mesh')
-        if self.surfaces is None: self.surfaces=surfaces; self.surface_signature=signature
-        elif self.surface_signature!=signature: raise ValueError('animated surface topology changed')
+        self.current_surfaces=surfaces
         return result
     def normalize(self,tri):
         return [((v-self.origin)/self.height,k,c) for v,k,c in tri]
     def cycle(self,action):
         if action not in self.frames:
-            frames=[]; landmarks=[]
+            frames=[]; landmarks=[]; surfaces=[]
             for i in range(8):
                 self.pose(action,i/8); tr=self.normalize(self.triangles()); pts=np.concatenate([v for v,k,c in tr])
                 # In-place horizontal loop; preserve hop elevation, ground walk/idle.
@@ -274,9 +271,9 @@ class BlenderRig:
                 tr=[(v-np.array([dx,dy,0]),k,c) for v,k,c in tr]
                 pts=np.concatenate([v for v,k,c in tr])
                 if (abs(pts[:,0])>.87).any() or (pts[:,1]>1.53).any() or (pts[:,1]<-.20).any(): raise ValueError('animation clips canonical canvas')
-                frames.append(tr)
+                frames.append(tr); surfaces.append(self.current_surfaces)
                 landmarks.append({k:tuple(v-np.array([dx,dy,0]) for v in pair) for k,pair in self.landmarks().items()})
-            self.frames[action]=frames; self.phase_landmarks[action]=landmarks
+            self.frames[action]=frames; self.phase_landmarks[action]=landmarks; self.phase_surfaces[action]=surfaces
         return self.frames[action]
     def sample(self,action,style,palette):
         from audit_gaps import seal_defects

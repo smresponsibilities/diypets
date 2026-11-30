@@ -155,8 +155,6 @@ class Packer:
         chosen=[]
         for col,t in enumerate('ABC'):
             pool=self.previews[t]
-            if t=='A' and self.a_identity_frames:
-                pool=[(a,np.concatenate([f]*8,1)) for _,f,_,a in self.a_identity_frames.values()]
             if t=='C' and not pool and self.tiers['A'] and self.tiers['B']:
                 pool=[]
                 for c,_ in identities(32):

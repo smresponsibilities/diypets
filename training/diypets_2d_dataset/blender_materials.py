@@ -41,8 +41,12 @@ class Materials:
                 inp=bsdf.inputs.get('Base Color')
                 if inp is not None:
                     c=np.array(inp.default_value[:3])
-                    if inp.is_linked:
-                        node=inp.links[0].from_node
+                    node=inp.links[0].from_node if inp.is_linked else None
+                    recovered=False
+                    if node is None:
+                        candidates=[n for n in mat.node_tree.nodes if n.type=='TEX_IMAGE' and n.image and re.search(r'albedo|diffuse|base.?color|atlas|palette|texture',n.image.name,re.I) and not re.search(r'normal|rough|metal|specular|ao|opacity',n.image.name,re.I)]
+                        if len(candidates)==1: node=candidates[0]; recovered=True
+                    if node is not None:
                         if node.type!='TEX_IMAGE' or not node.image: raise ValueError('unsupported linked base color '+key)
                         image=node.image
                         if image.packed_file:
@@ -56,7 +60,7 @@ class Materials:
                         if w<=0 or h<=0 or w*h>16777216 or not image.has_data: raise ValueError('unreadable or oversized texture '+key)
                         pixels=np.empty(w*h*4,np.float32)
                         image.pixels.foreach_get(pixels); self.pixels[key]=pixels.reshape(h,w,4)
-                        texture.update(width=w,height=h)
+                        texture.update(width=w,height=h,binding='unique-unlinked-color-node' if recovered else 'base-color-link')
         self.evidence[key]=dict(base_color=[round(float(x),5) for x in c],texture=texture,status=texture['status'] if texture else 'authored-solid')
         self.cache[key]=(key,np.clip(c,0,1),image)
         return self.cache[key]
@@ -79,5 +83,6 @@ class Materials:
         # Reject an untextured single neutral placeholder; real monochrome
         # textured assets remain eligible, as do contrasting authored solids.
         if not texture_count and np.ptp(colors,axis=1).max()<.035 and np.ptp(colors,axis=0).max()<.12:
+            print('NEUTRAL MATERIAL DIAGNOSTIC',self.path.name,'materials',self.evidence,'images',[(x.name,x.filepath) for x in self.bpy.data.images],'archive textures',[str(p.relative_to(self.root)) for p in self.root.rglob('*') if p.suffix.lower() in ('.png','.jpg','.jpeg','.tga')][:50],flush=True)
             raise ValueError('untextured uniform neutral material; unresolved/default shading')
         return dict(status='verified',textured_materials=texture_count,materials=self.evidence)
