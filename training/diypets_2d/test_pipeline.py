@@ -373,3 +373,38 @@ def test_mixed_tier_backward():
             assert bool(head.weight.grad.count_nonzero())==bool(flags.any())
         assert model.pixel_head.synth_out.weight.grad.abs().sum()>0
         assert all(p.grad is None for p in bridge.parameters())
+
+def test_two_rank_tier_gradient_collective():
+    # Real CPU process-group smoke: one rank has only Tier B and the other
+    # supervised data; exercise the same ordered all-reduce as the trainer.
+    import subprocess,sys
+    from pathlib import Path
+    subprocess.run([sys.executable,'-m','torch.distributed.run','--standalone','--nproc_per_node=2',str(Path(__file__).resolve()),'--tier-gloo-worker'],check=True,timeout=120)
+
+def _tier_gloo_worker():
+    import os
+    import torch.distributed as dist
+    from datetime import timedelta
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    torch.set_num_threads(1); torch.manual_seed(123)
+    dist.init_process_group('gloo',timeout=timedelta(seconds=45))
+    try:
+        rank=dist.get_rank()
+        cfg=DIYPets2DProConfig(channels=(8,16,32,64),attn_heads=(1,1,1,2),blocks_per_stage=1,cond_dim=32,dino_dim=32,use_grad_checkpoint=False)
+        model=DIYPets2DPro(cfg); bridge=DINOv2SemanticBridge(cfg.dino_dim,False)
+        r=torch.full((1,4,128,128),-1.); r[:,:,32:96,32:96]=1
+        flags=torch.full((1,3),rank==0,dtype=torch.bool)
+        result=JiTFlowMatchingLoss(w_repa=0)(model,bridge,r,r[:,None].repeat(1,8,1,1,1),torch.tensor([rank]),(r[:,3]>0).long(),torch.zeros(1,9,128,128),r,supervision=flags,epoch=64,total_epochs=80)
+        result['loss'].backward()
+        assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+        if rank==1: assert model.part_head.weight.grad.count_nonzero()==0
+        for p in model.parameters(): dist.all_reduce(p.grad); p.grad.div_(2)
+        assert model.part_head.weight.grad.abs().sum()>0
+        check=model.part_head.weight.grad.clone(); dist.broadcast(check,src=0); assert torch.equal(check,model.part_head.weight.grad)
+        print('Gloo rank',rank,'mixed supervision gradient reduction PASS',flush=True)
+    finally: dist.destroy_process_group()
+
+if __name__=='__main__':
+    import sys
+    if '--tier-gloo-worker' in sys.argv: _tier_gloo_worker()
