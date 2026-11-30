@@ -36,7 +36,7 @@ class JiTFlowMatchingLoss(nn.Module):
     def compute_repa_weight(self,epoch,total_epochs):
         p=epoch/max(total_epochs,1)
         return self.w_repa*max(0.,min(1.,(.80-p)/.15))
-    def forward(self,model,dino_bridge,ref_rgba,target_seq,action_id,part_mask,joint_heatmaps,torso_rgba,epoch=0,total_epochs=80):
+    def forward(self,model,dino_bridge,ref_rgba,target_seq,action_id,part_mask,joint_heatmaps,torso_rgba,supervision=None,epoch=0,total_epochs=80):
         b,t,_,h,w=target_seq.shape; device=target_seq.device
         time=sample_logit_normal_t(b,device); tv=time[:,None,None,None,None]; eps=torch.randn_like(target_seq)
         xt=(1-tv)*target_seq+tv*eps; vtrue=eps-target_seq
@@ -63,11 +63,16 @@ class JiTFlowMatchingLoss(nn.Module):
             p=pp.reshape(b,t,4,h,w); y=tp.reshape_as(p)
             temporal=F.l1_loss(p.roll(-1,1)-p,y.roll(-1,1)-y)
             repa=repa_cosine_loss(out['repa_proj'],teacher) if teacher is not None else out['repa_proj'].float().sum()*0
-            part=F.cross_entropy(out['part_logits'].float(),part_mask.long()); joint=F.mse_loss(out['joint_heatmaps'].float(),joint_heatmaps.float())
-            torso=F.l1_loss(premul(out['torso_rgba']),premul(torso_rgba))
+            flags=torch.ones((b,3),device=device) if supervision is None else supervision.float()
+            # Mean over the full microbatch, not only labelled samples: preserves
+            # exact weighting under gradient accumulation and cross-rank reduction.
+            # Multiplication by zero retains graph links for all-unlabelled batches.
+            part=(F.cross_entropy(out['part_logits'].float(),part_mask.long(),reduction='none').mean((1,2))*flags[:,0]).mean()
+            joint=((out['joint_heatmaps'].float()-joint_heatmaps.float()).square().mean((1,2,3))*flags[:,1]).mean()
+            torso=((premul(out['torso_rgba'])-premul(torso_rgba)).abs().mean((1,2,3))*flags[:,2]).mean()
             terms=(loss_v,rgb,alpha,edge,temporal,part,joint,torso)
             total=sum(w*x for w,x in zip(self.weights,terms))+rw*repa+.2*ms_ssim_loss(pp,tp)+.2*F.l1_loss(gradient_magnitude(pp),gradient_magnitude(tp))
-        return dict(loss=total,loss_vflow=loss_v.detach(),loss_x0_rgb=rgb.detach(),loss_alpha=alpha.detach(),loss_sobel=edge.detach(),loss_temporal=temporal.detach(),loss_repa=repa.detach(),loss_part=part.detach())
+        return dict(loss=total,loss_vflow=loss_v.detach(),loss_x0_rgb=rgb.detach(),loss_alpha=alpha.detach(),loss_sobel=edge.detach(),loss_temporal=temporal.detach(),loss_repa=repa.detach(),loss_part=part.detach(),loss_joint=joint.detach(),loss_torso=torso.detach())
 
 @torch.no_grad()
 def sample_animation_heun(model,dino_bridge,ref_rgba,action_id,num_steps=12,cfg_scale=2.5,seed=42):
