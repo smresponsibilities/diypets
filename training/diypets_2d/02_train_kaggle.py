@@ -162,12 +162,18 @@ def _train(a,world,rank,local,cuda,device):
     deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
     start=offset=steps=0; best=float('inf'); micro=min(a.microbatch,a.batch)
     resume=a.resume or ('/kaggle/input/diypets-2d-train/ckpt_latest.pt' if Path('/kaggle/input/diypets-2d-train/ckpt_latest.pt').is_file() else None)
+    if a.warm_start and not resume: raise ValueError('warm start requires attached checkpoint')
     if resume:
         ck=torch.load(resume,map_location='cpu',weights_only=True)
-        if ck.get('schema_version')!=3 or 'optimizer' not in ck: raise ValueError('resumable Pro checkpoint required')
-        if ck.get('dataset_fingerprint') not in (None,fingerprint) or ck.get('effective_batch',a.batch)!=a.batch: raise ValueError('resume dataset/batch mismatch; preserve previous dataset order')
-        raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler'])
-        start=ck['epoch']; offset=ck.get('batch_offset',0); best=ck.get('best_val',float('inf')); steps=ck.get('steps',0)
+        if ck.get('schema_version')!=3: raise ValueError('Pro schema-3 checkpoint required')
+        if a.warm_start:
+            # Deliberate transfer to a new dataset: reset optimizer, scaler, epoch and best score.
+            raw.load_state_dict(ck['ema']); print('Explicit EMA warm start; new dataset and schedule',flush=True)
+        else:
+            if 'optimizer' not in ck: raise ValueError('resumable Pro checkpoint required')
+            if ck.get('dataset_fingerprint') not in (None,fingerprint) or ck.get('effective_batch',a.batch)!=a.batch: raise ValueError('resume dataset/batch mismatch; use explicit --warm-start for a new dataset')
+            raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler'])
+            start=ck['epoch']; offset=ck.get('batch_offset',0); best=ck.get('best_val',float('inf')); steps=ck.get('steps',0)
         # Re-probe the requested microbatch on resume; old pilot used 2.
         micro=min(a.microbatch,a.batch)
         if ema is not None: ema.load_state_dict(ck['ema'])
@@ -296,4 +302,4 @@ def _train(a,world,rank,local,cuda,device):
     if rank==0: print('Training stopped; successful optimizer steps:',steps,flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=8); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
+    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--warm-start',action='store_true'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=8); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
