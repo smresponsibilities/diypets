@@ -21,6 +21,10 @@ on:
         description: Effective eight-frame sequences per GPU (microbatch 2)
         type: number
         default: 16
+      max_session_hours:
+        description: Pilot wall-clock budget (0.5 to 10.5 hours)
+        type: number
+        default: 3.0
       resume_dataset:
         description: Optional private Kaggle dataset owner/slug with ckpt_latest.pt
         type: string
@@ -111,6 +115,7 @@ jobs:
           EPOCHS: ${{ inputs.epochs || 80 }}
           IDENTITIES: ${{ inputs.identities || 1200 }}
           BATCH: ${{ inputs.batch || 16 }}
+          MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || 3.0 }}
           RESUME_DATASET: ${{ inputs.resume_dataset || '' }}
         shell: bash
         run: |
@@ -122,6 +127,6 @@ jobs:
           python -m pip install -U kaggle six
           python -c "import six; print('six', six.__version__)"
           kaggle --version
-          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --resume-dataset "$RESUME_DATASET"
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --resume-dataset "$RESUME_DATASET"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
