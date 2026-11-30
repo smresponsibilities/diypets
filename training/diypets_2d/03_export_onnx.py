@@ -53,6 +53,58 @@ def remove_internal_identities(proto):
     del graph.value_info[:]; graph.value_info.extend(remaining)
     return proto
 
+def fp16_weight_graph(proto,compute_half=False,protect_pixel=True):
+    """Explicit typed FP16 storage and optional FP16 Conv/MatMul compute.
+    Original FP32 graph boundaries remain intact. This avoids the generic
+    converter's incorrect rewriting of explicit FP32 Cast output types.
+    """
+    import onnx
+    from onnx import helper,numpy_helper,TensorProto
+    graph=proto.graph
+    initializers={x.name:x for x in graph.initializer}
+    nodes=list(graph.node); new=[]; half_names={}; count=0
+    for node in nodes:
+        eligible=node.op_type in ('Conv','ConvTranspose','MatMul','Gemm') and len(node.input)>1 and node.input[1] in initializers
+        if protect_pixel and 'pixel_head' in node.name: eligible=False
+        if eligible:
+            # Only convert parameter-backed floating point linear operators.
+            w=numpy_helper.to_array(initializers[node.input[1]])
+            eligible=w.dtype==np.float32 and np.isfinite(w).all() and np.max(np.abs(w))<=65504
+        if not eligible:
+            new.append(node); continue
+        for i,name in enumerate(list(node.input)):
+            if not name: continue
+            if name in initializers:
+                arr=numpy_helper.to_array(initializers[name])
+                if arr.dtype!=np.float32: continue
+                if name not in half_names:
+                    alias=name+'.storage_fp16'
+                    graph.initializer.append(numpy_helper.from_array(arr.astype(np.float16),alias))
+                    half_names[name]=alias; count+=arr.size
+                cast_input=half_names[name]
+                if compute_half: node.input[i]=cast_input
+                else:
+                    alias=cast_input+'.as_float.'+str(len(new))
+                    new.append(helper.make_node('Cast',[cast_input],[alias],to=TensorProto.FLOAT))
+                    node.input[i]=alias
+            elif compute_half:
+                alias=name+'.as_half.'+str(len(new))
+                new.append(helper.make_node('Cast',[name],[alias],to=TensorProto.FLOAT16))
+                node.input[i]=alias
+        if compute_half:
+            old=list(node.output)
+            for i,name in enumerate(old): node.output[i]=name+'.compute_fp16'
+            new.append(node)
+            for i,name in enumerate(old):
+                new.append(helper.make_node('Cast',[node.output[i]],[name],to=TensorProto.FLOAT))
+        else: new.append(node)
+    del graph.node[:]; graph.node.extend(new)
+    used={n for node in graph.node for n in node.input}|{o.name for o in graph.output}|{i.name for i in graph.input}
+    retained=[i for i in graph.initializer if i.name in used]
+    del graph.initializer[:]; graph.initializer.extend(retained)
+    del graph.value_info[:]
+    return proto,count
+
 def export(checkpoint,output,sprites=None):
     import onnx
     import onnxruntime as ort
@@ -83,7 +135,7 @@ def export(checkpoint,output,sprites=None):
                 if a.shape!=b.shape or not np.isfinite(b).all(): raise RuntimeError('ONNX shape/finiteness mismatch')
                 errs[i]=max(errs[i],float(np.max(np.abs(a-b))))
         return dict(zip(OUTPUTS,errs.tolist()))
-    fp_err=measure(fp); attempts=[]; selected=None
+    fp_err=measure(fp); attempts=[]; selected=None; precision=None
     # FP16 weights/compute where supported; keep numerically sensitive
     # normalization, attention softmax and full-resolution warp in FP32.
     for protect in (False,True):
@@ -96,11 +148,22 @@ def export(checkpoint,output,sprites=None):
             onnx.save_model(result,str(half),save_as_external_data=False)
             del result,proto
             err=measure(half); attempts.append(dict(protected=protect,max_abs_by_head=err))
-            if max(err.values())<.005: selected=err; break
+            if max(err.values())<.005: selected=err; precision='generic FP16 with protected FP32 operations'; break
         except Exception as exc: attempts.append(dict(protected=protect,error=str(exc)))
+    if selected is None:
+        for compute_half in (True,False):
+            try:
+                result,n=fp16_weight_graph(remove_internal_identities(onnx.load(str(fp))),compute_half)
+                if n==0: raise RuntimeError('no FP16 parameters')
+                onnx.checker.check_model(result); onnx.save_model(result,str(half),save_as_external_data=False); del result
+                err=measure(half)
+                mode='explicit FP16 linear operators with FP32 boundaries' if compute_half else 'FP16 parameter storage with FP32 compute'
+                attempts.append(dict(mode=mode,fp16_parameters=n,max_abs_by_head=err))
+                if max(err.values())<.005: selected=err; precision=mode; break
+            except Exception as exc: attempts.append(dict(compute_half=compute_half,error=str(exc)))
     report=dict(params=sum(p.numel() for p in model.parameters()),fixture_count=len(data),fp32_bytes=fp.stat().st_size,
         fp16_bytes=half.stat().st_size if half.exists() else None,fp32_max_abs_by_head=fp_err,
-        fp16_max_abs_by_head=selected,attempts=attempts,weights='ema' if checkpoint else 'tiny_ci_random',precision='FP16 with FP32 sensitive operations')
+        fp16_max_abs_by_head=selected,attempts=attempts,weights='ema' if checkpoint else 'tiny_ci_random',precision=precision)
     (out/'onnx_parity.json').write_text(json.dumps(report,indent=2)); print(json.dumps(report),flush=True)
     if max(fp_err.values())>=.005 or selected is None:
         half.unlink(missing_ok=True); raise RuntimeError('Pro ONNX parity failed (<0.005 required)')
