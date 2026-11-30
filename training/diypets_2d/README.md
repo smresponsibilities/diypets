@@ -45,14 +45,17 @@ to avoid unsupported CPU ConvInteger kernels. Model size and parity targets
 must be measured, not assumed. The smoke export uses random weights.
 
 ## Kaggle Free run
-Create repository Actions secrets KAGGLE_USERNAME and KAGGLE_KEY. The workflow
+Create repository Actions secrets `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` (new Kaggle API token, not the legacy key). The workflow
 is configured for manual dispatch; GitHub requires the workflow to be on the
 default branch for the Run workflow UI. This branch must not be merged without
 review. Alternatively from a clean feature-branch checkout with the Kaggle CLI:
 ```sh
+python -m pip install -U kaggle
+# Set KAGGLE_API_TOKEN securely in your environment before pushing.
 python training/diypets_2d/kaggle/build_kernel.py --username YOUR_KAGGLE_USERNAME
 kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4
 ```
+The packager sets the kernel ID to `YOUR_KAGGLE_USERNAME/diypets-2d-train`.
 The packager embeds code and the two audit sprite PNGs; never embeds credentials.
 It mutates the generated run.py and metadata locally; use a clean checkout
 for each submission, do not commit the generated payload.
