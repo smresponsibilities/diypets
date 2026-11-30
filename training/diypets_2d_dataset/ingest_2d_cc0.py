@@ -1,10 +1,10 @@
 """Lossless shared-grid strip ingest. No fabricated supervision or action labels."""
-import hashlib,io,re
+import hashlib,io,re,zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse,urljoin,unquote
 import numpy as np
 from PIL import Image
-from cc0_sources import verified_file
+from cc0_sources import verified_file,page_cc0,get
 from procedural_cc0 import ACTIONS
 
 def union_place(frames):
@@ -84,5 +84,52 @@ def sources(registry):
                 yield rec,e['action'],'native',v
             except Exception as exc: print('Sprite skipped',e.get('url'),exc,flush=True)
     yield from ingest(registry.get('sprite_packs',[]))
+    yield from archive_sources(registry.get('sprite_archives',[]))
     try: yield from ingest(hf_entries())
     except Exception as exc: print('HF discovery skipped',exc,flush=True)
+
+def archive_sources(entries):
+    """Recheck a publisher's exact CC0 page and linked archive; use explicitly
+    named action strips or consecutively numbered separate frames only."""
+    for entry in entries:
+        try:
+            page=entry['page']; _,evidence,links=page_cc0(page)
+            urls={urljoin(page,x) for x in links if unquote(urlparse(x).path).rsplit('/',1)[-1]==entry['filename']}
+            if len(urls)!=1: raise ValueError('ambiguous archive URL')
+            url=urls.pop(); data=get(url); archive_sha=hashlib.sha256(data).hexdigest()
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                infos=z.infolist()
+                if len(infos)>10000 or sum(x.file_size for x in infos)>100_000_000: raise ValueError('archive budget')
+                groups={}
+                for info in infos:
+                    if not info.filename.lower().endswith('.png') or info.file_size>4_000_000: continue
+                    path=Path(info.filename); action=inferred_action(path.stem) or inferred_action(str(path.parent))
+                    if not action: continue
+                    b=z.read(info)
+                    digest=hashlib.sha256(b).hexdigest()
+                    record=dict(uid='archive-'+hashlib.sha256((url+'#'+info.filename).encode()).hexdigest(),url=url,member=info.filename,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,archive_sha256=archive_sha)
+                    try:
+                        v=from_png(b,{})
+                    except (ValueError,OSError):
+                        match=re.match(r'^(.*?)[_ -]?(\d+)$',path.stem)
+                        if match:
+                            key=(str(path.parent),match.group(1),action)
+                            groups.setdefault(key,[]).append((int(match.group(2)),info.filename,b))
+                        continue
+                    yield record,action,'native',v
+                for (parent,stem,action),members in sorted(groups.items()):
+                    try:
+                        members.sort(); nums=[m[0] for m in members]
+                        if not 2<=len(nums)<=32 or nums!=list(range(nums[0],nums[0]+len(nums))): continue
+                        frames=[]
+                        for _,_,b in members:
+                            im=Image.open(io.BytesIO(b))
+                            if im.width*im.height>4_000_000 or ('A' not in im.getbands() and 'transparency' not in im.info): raise ValueError('invalid frame')
+                            frames.append(np.array(im.convert('RGBA')))
+                        f,_,_=union_place(frames)
+                        hashes=[dict(member=n,sha256=hashlib.sha256(b).hexdigest()) for _,n,b in members]
+                        digest=hashlib.sha256(''.join(x['sha256'] for x in hashes).encode()).hexdigest()
+                        rec=dict(uid='archive-'+hashlib.sha256((url+'#'+parent+'/'+stem).encode()).hexdigest(),url=url,license='CC0-1.0',license_url=page,license_evidence_sha256=evidence,sha256=digest,hash_kind='ordered member digests',members=hashes,archive_sha256=archive_sha)
+                        yield rec,action,'native',(f[0],np.concatenate(f,1),None,None,None)
+                    except (ValueError,OSError) as exc: print('Archive animation rejected',stem,exc,flush=True)
+        except Exception as exc: print('Sprite archive skipped',entry.get('page'),exc,flush=True)

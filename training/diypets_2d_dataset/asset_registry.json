@@ -11,7 +11,7 @@
       "forward": "-Y"
     },
     {
-      "page": "https://quaternius.com/packs/cutemonsters",
+      "page": "https://quaternius.com/packs/cutemonsters.html",
       "forward": "-Y"
     },
     {
@@ -33,8 +33,30 @@
     {
       "page": "https://kaylousberg.itch.io/kaykit-adventurers",
       "forward": "-Y"
+    },
+    {
+      "page": "https://kenney.nl/assets/cube-pets",
+      "forward": "-Y"
     }
   ],
   "sprite_packs": [],
-  "notes": "Curated sprite entries require page, url, action, cell_width, cell_height, row and optional sha256; linked asset-specific CC0 evidence is rechecked."
+  "notes": "Curated sprite entries require page, url, action, cell_width, cell_height, row and optional sha256; linked asset-specific CC0 evidence is rechecked.",
+  "sprite_archives": [
+    {
+      "page": "https://opengameart.org/content/animated-wild-animals",
+      "filename": "All.zip"
+    },
+    {
+      "page": "https://opengameart.org/content/platformer-tiles",
+      "filename": "platformerArt_v4.zip"
+    },
+    {
+      "page": "https://opengameart.org/content/animated-characters-1",
+      "filename": "kenney_animated-characters-1.zip"
+    },
+    {
+      "page": "https://opengameart.org/content/animated-characters-2",
+      "filename": "kenney_animated-characters-2.zip"
+    }
+  ]
 }

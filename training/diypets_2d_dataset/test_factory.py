@@ -5,10 +5,10 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 from procedural_cc0 import identities,sequences,ACTIONS
-from ingest_2d_cc0 import union_place,slice_sheet,from_png
+from ingest_2d_cc0 import union_place,slice_sheet,from_png,archive_sources
 from blender_render_cc0 import parse_clips,render_asset
 from pack_shards import Packer,validate,check_frame,build
-from cc0_sources import objaverse_eligible
+from cc0_sources import objaverse_eligible,page_cc0
 
 def fixture():
     a=np.zeros((8,24,24,4),np.uint8)
@@ -46,6 +46,21 @@ class Tests(unittest.TestCase):
         import subprocess
         with patch('blender_render_cc0.subprocess.run',side_effect=subprocess.TimeoutExpired('mock',1)):
             self.assertEqual(list(render_asset('rig.glb',rec(),timeout=1)),[])
+    def test_license(self):
+        with patch('cc0_sources.get',return_value=b'<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a><a href="https://creativecommons.org/licenses/by/4.0/">BY</a>'):
+            with self.assertRaises(ValueError): page_cc0('https://example.invalid')
+        with patch('cc0_sources.get',return_value=b'<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>'):
+            self.assertEqual(len(page_cc0('https://example.invalid')[1]),64)
+    def test_archive(self):
+        frames=fixture()[1]
+        png=io.BytesIO(); Image.fromarray(frames).save(png,format='PNG')
+        blob=io.BytesIO()
+        with zipfile.ZipFile(blob,'w') as z: z.writestr('fox_walk.png',png.getvalue())
+        with patch('ingest_2d_cc0.page_cc0',return_value=('', 'b'*64, ['/pack.zip'])),patch('ingest_2d_cc0.get',return_value=blob.getvalue()):
+            rows=list(archive_sources([dict(page='https://example.invalid/page',filename='pack.zip')]))
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][1],'walk')
+        validate(rows[0][3],'walk',False)
     def test_packing(self):
         with tempfile.TemporaryDirectory() as d:
             p=Packer(d,2)

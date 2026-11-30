@@ -36,6 +36,8 @@ def page_cc0(url):
     raw=get(url,2_000_000); s=raw.decode('utf-8','replace'); parser=Links(); parser.feed(s)
     if not any(urllib.parse.urlparse(x).hostname in ('creativecommons.org','www.creativecommons.org') and urllib.parse.urlparse(x).path.startswith('/publicdomain/zero/1.0') for x in parser.links):
         raise ValueError('no explicit upstream CC0 1.0 license link')
+    if any(urllib.parse.urlparse(x).hostname in ('creativecommons.org','www.creativecommons.org') and urllib.parse.urlparse(x).path.startswith('/licenses/') for x in parser.links):
+        raise ValueError('conflicting non-CC0 license link')
     return s,hashlib.sha256(raw).hexdigest(),parser.links
 
 def unpack(blob,root):
