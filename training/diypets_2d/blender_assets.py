@@ -14,7 +14,7 @@ def canonical(v,forward):
     return np.stack((v[...,:2]@f,v[...,2],v[...,:2]@side),-1)
 
 def role(name,position,center,extent):
-    n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name)).lower()
+    n=re.sub(r'[^a-z0-9]+',' ',re.sub(r'([a-z])([A-Z])',r'\1 \2',name).lower())
     if re.search(r'\bear(?:s|\d+)?\b',n): return 4
     if re.search(r'snout|jaw|muzzle|nose|mouth|teeth',n): return 3
     if re.search(r'head|eye|face|skull',n): return 2
