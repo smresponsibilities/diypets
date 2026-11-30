@@ -60,8 +60,9 @@ def visual_audit(model,bridge,sprite_root,out,epoch,device,lock=True,deadline=fl
     paths=sorted(Path(sprite_root).glob('*.png')); out=Path(out)
     if not paths: raise RuntimeError('no real mascot sprites available')
     if early: paths=[p for p in paths if p.stem=='polar_bear']
+    if epoch=='final': paths.sort(key=lambda p:(p.stem!='polar_bear',p.name))
     actions=('walk',) if early else ('walk','idle','hop'); row_height=148
-    prefix='val_step_10' if early else f'val_epoch_{epoch}'
+    prefix='val_step_10' if early else ('val_final' if epoch=='final' else f'val_epoch_{epoch}')
     sheet=Image.new('RGBA',(8*128,row_height*len(paths)*len(actions)*(2 if lock else 1)),(35,35,35,255))
     draw=ImageDraw.Draw(sheet); model.eval(); reports={}; row=0
     for path in paths:
@@ -85,7 +86,25 @@ def visual_audit(model,bridge,sprite_root,out,epoch,device,lock=True,deadline=fl
                 if not early: save_gif(cycle,out/f'{prefix}_{path.stem}_{action}_{name}.gif')
             save_gif(locked if lock else frames,out/f'{prefix}_{path.stem}_{action}.gif')
         if time.time()>=deadline: break
+        if epoch=='final' and row: sheet.crop((0,0,sheet.width,row*row_height)).save(out/f'{prefix}.png')
     if row: sheet.crop((0,0,sheet.width,row*row_height)).save(out/f'{prefix}.png')
     (out/f'{prefix}_invariants.json').write_text(json.dumps(reports,indent=2))
     print('real_mascot_audit:',json.dumps({k:{v:d['strict_pass'] for v,d in x.items()} for k,x in reports.items()}),flush=True)
     return reports
+
+if __name__=='__main__':
+    import argparse
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from pilot_utils import archive_previews
+    p=argparse.ArgumentParser(); p.add_argument('--checkpoint',required=True); p.add_argument('--sprites',required=True); p.add_argument('--output',required=True); p.add_argument('--seconds',type=float,default=300)
+    a=p.parse_args(); deadline=time.time()+a.seconds
+    device=torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    ck=torch.load(a.checkpoint,map_location='cpu',weights_only=True)
+    cfg=DIYPets2DProConfig(**ck['config']); model=DIYPets2DPro(cfg).eval()
+    model.load_state_dict(ck['ema']); epoch=ck['epoch']; steps=ck.get('steps'); del ck
+    model.to(device); bridge=DINOv2SemanticBridge(cfg.dino_dim,True).to(device).eval()
+    out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
+    (out/'val_final_checkpoint.json').write_text(json.dumps(dict(checkpoint=Path(a.checkpoint).name,epoch=epoch,steps=steps),indent=2))
+    reports=visual_audit(model,bridge,a.sprites,out,'final',device,deadline=deadline)
+    archive_previews(out,'final')
+    if 'polar_bear/walk' not in reports: raise RuntimeError('final polar bear audit did not complete')
