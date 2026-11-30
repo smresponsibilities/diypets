@@ -59,7 +59,7 @@ class DIYPets2DNet(nn.Module):
         self.parts_head=nn.Conv2d(widths[0],19*4,1)
         self.torso_head=nn.Conv2d(widths[0],4*4,1)
     def forward(self, sprite, action_id, phase):
-        t=phase.reshape(-1)* (2*math.pi)
+        t=phase.reshape(-1).remainder(1.0)* (2*math.pi)
         cond=self.condition(torch.cat((self.action(action_id),torch.stack((t.sin(),t.cos(),(2*t).sin(),(2*t).cos()),-1)), -1))
         x=self.stem(F.pixel_unshuffle(sprite,2)); skips=[]
         for i,blocks in enumerate(self.enc):
