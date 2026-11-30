@@ -34,6 +34,25 @@ def fixtures(bridge,sprites=None):
     # Explicit CFG null action/token case.
     yield x,torch.tensor([.5]),ref,torch.tensor([6]),torch.zeros_like(ctx)
 
+def remove_internal_identities(proto):
+    # Torch's exporter aliases identical parameters (e.g. norm weights)
+    # with Identity. FP16 conversion otherwise assigns inconsistent types
+    # to those aliases when some consumers deliberately stay FP32.
+    graph=proto.graph; outputs={x.name for x in graph.output}; aliases={}
+    def root(name):
+        while name in aliases: name=aliases[name]
+        return name
+    keep=[]
+    for node in graph.node:
+        for i,name in enumerate(node.input): node.input[i]=root(name)
+        if node.op_type=='Identity' and node.output[0] not in outputs:
+            aliases[node.output[0]]=root(node.input[0])
+        else: keep.append(node)
+    del graph.node[:]; graph.node.extend(keep)
+    remaining=[x for x in graph.value_info if x.name not in aliases]
+    del graph.value_info[:]; graph.value_info.extend(remaining)
+    return proto
+
 def export(checkpoint,output,sprites=None):
     import onnx
     import onnxruntime as ort
@@ -69,9 +88,10 @@ def export(checkpoint,output,sprites=None):
     # normalization, attention softmax and full-resolution warp in FP32.
     for protect in (False,True):
         try:
-            proto=onnx.load(str(fp))
+            proto=remove_internal_identities(onnx.load(str(fp)))
             blocked=[n.name for n in proto.graph.node if ('pixel_head' in n.name or (protect and ('norm' in n.name or 'Softmax' in n.op_type or n.op_type in ('Div','ReduceMean','Sqrt'))))]
             result=convert_float_to_float16(proto,keep_io_types=True,node_block_list=blocked)
+            result=remove_internal_identities(result)
             onnx.checker.check_model(result)
             onnx.save_model(result,str(half),save_as_external_data=False)
             del result,proto
