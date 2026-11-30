@@ -1,11 +1,12 @@
 """Visual audit: every repository mascot, raw and palette-locked cycles."""
-import json
+import json,time
 from pathlib import Path
 import numpy as np
-from PIL import Image
+from PIL import Image,ImageDraw
 from scipy.ndimage import label,binary_fill_holes,binary_erosion
 import torch
-from model import ACTIONS,coordinates
+from model import ACTIONS
+from flow_matching import sample_animation_heun
 
 def to_rgba(t):
     return (t.detach().float().clamp(0,1).permute(1,2,0).cpu().numpy()*255).round().astype(np.uint8)
@@ -53,33 +54,36 @@ def save_gif(frames,path):
     imgs[0].save(path,save_all=True,append_images=imgs[1:],duration=125,loop=0,disposal=2)
 
 @torch.no_grad()
-def visual_audit(model,sprite_root,out,epoch,device,lock=True):
+def visual_audit(model,bridge,sprite_root,out,epoch,device,lock=True,deadline=float('inf')):
     from importlib import import_module
     sprite_frame=import_module('02_train_kaggle').sprite_frame
     paths=sorted(Path(sprite_root).glob('*.png')); out=Path(out)
     if not paths: raise RuntimeError('no real mascot sprites available')
-    sheet=Image.new('RGBA',(128*8,128*len(paths)*len(ACTIONS)*(2 if lock else 1)),(35,35,35,255))
-    model.eval(); reports={}; row=0
+    actions=('walk','idle','hop'); row_height=148
+    sheet=Image.new('RGBA',(8*128,row_height*len(paths)*len(actions)*(2 if lock else 1)),(35,35,35,255))
+    draw=ImageDraw.Draw(sheet); model.eval(); reports={}; row=0
     for path in paths:
         ref=sprite_frame(path).to(device); reference=to_rgba(ref)
-        for act,action in enumerate(ACTIONS):
-            frames=[]; head=None
-            for phase in torch.arange(8,device=device).float().div(8).split(2):
-                rgba,parts,_,_=model(coordinates(ref[None].expand(len(phase),-1,-1,-1)),torch.full((len(phase),),act,dtype=torch.long,device=device),phase)
-                if head is None:
-                    ids=parts[0].argmax(0).cpu().numpy(); head=np.isin(ids,(2,3,4))
-                frames.extend(to_rgba(f) for f in rgba)
+        for action in actions:
+            if time.time()>=deadline:
+                print('visual audit deadline; partial contact sheet',flush=True); break
+            act=ACTIONS.index(action)
+            with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=device.type=='cuda'):
+                result=sample_animation_heun(model,bridge,ref[None]*2-1,torch.tensor([act],device=device),num_steps=12,cfg_scale=2.5,seed=42)
+            frames=[to_rgba(f) for f in result['frames_rgba_01'][0]]
+            head=np.isin(result['part_logits'][0].argmax(0).cpu().numpy(),(2,3,4))
             locked=[palette_lock(f,reference) for f in frames] if lock else []
             report={'raw':strict_metrics(frames,reference,head)}
             if lock: report['palette_locked']=strict_metrics(locked,reference,head)
             reports[path.stem+'/'+action]=report
-            for cycle in ([frames,locked] if lock else [frames]):
-                for i,f in enumerate(cycle): sheet.alpha_composite(Image.fromarray(f),(i*128,row*128))
+            for name,cycle in ([('raw',frames),('palette_locked',locked)] if lock else [('raw',frames)]):
+                draw.text((5,row*row_height+2),f'{path.stem} | {action} | {name}',fill='white')
+                for i,f in enumerate(cycle): sheet.alpha_composite(Image.fromarray(f),(i*128,row*row_height+20))
                 row+=1
-            if action=='walk':
-                save_gif(frames,out/f'val_{path.stem}_walk_raw.gif')
-                save_gif(locked if lock else frames,out/f'val_{path.stem}_walk.gif')
-    sheet.save(out/f'val_epoch_{epoch}.png')
+                save_gif(cycle,out/f'val_epoch_{epoch}_{path.stem}_{action}_{name}.gif')
+            save_gif(locked if lock else frames,out/f'val_epoch_{epoch}_{path.stem}_{action}.gif')
+        if time.time()>=deadline: break
+    if row: sheet.crop((0,0,sheet.width,row*row_height)).save(out/f'val_epoch_{epoch}.png')
     (out/f'val_epoch_{epoch}_invariants.json').write_text(json.dumps(reports,indent=2))
     print('real_mascot_audit:',json.dumps({k:{v:d['strict_pass'] for v,d in x.items()} for k,x in reports.items()}),flush=True)
     return reports
