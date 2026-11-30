@@ -7,7 +7,8 @@ import torch
 from torch import nn
 import torch.distributed as dist
 import torch.nn.functional as F
-from torch.utils.data import Dataset,DataLoader,DistributedSampler
+from torch.utils.data import Dataset,DataLoader
+from tier_sampler import TierBalancedSampler,TIERS,DEFAULT_WEIGHTS,DEFAULT_CAP,tier_for_meta,resume_compatible
 from model import ACTIONS
 from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
 from flow_matching import JiTFlowMatchingLoss,sample_animation_heun
@@ -37,7 +38,7 @@ class Sprites(Dataset):
             index=json.loads((self.root/'dataset_index.json').read_text())
             if index.get('schema_version')!=1 or index.get('status')!='complete' or index.get('ready_to_freeze') is not True: raise ValueError('dataset not ready to freeze')
             if {x['name']:x['bytes'] for x in index['shards']}!={p.name:p.stat().st_size for p in modern}: raise ValueError('shard inventory mismatch')
-        count=0
+        count=0; tier_counts=dict.fromkeys(TIERS,0); self.tiers=[]
         for path in legacy+modern:
             records=[]
             with tarfile.open(path,'r:') as t:
@@ -58,10 +59,12 @@ class Sprites(Dataset):
                 if not all(exists(n) for n in ('frame_0.png','frames_0_to_7.png')): raise ValueError('missing sprite sequence')
                 for flag,name in zip(self.FLAGS,self.AUX):
                     if meta.get(flag,True)!=exists(name): raise ValueError('auxiliary flag/member mismatch')
-                count+=1
+                tier=tier_for_meta(meta,bool(modern)); tier_counts[tier]+=1; count+=1
                 val=int(hashlib.sha256(meta['uid'].encode()).hexdigest()[:8],16)%10==0
-                if val==validation: self.items.append((path,key,meta))
+                if val==validation:
+                    self.items.append((path,key,meta)); self.tiers.append(tier)
         if modern and count!=index['total_samples']: raise ValueError('sample count mismatch')
+        if modern and 'tiers' in index and tier_counts!=index['tiers']: raise ValueError('tier count mismatch')
         if not self.items: raise ValueError('empty split')
     def __len__(self): return len(self.items)
     def __getitem__(self,i):
@@ -79,8 +82,9 @@ class Sprites(Dataset):
         if not self.validation: rest,frames,parts,joints,torso=augment(rest,frames,parts,joints,torso)
         return rest*2-1,frames*2-1,torch.tensor(m['action']),parts,joints,torso*2-1,torch.tensor(flags,dtype=torch.bool)
 
-def forward(model,batch,device,bridge,criterion,epoch,total_epochs):
-    return criterion(model,bridge,*(v.to(device,non_blocking=True) for v in batch),epoch=epoch,total_epochs=total_epochs)['loss']
+def forward(model,batch,device,bridge,criterion,epoch,total_epochs,details=False):
+    out=criterion(model,bridge,*(v.to(device,non_blocking=True) for v in batch),epoch=epoch,total_epochs=total_epochs)
+    return out if details else out['loss']
 
 def smoke():
     torch.set_num_threads(2); torch.manual_seed(7); cfg=DIYPets2DProConfig.tiny_ci()
@@ -152,12 +156,17 @@ def _train(a,world,rank,local,cuda,device):
     opt=torch.optim.AdamW(raw.parameters(),lr=a.lr,betas=(.9,.95),weight_decay=.01)
     scaler=torch.amp.GradScaler('cuda',enabled=cuda,init_scale=8192.0)
     ds=Sprites(a.dataset); val=Sprites(a.dataset,True)
-    sampler=DistributedSampler(ds,num_replicas=world,rank=rank,shuffle=True,seed=a.seed)
+    sampler=TierBalancedSampler(ds.tiers,num_replicas=world,rank=rank,seed=a.seed,weights=a.tier_weights,cap=a.tier_repeat_cap)
+    if rank==0: print('TIER SAMPLER STARTUP',json.dumps(sampler.summary()),flush=True)
     # A changed external dataset can change offsets; never silently resume
     # into a different sample order.
     digest=hashlib.sha256()
     for path,key,m in ds.items: digest.update(json.dumps([path.name,key,m],sort_keys=True).encode())
     fingerprint=digest.hexdigest()
+    if world>1:
+        contracts=[None]*world
+        dist.all_gather_object(contracts,(fingerprint,sampler.contract,sampler.counts))
+        if any(c!=contracts[0] for c in contracts): raise RuntimeError('rank dataset/sampler mismatch before training')
     out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
     deadline=float(os.environ.get('DIYPETS_DEADLINE',time.time()+a.hours*3600))
     start=offset=steps=0; best=float('inf'); micro=min(a.microbatch,a.batch)
@@ -172,6 +181,7 @@ def _train(a,world,rank,local,cuda,device):
         else:
             if 'optimizer' not in ck: raise ValueError('resumable Pro checkpoint required')
             if ck.get('dataset_fingerprint') not in (None,fingerprint) or ck.get('effective_batch',a.batch)!=a.batch: raise ValueError('resume dataset/batch mismatch; use explicit --warm-start for a new dataset')
+            if not resume_compatible(ck.get('sampler_contract'),sampler.contract,sampler.legacy): raise ValueError('resume sampler mismatch; use explicit --warm-start')
             raw.load_state_dict(ck['model']); opt.load_state_dict(ck['optimizer']); scaler.load_state_dict(ck['scaler'])
             start=ck['epoch']; offset=ck.get('batch_offset',0); best=ck.get('best_val',float('inf')); steps=ck.get('steps',0)
         # Re-probe the requested microbatch on resume; old pilot used 2.
@@ -189,7 +199,7 @@ def _train(a,world,rank,local,cuda,device):
         common=dict(epoch=epoch,ema=ema.state_dict(),actions=list(ACTIONS),schema_version=3,config=asdict(cfg),best_val=best,steps=steps)
         # Best is inference-only FP32 EMA, not a second ~2GB optimizer checkpoint.
         if name=='ckpt_latest.pt':
-            common.update(batch_offset=batch_offset,model=raw.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=a.batch,microbatch=micro,dataset_fingerprint=fingerprint)
+            common.update(batch_offset=batch_offset,model=raw.state_dict(),optimizer=opt.state_dict(),scaler=scaler.state_dict(),effective_batch=a.batch,microbatch=micro,dataset_fingerprint=fingerprint,sampler_contract=sampler.contract)
         try: torch.save(common,tmp); os.replace(tmp,out/name)
         finally: tmp.unlink(missing_ok=True)
     def diag(reason,epoch,batch,streak):
@@ -208,6 +218,10 @@ def _train(a,world,rank,local,cuda,device):
     for epoch in range(start,a.epochs):
         raw.train(); criterion.train(); sampler.set_epoch(epoch); epoch_start=time.monotonic()
         totals=torch.zeros(2,device=device)
+        # Rank-local successful sample counts, supervised counts and masked loss sums.
+        tier_stats=torch.zeros(3,7,dtype=torch.float64)
+        rank_indices=list(sampler)
+        if rank==0: print('TIER EPOCH PLAN',json.dumps(dict(epoch=epoch+1,**sampler.summary())),flush=True)
         warm=max(1,math.ceil(a.epochs*.05)); lr=a.lr*((epoch+1)/warm if epoch<warm else .5*(1+math.cos(math.pi*(epoch-warm)/max(1,a.epochs-warm))))
         for g in opt.param_groups: g['lr']=lr
         dl=DataLoader(ds,batch_size=a.batch,sampler=sampler,num_workers=a.workers,pin_memory=cuda,drop_last=False,generator=torch.Generator().manual_seed(a.seed+epoch*world+rank))
@@ -218,13 +232,15 @@ def _train(a,world,rank,local,cuda,device):
                 diag('session_deadline',epoch,bi,streak); stopped=True; break
             step_start=time.monotonic()
             while True:
-                opt.zero_grad(set_to_none=True); oom=False; bad=False; local_loss=0.; n=len(batch[0])
+                opt.zero_grad(set_to_none=True); oom=False; bad=False; local_loss=0.; n=len(batch[0]); aux_rows=[]
                 try:
                     for lo in range(0,n,micro):
                         sub=tuple(v[lo:min(lo+micro,n)] for v in batch)
-                        with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda): loss=forward(raw,sub,device,bridge,criterion,epoch,a.epochs)
+                        with torch.autocast(device_type=device.type,dtype=torch.float16,enabled=cuda): result=forward(raw,sub,device,bridge,criterion,epoch,a.epochs,details=True)
+                        loss=result['loss']
                         if not torch.isfinite(loss): bad=True; break
                         weight=len(sub[0])/n; scaler.scale(loss*weight).backward(); local_loss+=float(loss.detach())*weight
+                        aux_rows.append(result['aux_per_sample'].cpu())
                 except torch.cuda.OutOfMemoryError: oom=True
                 if any_rank(oom):
                     opt.zero_grad(set_to_none=True)
@@ -255,6 +271,9 @@ def _train(a,world,rank,local,cuda,device):
                 scaler.step(opt); scaler.update(); streak=update_nonfinite(streak,False)
                 if ema is not None: update_ema(ema,raw)
                 steps+=1; session_steps+=1; totals+=torch.tensor([local_loss,1],device=device)
+                flags=batch[-1].to(torch.float64); aux=torch.cat(aux_rows).to(torch.float64)
+                for i,idx in enumerate(rank_indices[bi*a.batch:bi*a.batch+n]):
+                    k=TIERS.index(ds.tiers[idx]); tier_stats[k,0]+=1; tier_stats[k,1:4]+=flags[i]; tier_stats[k,4:7]+=aux[i]
                 break
             if stopped: break
             if session_steps==10 and streak==0 and not pilot_logged:
@@ -270,6 +289,15 @@ def _train(a,world,rank,local,cuda,device):
                 if steps: save(epoch,bi+1)
                 last_save=time.time()
             if bi%25==0 and rank==0: print('epoch',epoch+1,'batch',bi,'loss',local_loss,'lr',lr,flush=True)
+        stats=tier_stats.to(device)
+        if world>1: dist.all_reduce(stats)
+        if rank==0:
+            by_tier={}
+            for t,row in zip(TIERS,stats.cpu().tolist()):
+                n=int(row[0]); by_tier[t]=dict(samples=n,supervised=dict(zip(('part','joints','torso'),map(int,row[1:4]))),masked=dict(zip(('part','joints','torso'),(n-int(x) for x in row[1:4]))),mean_masked_aux_loss=dict(zip(('part','joints','torso'),(x/max(n,1) for x in row[4:7]))))
+            report=dict(epoch=epoch+1,partial=stopped or (epoch==start and offset>0),successful_samples_by_tier=by_tier)
+            print('TIER EPOCH ACTUAL',json.dumps(report),flush=True)
+            with (out/'metrics.jsonl').open('a') as f: f.write(json.dumps(dict(kind='tier_sampling',**report))+'\\n')
         if stopped: break
         if world>1: dist.all_reduce(totals)
         if rank==0:
@@ -302,4 +330,4 @@ def _train(a,world,rank,local,cuda,device):
     if rank==0: print('Training stopped; successful optimizer steps:',steps,flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--warm-start',action='store_true'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=8); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
+    p=argparse.ArgumentParser(); p.add_argument('--ci-smoke','--smoke-test',dest='smoke_test',action='store_true'); p.add_argument('--dataset',default='dataset'); p.add_argument('--output',default='/kaggle/working'); p.add_argument('--sprites',default='docs/sprites'); p.add_argument('--resume'); p.add_argument('--warm-start',action='store_true'); p.add_argument('--epochs',type=int,default=80); p.add_argument('--batch',type=int,default=16); p.add_argument('--microbatch',type=int,default=8); p.add_argument('--workers',type=int,default=2); p.add_argument('--val-batches',type=int,default=32); p.add_argument('--lr',type=float,default=1.5e-4); p.add_argument('--seed',type=int,default=1729); p.add_argument('--hours',type=float,default=float(os.environ.get('MAX_SESSION_HOURS','3.0'))); p.add_argument('--tier-weights',default=os.environ.get('DIYPETS_TIER_WEIGHTS',DEFAULT_WEIGHTS)); p.add_argument('--tier-repeat-cap',type=int,default=int(os.environ.get('DIYPETS_TIER_REPEAT_CAP',DEFAULT_CAP))); p.add_argument('--no-palette-lock',action='store_true'); a=p.parse_args(); smoke() if a.smoke_test else train(a)
