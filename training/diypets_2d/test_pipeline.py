@@ -275,6 +275,7 @@ def test_pr18_mounted_webdataset(tmp_path):
     assert mounted_dataset(tmp_path)==root
     a,b=t.Sprites(root),t.Sprites(root,True)
     assert a[0][-1].tolist()==[True]*3 and b[0][-1].tolist()==[False]*3
+    assert a.tiers==['C'] and b.tiers==['B']
     assert b[0][1].shape==(8,4,128,128)
     assert b[0][3].count_nonzero()==0 and b[0][4].count_nonzero()==0 and b[0][5].max()==-1
     index['ready_to_freeze']=False; (root/'dataset_index.json').write_text(json.dumps(index))
@@ -304,3 +305,71 @@ def test_masked_auxiliary_gradients():
     assert model.part_head.weight.grad.abs().sum()>0
     assert model.joint_head.weight.grad.count_nonzero()==0
     assert model.torso_head.weight.grad.abs().sum()>0
+
+def test_tier_sampler_rank_partition_and_cap():
+    from tier_sampler import TierBalancedSampler,resume_compatible
+    from collections import Counter
+    tiers=['A']*112+['B']*9+['C']*12000
+    a=TierBalancedSampler(tiers,2,0,seed=37); b=TierBalancedSampler(tiers,2,1,seed=37)
+    assert a.counts=={'A':2240,'B':180,'C':9702}
+    assert len(a)==len(b)==6061
+    for epoch in (0,1,7):
+        a.set_epoch(epoch); b.set_epoch(epoch)
+        p,q=list(a),list(b)
+        draw=[i for pair in zip(p,q) for i in pair]
+        assert tuple(draw)==a.global_indices()==b.global_indices()
+        assert Counter(tiers[i] for i in draw)==a.counts
+        repeats=Counter(draw)
+        assert max(repeats.values())<=20
+        assert all(repeats[i]==20 for i in range(112,121))
+        # Equal full and partial batch shapes on both ranks.
+        assert [len(p[i:i+16]) for i in range(0,len(p),16)]==[len(q[i:i+16]) for i in range(0,len(q),16)]
+        same=TierBalancedSampler(tiers,2,0,seed=37); same.set_epoch(epoch)
+        assert list(same)==p
+    a.set_epoch(0); first=list(a); a.set_epoch(1); assert first!=list(a)
+    assert resume_compatible(a.contract,b.contract,False)
+    assert not resume_compatible(None,a.contract,False)
+    assert not resume_compatible(a.contract,TierBalancedSampler(tiers,2,0,cap=10).contract,False)
+
+def test_tier_sampler_missing_tiers_and_legacy():
+    import pytest
+    from collections import Counter
+    from torch.utils.data import DistributedSampler
+    from tier_sampler import TierBalancedSampler,parse_weights,resume_compatible
+    for rank in (0,1):
+        tiers=['C']*101
+        a=TierBalancedSampler(tiers,2,rank,seed=19)
+        legacy=DistributedSampler(tiers,num_replicas=2,rank=rank,seed=19)
+        for epoch in (0,4):
+            a.set_epoch(epoch); legacy.set_epoch(epoch)
+            assert list(a)==list(legacy)
+        assert a.counts=={'A':0,'B':0,'C':102} and resume_compatible(None,a.contract,a.legacy)
+    tiers=['A']*100+['C']*100
+    a=TierBalancedSampler(tiers,2,0)
+    assert a.counts=={'A':82,'B':0,'C':118}
+    assert TierBalancedSampler(tiers,2,0,weights='A=1,B=1,C=0').counts=={'A':100,'B':0,'C':0}
+    a=TierBalancedSampler(['B']*3,2,0,cap=1)
+    assert len(a)==1 and max(Counter(a.global_indices()).values())==1
+    for bad in ('A=1,B=2','A=1,A=2,C=3','A=-1,B=1,C=1','A=0,B=0,C=0','A=nan,B=1,C=1'):
+        with pytest.raises(ValueError): parse_weights(bad)
+    with pytest.raises(ValueError): TierBalancedSampler(['C'],2,0,cap=1)
+
+def test_mixed_tier_backward():
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    torch.set_num_threads(2); torch.manual_seed(321)
+    # Reduced attention heads keep a real three-sequence CPU minibatch bounded.
+    cfg=DIYPets2DProConfig(channels=(8,16,32,64),attn_heads=(1,1,1,2),blocks_per_stage=1,cond_dim=32,dino_dim=32,use_grad_checkpoint=False)
+    model=DIYPets2DPro(cfg); bridge=DINOv2SemanticBridge(cfg.dino_dim,False); loss=JiTFlowMatchingLoss(w_repa=0)
+    r=torch.full((3,4,128,128),-1.); r[:,:,32:96,32:96]=1
+    seq=r[:,None].repeat(1,8,1,1,1); parts=(r[:,3]>0).long(); joints=torch.zeros(3,9,128,128)
+    for flags in (torch.tensor([[True]*3,[False]*3,[True]*3]),torch.zeros(3,3,dtype=torch.bool)):
+        model.zero_grad(set_to_none=True)
+        out=loss(model,bridge,r,seq,torch.tensor([0,1,2]),parts,joints,r,supervision=flags,epoch=64,total_epochs=80)
+        assert torch.isfinite(out['loss']) and torch.count_nonzero(out['aux_per_sample'][~flags])==0
+        out['loss'].backward()
+        assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+        for head in (model.part_head,model.joint_head,model.torso_head):
+            assert bool(head.weight.grad.count_nonzero())==bool(flags.any())
+        assert model.pixel_head.synth_out.weight.grad.abs().sum()>0
+        assert all(p.grad is None for p in bridge.parameters())
