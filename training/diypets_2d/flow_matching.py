@@ -67,12 +67,13 @@ class JiTFlowMatchingLoss(nn.Module):
             # Mean over the full microbatch, not only labelled samples: preserves
             # exact weighting under gradient accumulation and cross-rank reduction.
             # Multiplication by zero retains graph links for all-unlabelled batches.
-            part=(F.cross_entropy(out['part_logits'].float(),part_mask.long(),reduction='none').mean((1,2))*flags[:,0]).mean()
-            joint=((out['joint_heatmaps'].float()-joint_heatmaps.float()).square().mean((1,2,3))*flags[:,1]).mean()
-            torso=((premul(out['torso_rgba'])-premul(torso_rgba)).abs().mean((1,2,3))*flags[:,2]).mean()
+            per_part=F.cross_entropy(out['part_logits'].float(),part_mask.long(),reduction='none').mean((1,2))*flags[:,0]
+            per_joint=(out['joint_heatmaps'].float()-joint_heatmaps.float()).square().mean((1,2,3))*flags[:,1]
+            per_torso=(premul(out['torso_rgba'])-premul(torso_rgba)).abs().mean((1,2,3))*flags[:,2]
+            part=per_part.mean(); joint=per_joint.mean(); torso=per_torso.mean()
             terms=(loss_v,rgb,alpha,edge,temporal,part,joint,torso)
             total=sum(w*x for w,x in zip(self.weights,terms))+rw*repa+.2*ms_ssim_loss(pp,tp)+.2*F.l1_loss(gradient_magnitude(pp),gradient_magnitude(tp))
-        return dict(loss=total,loss_vflow=loss_v.detach(),loss_x0_rgb=rgb.detach(),loss_alpha=alpha.detach(),loss_sobel=edge.detach(),loss_temporal=temporal.detach(),loss_repa=repa.detach(),loss_part=part.detach(),loss_joint=joint.detach(),loss_torso=torso.detach())
+        return dict(loss=total,loss_vflow=loss_v.detach(),loss_x0_rgb=rgb.detach(),loss_alpha=alpha.detach(),loss_sobel=edge.detach(),loss_temporal=temporal.detach(),loss_repa=repa.detach(),loss_part=part.detach(),loss_joint=joint.detach(),loss_torso=torso.detach(),aux_per_sample=torch.stack((per_part,per_joint,per_torso),1).detach())
 
 @torch.no_grad()
 def sample_animation_heun(model,dino_bridge,ref_rgba,action_id,num_steps=12,cfg_scale=2.5,seed=42):
