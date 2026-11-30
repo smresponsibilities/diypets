@@ -140,7 +140,7 @@ def qa(previews,path):
 def build(out,count=1200,palettes=2,seed=1729,external=False,registry=None,blender_rigs=None,compact=False):
     out=Path(out); out.mkdir(parents=True,exist_ok=True)
     if list(out.glob('shard-*.tar')): raise ValueError('output already contains shards; use an empty directory')
-    if count<1 or palettes not in (1,2): raise ValueError('invalid dataset configuration')
+    if count<0 or (count==0 and not external) or palettes not in (1,2): raise ValueError('invalid dataset configuration')
     from collections import Counter
     downloads=Counter(); accepted=Counter(); manifest=[]; rejected=[]; previews=[]; rng=random.Random(seed); n=0; tar=None
     def emit(uid,a,style,p,v):
@@ -194,7 +194,7 @@ def build(out,count=1200,palettes=2,seed=1729,external=False,registry=None,blend
     (out/'LICENSE_MANIFEST.json').write_text(json.dumps({'license':CC0,'assets':manifest,'rejected_sources':rejected},indent=2))
     summary=dict(procedural_identities=count,verified_candidates={k:downloads[k] for k in ('quaternius','kenney','objaverse')},accepted={k:accepted[k] for k in ('quaternius','kenney','objaverse')},rejected=len(rejected))
     (out/'source_counts.json').write_text(json.dumps(summary,indent=2)); print('CC0 source counts:',json.dumps(summary),flush=True)
-    qa(previews,out/'dataset_qa_preview.png')
+    if previews: qa(previews,out/'dataset_qa_preview.png')
     total=sum(x.stat().st_size for x in out.iterdir() if x.is_file()); assert total<15_000_000_000
     print(f'{n} samples / {len(manifest)} identities / {total} bytes',flush=True)
 
