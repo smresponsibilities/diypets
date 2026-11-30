@@ -17,7 +17,7 @@ def worker(tier,spool,registry_path):
     report(); n=0
     def save(rec,a,style,v):
         nonlocal n
-        if rec.get('facing')!='right' or (tier=='A' and not rec.get('orientation_evidence')):
+        if rec.get('facing')!='right' or (tier=='A' and not (rec.get('orientation_evidence') and rec.get('camera_profile') and rec.get('texture_binding',{}).get('status')=='verified')):
             print('External QA reject',tier,rec['uid'],a,'unverified orientation',flush=True); return
         try: validate(v,a,tier=='A')
         except ValueError as e:
@@ -53,6 +53,7 @@ def summary(p,stats,elapsed,status):
                 tier_a_sequences_rendered=p.tiers['A'],
                 tier_a_identities=sum(1 for a in p.assets.values() if a['tier']=='A'),
                 tier_a_views=dict(p.views),
+                tier_a_packs=sorted({a.get('source',a.get('license_url','')) for a in p.assets.values() if a['tier']=='A'}),
                 tier_b_sheets_ingested=sum(1 for a in p.assets.values() if a['tier']=='B'),
                 tier_b_sequences_ingested=p.tiers['B'],
                 tier_b_identities=len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')}),
@@ -91,6 +92,8 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,pr
     start=time.monotonic(); cutoff=min(deadline,start+preflight_seconds)
     audit_seconds=int(os.environ.get('DIYPETS_LIVE_AUDIT_SECONDS','0')) if preflight_only else 0
     stats={}; children={}; passed=False; result=None
+    def gate():
+        return (len({a['uid'] for a in p.assets.values() if a['tier']=='A'})>=6 and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'))
     with tempfile.TemporaryDirectory(prefix='diypets-external-') as tmp:
         root=Path(tmp)
         def drain():
@@ -108,10 +111,10 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,pr
             for tier in 'AB':
                 folder=root/tier; folder.mkdir()
                 children[tier]=subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'--worker',tier,str(folder),str(Path(registry_path).resolve())],start_new_session=True)
-            print('PREFLIGHT START '+json.dumps(dict(deadline_seconds=round(cutoff-start),required_per_tier=6)),flush=True)
+            print('PREFLIGHT START '+json.dumps(dict(deadline_seconds=round(cutoff-start),required_per_tier=6,required_tier_a_identities=6)),flush=True)
             while True:
                 drain()
-                if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
+                if not passed and gate():
                     passed=True; result=publish(p,stats,start,'passed')
                     if preflight_only and not audit_seconds: break
                 now=time.monotonic()
@@ -123,15 +126,17 @@ def run(p,registry_path,deadline,preflight_seconds=540,external_seconds=14400,pr
         finally:
             for c in children.values(): stop(c)
             if len(children)==2: drain()
-        if not passed and p.tiers['A']>=6 and p.tiers['B']>=6 and len({a.get('identity') for a in p.assets.values() if a['tier']=='B' and a.get('identity')})>=3 and stats.get('blender_version'):
+        if not passed and gate():
             passed=True
         if not result: result=publish(p,stats,start,'passed' if passed else 'failed')
         import shutil
         for name in ('tier_b_rejections.json','tier_b_qa_contact_sheet.png','tier_b_discovery.json'):
             src=root/'B'/name
             if src.is_file(): shutil.copyfile(src,p.out/name)
-        print('EXTERNAL FINAL '+json.dumps(summary(p,stats,time.monotonic()-start,'passed' if passed else 'failed'),sort_keys=True),flush=True)
-        return passed,result
+        final=summary(p,stats,time.monotonic()-start,'passed' if passed else 'failed')
+        final['initial_gate']=result
+        print('EXTERNAL FINAL '+json.dumps(final,sort_keys=True),flush=True)
+        return passed,final
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(); p.add_argument('--worker',nargs=3,required=True); a=p.parse_args(); worker(*a.worker)

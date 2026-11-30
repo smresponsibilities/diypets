@@ -38,19 +38,24 @@ def worker(path,record,out):
     except AnimationOnly as exc: print('SKIP',path,str(exc),flush=True); return
     if len(rig.rest)>18000: raise ValueError('triangle budget exceeded')
     (out/'orientation.json').write_text(json.dumps(rig.orientation,sort_keys=True))
+    (out/'texture_binding.json').write_text(json.dumps(rig.texture_binding,sort_keys=True))
     renderer=Cycles()
-    def pose(tr,name,angle):
+    from camera_profile import camera_profile
+    def verify(pairs,angle):
+        return camera_profile({k:tuple(yaw(v,angle) for v in pair) for k,pair in pairs.items()},renderer.view)
+    def pose(tr,name,angle,surfaces):
         if len(tr)>18000: raise ValueError('triangle budget exceeded')
         tr=[(yaw(v,angle),k,c) for v,k,c in tr]
         pts=np.concatenate([x[0] for x in tr])
         if np.max(np.abs(pts[:,0]))> .87: raise ValueError('yaw clips canonical canvas')
-        target=out/(name+'.png'); renderer.render(tr,target)
+        target=out/(name+'.png'); renderer.render(tr,target,surfaces)
         return dict(v=np.asarray([x[0] for x in tr],np.float32),k=np.asarray([x[1] for x in tr],np.uint8),c=np.asarray([x[2] for x in tr],np.float32))
     for angle in ANGLES:
         tag=f'yaw{angle}'
         try:
-            rest=pose(rig.rest,tag+'-rest',angle)
-            torso=pose([x for x in rig.rest if x[1]==1],tag+'-torso',angle)
+            rest_profile=verify(rig.rest_landmarks,angle)
+            rest=pose(rig.rest,tag+'-rest',angle,rig.surfaces)
+            torso=pose([x for x in rig.rest if x[1]==1],tag+'-torso',angle,[s for x,s in zip(rig.rest,rig.surfaces) if x[1]==1])
             atomic_npz(out/(tag+'-rest.npz'),**rest,j=np.asarray(projected_joints(rig.joints3d,angle)))
             atomic_npz(out/(tag+'-torso.npz'),**torso)
         except Exception as exc:
@@ -58,9 +63,13 @@ def worker(path,record,out):
         for action in ACTIONS:
             if action not in rig.actions: continue
             try:
-                for i,tr in enumerate(rig.cycle(action)):
+                frames=rig.cycle(action)
+                profiles=[verify(pair,angle) for pair in rig.phase_landmarks[action]]
+                for i,tr in enumerate(frames):
                     name=f'{tag}-{action}-{i}'
-                    data=pose(tr,name,angle); atomic_npz(out/(name+'.npz'),**data)
+                    data=pose(tr,name,angle,rig.surfaces); atomic_npz(out/(name+'.npz'),**data)
+                evidence=dict(angle=angle,rest=rest_profile,phases=profiles,min_ratio=min(v['ratio'] for phase in [rest_profile,*profiles] for v in phase.values()))
+                (out/(tag+'-'+action+'.profile.json')).write_text(json.dumps(evidence,sort_keys=True))
                 (out/(tag+'-'+action+'.ready')).touch()
             except Exception as exc: print('clip rejected',angle,action,exc,flush=True)
 
@@ -115,6 +124,9 @@ def render_asset(path,record,timeout=600,binary=None):
                         done.add(key)
                         record['orientation_evidence']=json.loads((root/'orientation.json').read_text())
                         record['facing']='right'
+                        record['texture_binding']=json.loads((root/'texture_binding.json').read_text())
+                        record['camera_profile']=json.loads((root/(tag+'-'+action+'.profile.json')).read_text())
+                        record['model_name']=Path(path).stem
                         with np.load(root/(tag+'-rest.npz'),allow_pickle=False) as z: joints=z['j'].tolist()
                         try:
                             if angle not in cache: cache[angle]=(base_pose(root,tag+'-rest'),base_pose(root,tag+'-torso'))

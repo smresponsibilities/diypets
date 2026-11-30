@@ -65,7 +65,7 @@ class Packer:
         if not 1<=shards<=35: raise ValueError('shard count')
         self.shards=shards; self.tars={}; self.bytes=0; self.n=0; self.assets={}
         self.tiers=Counter(); self.views=Counter(); self.actions=Counter(); self.flags=Counter(); self.rejected=Counter()
-        self.previews={x:[] for x in 'ABC'}; self.first_external={x:[] for x in 'AB'}; self.rng=random.Random(seed)
+        self.a_identity_frames={}; self.previews={x:[] for x in 'ABC'}; self.first_external={x:[] for x in 'AB'}; self.rng=random.Random(seed)
     def emit(self,tier,rec,a,style,v):
         if tier not in 'ABC' or len(tier)!=1: raise ValueError('tier')
         if rec.get('license')!='CC0-1.0' or not rec.get('url') or not rec.get('uid') or len(rec.get('sha256',''))!=64: raise ValueError('unverified provenance')
@@ -74,6 +74,7 @@ class Packer:
         except ValueError as e:
             self.rejected[tier+': '+str(e)]+=1; return False
         if tier=='B' and rec.get('identity') and rec.get('facing')!='right': raise ValueError('Tier B facing must be canonical right')
+        if tier=='A' and (rec.get('camera_profile',{}).get('min_ratio',0)<=1.8 or rec.get('texture_binding',{}).get('status')!='verified' or rec.get('facing')!='right'): raise ValueError('Tier A unverified camera/material')
         rec=dict(rec,facing='right')
         uid=rec['uid']
         old=self.assets.get(uid)
@@ -91,7 +92,13 @@ class Packer:
         self.bytes+=size; self.n+=1
         self.assets.setdefault(uid,dict(rec,tier=tier,sample_count=0))['sample_count']+=1
         self.tiers[tier]+=1; self.actions[a]+=1
-        if tier=='A': self.views[style.split('-',1)[0] if not style.startswith('yaw-') else 'yaw-12']+=1
+        if tier=='A':
+            angle=rec['camera_profile']['angle']; self.views[f'yaw{angle}']+=1
+            asset=self.assets[uid]; profiles=asset.setdefault('camera_profiles',{})
+            profiles[f'{angle}:{a}']=rec['camera_profile']
+            score=(angle==0,'coat0' in style,'pixel128' in style)
+            if uid not in self.a_identity_frames or score>self.a_identity_frames[uid][0]:
+                self.a_identity_frames[uid]=(score,v[1][:,:128].copy(),rec['camera_profile'],a)
         for k in FLAGS: self.flags[k+('=true' if meta[k] else '=false')]+=1
         pool=self.previews[tier]; item=(a,v[1].copy())
         if tier in 'AB' and len(self.first_external[tier])<6: self.first_external[tier].append(item)
@@ -109,6 +116,7 @@ class Packer:
             raise RuntimeError('missing required tier or insufficient shards; do not freeze')
         if not self.n and status=='complete': raise RuntimeError('no accepted samples')
         self.preview()
+        self.identity_sheet()
         (self.out/'LICENSE_MANIFEST.json').write_bytes(js(dict(license='CC0-1.0',assets=list(self.assets.values()))))
         index=dict(schema_version=1,dataset_version=2,status=status,preflight=preflight,ready_to_freeze=status=='complete' and strict,total_samples=self.n,tiers={t:self.tiers[t] for t in 'ABC'},actions={a:self.actions[a] for a in ACTIONS},supervision_flags=dict(self.flags),rejections=dict(self.rejected),shards=[])
         for p in sorted(self.out.glob('shard_*.tar')):
@@ -119,6 +127,22 @@ class Packer:
         if len(paths)>=50 or sum(p.stat().st_size for p in paths)>=CAP: raise RuntimeError('output limit')
         print(json.dumps({k:v for k,v in index.items() if k!='shards'},indent=2),flush=True)
         return index
+    def identity_sheet(self):
+        if not self.a_identity_frames: return
+        expected={uid for uid,a in self.assets.items() if a['tier']=='A'}
+        if expected!=set(self.a_identity_frames): raise RuntimeError('identity QA coverage mismatch')
+        cols=5; w=264; h=210
+        sheet=Image.new('RGB',(cols*w,((len(expected)+cols-1)//cols)*h),(30,30,30)); d=ImageDraw.Draw(sheet)
+        for i,uid in enumerate(sorted(expected,key=lambda u:(self.assets[u].get('source',''),self.assets[u].get('model_name',''),u))):
+            _,frame,profile,action=self.a_identity_frames[uid]; rec=self.assets[uid]
+            x=i%cols*w; y=i//cols*h
+            im=Image.fromarray(frame).resize((144,144),Image.Resampling.NEAREST)
+            bg=Image.new('RGB',(144,144),(200,200,200)); bg.paste(im,mask=im.getchannel('A')); sheet.paste(bg,(x+60,y+4))
+            d.text((x+5,y+151),str(rec.get('model_name',uid))[:39],fill='white')
+            d.text((x+5,y+165),str(rec.get('source',rec.get('license_url',''))).rsplit('/',1)[-1][:41],fill='white')
+            d.text((x+5,y+179),f"axis {rec['orientation_evidence']['axis']} | yaw {profile['angle']} | ratio {profile['min_ratio']:.2f}",fill='white')
+            d.text((x+5,y+193),f"{action} | textures {rec['texture_binding']['textured_materials']} | {uid[:8]}",fill='white')
+        sheet.save(self.out/'tier_a_identities_qa.png')
     def preview(self):
         def tile(f):
             f=Image.fromarray(f).resize((512,512),Image.Resampling.NEAREST)
@@ -131,6 +155,8 @@ class Packer:
         chosen=[]
         for col,t in enumerate('ABC'):
             pool=self.previews[t]
+            if t=='A' and self.a_identity_frames:
+                pool=[(a,np.concatenate([f]*8,1)) for _,f,_,a in self.a_identity_frames.values()]
             if t=='C' and not pool and self.tiers['A'] and self.tiers['B']:
                 pool=[]
                 for c,_ in identities(32):
@@ -142,7 +168,7 @@ class Packer:
             for row,(a,s) in enumerate(pool[:3]):
                 sheet.paste(tile(s[:,512:640]),(col*512,row*540+28))
                 d.text((col*512+8,row*540+7),f'Tier {t} | {a} | +X (right)' + (' | preview only' if t=='C' and not self.tiers['C'] else ''),fill='white')
-            chosen.extend((t,a,s) for a,s in pool)
+            chosen.extend((t,a,s) for a,s in (self.previews[t] if t=='A' else pool))
         sheet.save(self.out/'dataset_qa_preview.png')
         with zipfile.ZipFile(self.out/'dataset_qa_gifs.zip','w',zipfile.ZIP_DEFLATED) as z:
             # Stratify across all populated tiers before filling the remaining slots.

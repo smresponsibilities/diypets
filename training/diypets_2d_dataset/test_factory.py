@@ -177,6 +177,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(infer_forward(swapped)[0],'-X')
         with self.assertRaises(ValueError): infer_forward({'Bone':np.array([0.,0.,0.]),'Bone.001':np.array([0.,0.,1.])})
         self.assertEqual(infer_forward({'Head':np.array([0.,0.,2.]),'Eye.L':np.array([.2,1.,2.]),'Eye.R':np.array([-.2,1.,2.]),'Body':np.array([0.,0.,0.])})[0],'+Y')
+    def test_camera_space_side_gate(self):
+        from camera_profile import camera_profile,exact_forward
+        from blender_render_cc0 import yaw
+        pair={'head-rear':(np.array([.6,.8,0]),np.array([-.4,.4,0]))}
+        for angle in (0,12,-12):
+            result=camera_profile({k:tuple(yaw(v,angle) for v in p) for k,p in pair.items()},np.eye(4))
+            self.assertGreater(result['head-rear']['ratio'],1.8)
+        for angle in (90,-90,180):
+            with self.assertRaises(ValueError): camera_profile({k:tuple(yaw(v,angle) for v in p) for k,p in pair.items()},np.eye(4))
+        # A correct rig with an incorrectly rotated camera must also fail.
+        view=np.eye(4); view[:3,:3]=np.array([[0,0,1],[0,1,0],[-1,0,0]])
+        with self.assertRaises(ValueError): camera_profile(pair,view)
+        np.testing.assert_allclose(exact_forward({'front-hind':(np.array([0.,-1.,0]),np.zeros(3))}),[0,-1])
+    def test_texture_resolution(self):
+        from blender_materials import resolve_texture,pack_root
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); model=root/'FBX'/'animal.fbx'; model.parent.mkdir(); model.touch()
+            tex=root/'Textures'/'coat.png'; tex.parent.mkdir(); tex.write_bytes(b'asset')
+            self.assertEqual(pack_root(model,{'member':'FBX/animal.fbx'}),root)
+            self.assertEqual(resolve_texture(root,model,'C:/old/coat.png'),tex)
+            with self.assertRaises(ValueError): resolve_texture(root,model,'missing.png')
     def test_role_fallback(self):
         from blender_assets import resolve_roles
         bones={'Root':np.array([0,0,0]),'Head':np.array([0,1,0]),'Accessory':np.array([0,1,0]),'DEF-FL_01':np.array([1,-1,1]),'Mystery':np.array([0,0,0])}
