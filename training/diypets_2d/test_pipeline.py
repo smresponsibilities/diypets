@@ -109,3 +109,30 @@ def test_seal_defects_preserves_arch():
     assert labels[4,7]==2 and r[4,7,3]==255
     assert np.array_equal(labels[11:14,6:10],m[11:14,6:10])
     assert classify_gaps(labels,9)['unwanted_holes']==0
+
+def test_augment_and_ema():
+    import random, copy
+    from training_utils import augment,update_ema,ms_ssim_loss,gradient_magnitude
+    r=torch.zeros(4,128,128); r[:,32:90,20:65]=1
+    parts=torch.zeros(128,128,dtype=torch.long); parts[32:90,20:65]=5
+    j=torch.zeros(9,128,128); j[4,50,40]=1
+    x,cycle,labels,joints,torso=augment(r,r[None].repeat(8,1,1,1),parts,j,r,random.Random(1))
+    assert torch.equal(x,cycle[0]) and torch.equal(x,torso)
+    assert torch.equal(cycle[0],cycle[-1])
+    assert set(labels.unique().tolist())=={0,6}
+    assert torch.equal(x[3]>.5,labels>0)
+    assert ms_ssim_loss(x[None],x[None]).abs()<1e-5
+    assert torch.equal(gradient_magnitude(x[None]),gradient_magnitude(x[None]))
+    model=torch.nn.Linear(2,1); ema=copy.deepcopy(model); old=ema.weight.detach().clone()
+    with torch.no_grad(): model.weight.add_(1)
+    update_ema(ema,model,.999)
+    assert torch.allclose(ema.weight,old+.001,atol=1e-6)
+
+def test_palette_lock_and_strict_metrics():
+    from visual_audit import palette_lock,strict_metrics
+    ref=np.zeros((128,128,4),np.uint8); ref[30:90,40:80]=[20,40,60,255]
+    f=ref.copy(); f[40:80,45:75,:3]=[80,90,100]
+    locked=palette_lock(f,ref)
+    assert np.array_equal(locked,ref)
+    assert strict_metrics([locked]*8,ref,ref[:,:,3]>0)['strict_pass']
+    assert not strict_metrics([locked]*8,ref,np.zeros((128,128),bool))['strict_pass']
