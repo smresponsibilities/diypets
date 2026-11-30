@@ -25,6 +25,14 @@ on:
         description: Initial sequences per microbatch (OOM backoff enabled)
         type: number
         default: 8
+      tier_weights:
+        description: Relative training draw weights (empty uses repository variable/default)
+        type: string
+        default: ''
+      tier_repeat_cap:
+        description: Max repeats of any unique sequence per epoch (0 uses variable/default)
+        type: number
+        default: 0
       training_dataset:
         description: Optional frozen CC0 dataset owner/diypets-2d-cc0-dataset
         type: string
@@ -129,6 +137,8 @@ jobs:
           BATCH: ${{ inputs.batch || 16 }}
           MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || 3.0 }}
           WARM_START: ${{ inputs.warm_start || vars.DIYPETS_WARM_START || 'false' }}
+          TIER_WEIGHTS: ${{ inputs.tier_weights || vars.DIYPETS_TIER_WEIGHTS || 'A=0.35,B=0.15,C=0.50' }}
+          TIER_REPEAT_CAP: ${{ inputs.tier_repeat_cap || vars.DIYPETS_TIER_REPEAT_CAP || 20 }}
           MICRO_BATCH: ${{ inputs.microbatch || vars.DIYPETS_MICROBATCH || 8 }}
           TRAINING_DATASET: ${{ inputs.training_dataset || vars.DIYPETS_TRAINING_DATASET || '' }}
           RESUME_DATASET: ${{ inputs.resume_dataset || vars.DIYPETS_RESUME_DATASET || '' }}
@@ -144,6 +154,6 @@ jobs:
           kaggle --version
           EXTRA=()
           if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
-          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" "${EXTRA[@]}"
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --tier-weights "$TIER_WEIGHTS" --tier-repeat-cap "$TIER_REPEAT_CAP" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" "${EXTRA[@]}"
           kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
