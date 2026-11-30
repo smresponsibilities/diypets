@@ -97,9 +97,11 @@ class BlenderRig:
         self.rig=rigs[0]; self.meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
         if not self.meshes or any(not any(m.type=='ARMATURE' and m.object==self.rig for m in o.modifiers) for o in self.meshes): raise ValueError('unweighted or multiple-rig mesh')
         self.actions={}
-        for name,aliases in {'idle':('idle','stand'),'walk':('walk',),'hop':('hop','jump')}.items():
+        for name,aliases in {'idle':('idle','stand'),'walk':('walk',),'run':('run','gallop'),'hop':('hop','jump'),'sit':('sit',),'pet_react':('pet','react','happy')}.items():
             found=sorted((a for a in bpy.data.actions if any(x in a.name.lower() for x in aliases)),key=lambda a:(len(a.name),a.name))
-            if not found: raise ValueError('missing canonical action '+name)
+            if not found:
+                if name in ('idle','walk','hop'): raise ValueError('missing canonical action '+name)
+                continue
             self.actions[name]=found[0]
         self.rig.animation_data_create()
         for track in self.rig.animation_data.nla_tracks: track.mute=True
@@ -173,8 +175,13 @@ class BlenderRig:
             self.frames[action]=frames
         return self.frames[action]
     def sample(self,action,style,palette):
-        frame,mask=raster(self.rest,style,palette); torso,_=raster(self.rest,style,palette,True)
-        frames=[raster(tr,style,palette)[0] for tr in self.cycle(action)]
+        from audit_gaps import seal_defects
+        def checked(tr,only=False):
+            rgba,parts=raster(tr,style,palette,only)
+            center=np.concatenate([v for v,k,c in tr if k==1])[:,1].mean()
+            return seal_defects(rgba,parts,112-center*72)
+        frame,mask=checked(self.rest); torso,_=checked(self.rest,True)
+        frames=[checked(tr)[0] for tr in self.cycle(action)]
         if not frame[:,:,3].any() or not torso[:,:,3].any(): raise ValueError('empty ground truth')
         return frame,np.concatenate(frames,1),mask,self.joints,torso
 
