@@ -16,7 +16,7 @@ def main():
     config=dict(epochs=a.epochs,count=a.count,batch=a.batch,resume=bool(a.resume_dataset))
     template=kernel/'run.py'; text=template.read_text()
     template.write_text(text+'\nif __name__ == "__main__":\n    main('+repr(payload)+', '+repr(config)+')\n')
-    meta=kernel/'kernel-metadata.json'; m=json.loads(meta.read_text()); m['id']=a.username+'/diypets-2d-v1'
+    meta=kernel/'kernel-metadata.json'; m=json.loads(meta.read_text()); m['id']=a.username+'/diypets-2d-train'
     if a.resume_dataset: m['dataset_sources']=[a.resume_dataset]
     meta.write_text(json.dumps(m,indent=2)+'\n')
     print('Kaggle bundle generated: '+str(len(payload))+' encoded bytes; no credentials embedded')
