@@ -122,7 +122,7 @@ def archive_sources(entries):
                         width=entry.get('action_widths',{}).get(action)
                         v=from_png(b,dict(cell_width=width,cell_height=entry.get('cell_height')) if width else {})
                     except (ValueError,OSError):
-                        match=re.match(r'^(.*?)[_ -]?(\d+)
+                        match=re.match(r'^(.*?)[_ -]?(\d+)$',path.stem)
                         if match:
                             key=(str(path.parent),match.group(1),action)
                             groups.setdefault(key,[]).append((int(match.group(2)),info.filename,b))
