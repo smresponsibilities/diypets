@@ -272,7 +272,7 @@ def test_pr18_mounted_webdataset(tmp_path):
     (root/'LICENSE_MANIFEST.json').write_text(json.dumps(dict(assets=[dict(uid=uid,license='CC0-1.0') for uid in uids.values()])))
     index=dict(schema_version=1,status='complete',ready_to_freeze=True,total_samples=2,shards=[dict(name=tarpath.name,bytes=tarpath.stat().st_size,sha256=hashlib.sha256(tarpath.read_bytes()).hexdigest())])
     (root/'dataset_index.json').write_text(json.dumps(index))
-    assert mounted_dataset(tmp_path)==root
+    assert mounted_dataset(tmp_path,expected_shards=1)==root
     a,b=t.Sprites(root),t.Sprites(root,True)
     assert a[0][-1].tolist()==[True]*3 and b[0][-1].tolist()==[False]*3
     assert a.tiers==['C'] and b.tiers==['B']
@@ -280,7 +280,7 @@ def test_pr18_mounted_webdataset(tmp_path):
     assert b[0][3].count_nonzero()==0 and b[0][4].count_nonzero()==0 and b[0][5].max()==-1
     index['ready_to_freeze']=False; (root/'dataset_index.json').write_text(json.dumps(index))
     import pytest
-    with pytest.raises(ValueError): mounted_dataset(tmp_path)
+    with pytest.raises(ValueError): mounted_dataset(tmp_path,expected_shards=1)
 
 def test_masked_auxiliary_gradients():
     from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
@@ -404,6 +404,109 @@ def _tier_gloo_worker():
         check=model.part_head.weight.grad.clone(); dist.broadcast(check,src=0); assert torch.equal(check,model.part_head.weight.grad)
         print('Gloo rank',rank,'mixed supervision gradient reduction PASS',flush=True)
     finally: dist.destroy_process_group()
+
+
+def test_kaggle_extracted_shards_end_to_end(tmp_path):
+    import hashlib, shutil, pytest
+    from pilot_utils import mounted_dataset,find_dataset_mount
+    from tier_sampler import TierBalancedSampler
+    from model_pro import DIYPets2DPro,DIYPets2DProConfig,DINOv2SemanticBridge
+    from flow_matching import JiTFlowMatchingLoss
+    from torch.utils.data import DataLoader
+    root=tmp_path/'datasets'/'mahajanshivam'/'diypets-2d-cc0-dataset'/'output'
+    root.mkdir(parents=True)
+    # Three training identities and a held-out identity for each tier.
+    uids={False:[],True:[]}
+    for i in range(200):
+        uid=f'fixture-{i}'; v=int(hashlib.sha256(uid.encode()).hexdigest()[:8],16)%10==0
+        uids[v].append(uid)
+        if min(map(len,uids.values()))>=3: break
+    r=np.zeros((128,128,4),np.uint8); r[30:90,30:90]=[255,0,0,255]
+    def png(x):
+        buf=io.BytesIO(); Image.fromarray(x).save(buf,format='PNG'); return buf.getvalue()
+    image=png(r); strip=png(np.concatenate([r]*8,1)); mask=png((r[:,:,3]>0).astype(np.uint8))
+    assets={}; records=[]; counts=dict.fromkeys('ABC',0)
+    for i in range(24):
+        path=root/f'shard_{i:04d}.tar'
+        with tarfile.open(path,'w') as tar:
+            for j in range(3 if i==0 else 1):
+                k=i+24*j; tier='ABC'[k%3]; uid=uids[i>=21]['ABC'.index(tier)]
+                # Include all tiers in training; the held-out shards use different IDs.
+                assets[uid]=dict(uid=uid,license='CC0-1.0'); counts[tier]+=1
+                supervised=tier!='B'
+                meta=dict(uid=uid,tier=tier,action=1,action_name='walk',has_part_mask=supervised,has_joints=supervised,has_torso=supervised)
+                fields={'frame_0.png':image,'frames_0_to_7.png':strip,'meta.json':json.dumps(meta).encode()}
+                if supervised: fields.update({'part_mask_0.png':mask,'joints_0.json':json.dumps([[.5,.5]]*9).encode(),'torso_inpaint_0.png':image})
+                for name,blob in fields.items():
+                    info=tarfile.TarInfo(f'{k:09d}.{name}'); info.size=len(blob); tar.addfile(info,io.BytesIO(blob))
+        records.append(dict(name=path.name,bytes=path.stat().st_size,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    (root/'LICENSE_MANIFEST.json').write_text(json.dumps(dict(assets=list(assets.values()))))
+    index=dict(schema_version=1,status='complete',ready_to_freeze=True,total_samples=sum(counts.values()),tiers=counts,shards=records)
+    (root/'dataset_index.json').write_text(json.dumps(index))
+    mount=find_dataset_mount(tmp_path,'diypets-2d-cc0-dataset')
+    assert mounted_dataset(mount)==root
+    before=t.Sprites(root); val_before=t.Sprites(root,True)
+    before_order=[(k,m) for _,k,m in before.items]; fingerprint=before.fingerprint()
+    initial=TierBalancedSampler(before.tiers,2,0); initial.set_epoch(7)
+    original_draw=list(initial)
+    def unpack(i):
+        path=root/f'shard_{i:04d}.tar'; folder=path.with_suffix(''); folder.mkdir()
+        # Simulate Kaggle adding a nested prefix, and reverse filesystem insertion.
+        with tarfile.open(path) as tar:
+            for member in reversed(tar.getmembers()):
+                out=folder/'nested'/'prefix'/member.name; out.parent.mkdir(parents=True,exist_ok=True)
+                out.write_bytes(tar.extractfile(member).read())
+        path.unlink()
+    unpack(0)
+    assert mounted_dataset(mount)==root
+    mixed=t.Sprites(root); assert mixed.fingerprint()==fingerprint
+    for i in range(1,24): unpack(i)
+    assert not list(root.glob('*.tar'))
+    assert mounted_dataset(mount)==root
+    after=t.Sprites(root); val_after=t.Sprites(root,True)
+    assert [(k,m) for _,k,m in after.items]==before_order
+    assert after.fingerprint()==fingerprint and val_after.fingerprint()==val_before.fingerprint()
+    assert after.tiers==before.tiers and set(after.tiers)==set('ABC')
+    sampler=TierBalancedSampler(after.tiers,2,0); sampler.set_epoch(7)
+    other=TierBalancedSampler(after.tiers,2,1); other.set_epoch(7)
+    assert list(sampler)==original_draw and len(sampler)==len(other)
+    # Use the actual extracted loader and balanced sampler to train one batch.
+    batch=next(iter(DataLoader(after,batch_size=3,sampler=sampler,num_workers=0)))
+    torch.set_num_threads(2); torch.manual_seed(12)
+    cfg=DIYPets2DProConfig(channels=(8,16,32,64),attn_heads=(1,1,1,2),blocks_per_stage=1,cond_dim=32,dino_dim=32,use_grad_checkpoint=False)
+    model=DIYPets2DPro(cfg); bridge=DINOv2SemanticBridge(cfg.dino_dim,False)
+    result=t.forward(model,batch,torch.device('cpu'),bridge,JiTFlowMatchingLoss(w_repa=0),0,80,details=True)
+    assert torch.isfinite(result['loss'])
+    assert torch.count_nonzero(result['aux_per_sample'][~batch[-1]])==0
+    result['loss'].backward()
+    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+    # Missing directory and missing member must fail, not fall back.
+    missing=root/'shard_0023'; moved=root/'saved'; missing.rename(moved)
+    with pytest.raises(ValueError): mounted_dataset(mount)
+    moved.rename(missing)
+    member=next((root/'shard_0000').rglob('*.frame_0.png')); member.unlink()
+    with pytest.raises(ValueError): t.Sprites(root)
+
+def test_scoped_kaggle_checkpoint_lookup(tmp_path):
+    import pytest
+    from pilot_utils import resolve_checkpoint,find_dataset_mount
+    root=tmp_path/'datasets'/'mahajanshivam'/'diypets-2d-pilot-v1'; root.mkdir(parents=True)
+    latest=root/'ckpt_latest.pt'; latest.write_bytes(b'latest')
+    nested=root/'output'; nested.mkdir()
+    best=nested/'ckpt_best_ema.pt'; best.write_bytes(b'best')
+    unrelated=tmp_path/'diypets-2d-train'; unrelated.mkdir()
+    (unrelated/'ckpt_latest.pt').write_bytes(b'unrelated')
+    name='mahajanshivam/diypets-2d-pilot-v1'
+    assert resolve_checkpoint(tmp_path,name,True)==best
+    assert resolve_checkpoint(tmp_path,name,False)==latest
+    best.unlink(); assert resolve_checkpoint(tmp_path,name,True)==latest
+    latest.unlink(); best.write_bytes(b'best')
+    assert resolve_checkpoint(tmp_path,name,True)==best
+    with pytest.raises(ValueError): resolve_checkpoint(tmp_path,name,False)
+    with pytest.raises(ValueError): resolve_checkpoint(tmp_path,'owner/missing',True)
+    assert find_dataset_mount(tmp_path,'diypets-2d-cc0-dataset') is None
+    (root/'ckpt_best_ema.pt').write_bytes(b'duplicate')
+    with pytest.raises(ValueError): resolve_checkpoint(tmp_path,name,True)
 
 if __name__=='__main__':
     import sys
