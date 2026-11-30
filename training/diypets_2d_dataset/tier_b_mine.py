@@ -45,6 +45,16 @@ def shortlist(limit=120):
 
 def decode_reviewed(raw,e):
     layout=e['layout']; data=raw
+    if e.get('members'):
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            if len(z.infolist())>10000 or sum(i.file_size for i in z.infolist())>100_000_000: raise ValueError('archive budget')
+            frames=[]
+            for member in e['members']:
+                data=z.read(member['name'])
+                if sha(data)!=member['sha256']: raise ValueError('individual frame digest mismatch')
+                frames.append(np.array(image(data)))
+            if len(frames)!=layout['frame_count']: raise ValueError('reviewed frame count changed')
+            return frames
     if e.get('member'):
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             if len(z.infolist())>10000 or sum(i.file_size for i in z.infolist())>100_000_000: raise ValueError('archive budget')
@@ -95,15 +105,38 @@ def inspect_source(entry):
                 if member: pin.update(member=member,member_sha256=sha(data))
                 out.append((pin,v))
             except Exception as exc: errors.append(dict(url=entry['url'],member=member,action=action,reason=str(exc)))
+        def inspect_group(members,action,identity):
+            try:
+                ordered=sorted(members,key=lambda x:x[0])
+                indexes=[n for n,_ in ordered]
+                if len(indexes)<2 or len(indexes)>40 or indexes!=list(range(indexes[0],indexes[0]+len(indexes))): raise ValueError('nonconsecutive numbered sequence')
+                frames=[]; pins=[]
+                for _,info in ordered:
+                    data=z.read(info); frames.append(np.array(image(data))); pins.append(dict(name=info.filename,sha256=sha(data)))
+                v=values(frames,action,'right')
+                pin=dict(id='mined-'+sha((entry['url']+'#'+pins[0]['name']).encode())[:16],page=entry['page'],url=entry['url'],license='CC0-1.0',sha256=digest,kind='reviewed',identity=entry['page'].rsplit('/',1)[-1]+'-'+identity,action=action,layout=dict(format='frames',frame_count=len(frames)),facing=None,license_evidence_sha256=evidence,members=pins)
+                out.append((pin,v))
+            except Exception as exc: errors.append(dict(url=entry['url'],member=identity,action=action,reason=str(exc)))
         if entry['url'].lower().endswith('.zip'):
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
                 infos=z.infolist()
                 if len(infos)>10000 or sum(i.file_size for i in infos)>100_000_000: raise ValueError('archive budget')
-                for info in infos[:1000]:
+                groups={}
+                for info in infos[:1500]:
                     path=Path(info.filename)
                     if path.suffix.lower() not in ('.png','.gif') or info.file_size>4_000_000: continue
-                    action=action_of(path.stem)
-                    if action: inspect(z.read(info),action,info.filename)
+                    if re.search(r'(^|[/_ -])(?:x[2-9]|[2-9]x|[2-9]00%)(?:[/_ -]|$)',str(path),re.I): continue
+                    action=action_of(path.stem) or action_of(path.parent.name)
+                    if not action: continue
+                    match=re.fullmatch(r'(.*?)[ _-]*\(?(\d+)\)?',path.stem)
+                    if path.suffix.lower()=='.png' and match:
+                        groups.setdefault((str(path.parent),match.group(1),action),[]).append((int(match.group(2)),info))
+                    else: inspect(z.read(info),action,info.filename)
+                for (parent,stem,action),members in groups.items():
+                    if len(members)>1:
+                        identity=re.sub(r'(?i)[ _-]*(idle|walk|run|jump|hop|sit|attack|bite|happy|march|trot)[ _-]*(?:loop)?[ _-]*\d*$','',stem).strip(' _-')
+                        inspect_group(members,action,identity or parent)
+                    else: inspect(z.read(members[0][1]),action,members[0][1].filename)
         else: inspect(raw,entry['action'])
     except Exception as exc: errors.append(dict(url=entry['url'],reason=str(exc)))
     return out,errors
@@ -113,7 +146,7 @@ def main():
     root=Path(a.output); root.mkdir(parents=True,exist_ok=True)
     start=time.monotonic(); entries=shortlist(a.limit); print('MINING SOURCES',len(entries),flush=True)
     rows=[]; errors=[]; seen=set()
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         for result in pool.map(inspect_source,entries):
             candidates,rejects=result; errors.extend(rejects)
             for pin,v in candidates:

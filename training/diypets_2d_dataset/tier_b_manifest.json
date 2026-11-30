@@ -344,6 +344,94 @@
         ]
       },
       "facing": null
+    },
+    {
+      "id": "mined-ebfef7e501480cba",
+      "page": "https://opengameart.org/content/animated-mushroom-monster-pixel-art",
+      "url": "https://opengameart.org/sites/default/files/big_mushroom.zip",
+      "license": "CC0-1.0",
+      "sha256": "e71a78ccdad33347aee1ba5fb533af6afb06e4ba6a6ec0cb090268a232acfdc6",
+      "kind": "reviewed",
+      "identity": "animated-mushroom-monster-pixel-art-big-mushroom",
+      "action": "walk",
+      "layout": {
+        "cell_width": 29,
+        "cell_height": 28,
+        "vertical": false,
+        "frame_count": 6,
+        "format": "png"
+      },
+      "facing": "right",
+      "member": "Big Mushroom/Big Mushroom Inverse/Big Mushroom_Walk Inverse.png",
+      "member_sha256": "630319431083c10212029c4d02d6859188ab11c767cf892d64159a56afabf1dd",
+      "review": "visual phase strip, CI run 46458295407",
+      "license_evidence_sha256": "6102447c9f728282caec4371395bb059a257f3f07b2542cec9b5fc786c9779e3"
+    },
+    {
+      "id": "mined-4925f3b8e2a688cb",
+      "page": "https://opengameart.org/content/characters-the-woods",
+      "url": "https://opengameart.org/sites/default/files/The-Woods_Characters.zip",
+      "license": "CC0-1.0",
+      "sha256": "188f29896643a04a4bb4f7e208f6f1052ea91055a1e1e895e21b380a2b346a1b",
+      "kind": "reviewed",
+      "identity": "characters-the-woods-rabbit",
+      "action": "walk",
+      "layout": {
+        "cell_width": 16,
+        "cell_height": 16,
+        "vertical": false,
+        "frame_count": 2,
+        "format": "png"
+      },
+      "facing": "right",
+      "member": "rabbit_walk.png",
+      "member_sha256": "8ea5edc76d36cf2e0503383787b32e6bd09ce9b7a019d1a4d7c62d08346d7c4d",
+      "review": "visual phase strip, CI run 46458295407",
+      "license_evidence_sha256": "364715c57dccf28edd8f0e8e437101f0d5fb67fdc2f48099c7fba56f5d271ec4"
+    },
+    {
+      "id": "mined-8af13666c228d3d6",
+      "page": "https://opengameart.org/content/gothicvania-patreons-collection",
+      "url": "https://opengameart.org/sites/default/files/%20gothicvania%20patreon%20collection.zip",
+      "license": "CC0-1.0",
+      "sha256": "081a88f814d1c38b57a97af3659723bb15ed655e00847fcba0d8c08f4b98757f",
+      "kind": "reviewed",
+      "identity": "gothicvania-patreons-collection-gothic-hero",
+      "action": "idle",
+      "layout": {
+        "cell_width": 38,
+        "cell_height": 48,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "member": " gothicvania patreon collection/Gothic-hero-Files/PNG/gothic-hero-idle.png",
+      "member_sha256": "a52c116bcab2990bce8bb6cdbcd56e9eb58fc21a156c7f415901a28aad26080e",
+      "review": "visual phase strip, CI run 46458295407",
+      "license_evidence_sha256": "8e0b52f206dfb44f19ca2c26747da8a31480fd0d553e0d04ca9269ed7d8fecd8"
+    },
+    {
+      "id": "mined-4dd33093770ca4ce",
+      "page": "https://opengameart.org/content/gothicvania-patreons-collection",
+      "url": "https://opengameart.org/sites/default/files/%20gothicvania%20patreon%20collection.zip",
+      "license": "CC0-1.0",
+      "sha256": "081a88f814d1c38b57a97af3659723bb15ed655e00847fcba0d8c08f4b98757f",
+      "kind": "reviewed",
+      "identity": "gothicvania-patreons-collection-wolf",
+      "action": "run",
+      "layout": {
+        "cell_width": 56,
+        "cell_height": 32,
+        "vertical": false,
+        "frame_count": 4,
+        "format": "png"
+      },
+      "facing": "right",
+      "member": " gothicvania patreon collection/wolf-runing-cycle/sprites/wolf-runing-cycle.png",
+      "member_sha256": "5744f475f2bf1a499127dfe8d6624efb8f9f9fc5db0bbbbe273d64fbb2e19504",
+      "review": "visual phase strip, CI run 46458295407",
+      "license_evidence_sha256": "8e0b52f206dfb44f19ca2c26747da8a31480fd0d553e0d04ca9269ed7d8fecd8"
     }
   ]
 }

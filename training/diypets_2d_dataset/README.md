@@ -28,3 +28,5 @@ Manifest SHA-256 values captured from the actual CI inventory (all sources and 7
 Dataset v2: verified facing per Tier B source/identity, canonical horizontal flip before normalization; unknown facing is held out. Tier A yaw 0/+12/-12 uses real geometry and aligned Cycles, masks, 3D projected joints, four styles, three coats and two outlines. Full runs with fewer than 1500 A or 60 B remain non-freezable. Targets are not guaranteed by the six-sample live smoke gate. No Drive redirects.
 
 The bounded Tier B mining workflow produces candidate manifests and visual phase strips for review. It never admits unverified facing or automatically labels rows as training data. Accepted review entries use pinned hashes and explicit strip/GIF layouts. Combined CI includes a 120-second expansion audit rather than exiting after the first six samples.
+
+Four additional sources from visual review of real CI-mined strips are pinned with member digests. Official Blender mirror fallback and CI binary cache mitigate transient HTTP 403. Numbered PNG groups are mined as whole sequences, with exact member hashes, instead of treating each as a sheet.

@@ -107,6 +107,8 @@ def accepted_sources(report=None,inventory=False,discover=True):
             if digest in seen or shape in seen: raise ValueError('duplicate content/silhouette')
             seen.update((digest,shape))
             rec=dict(uid='tier-b:'+sha((entry['url']+'#'+name).encode()),identity=identity,facing='right',source_facing=facing,url=entry['url'],member=name,license='CC0-1.0',license_url=entry['page'],license_evidence_sha256=evidence,sha256=source_sha,sequence_sha256=digest,silhouette_sha256=shape)
+            if entry.get('member_sha256'): rec['member_sha256']=entry['member_sha256']
+            if entry.get('members'): rec['members']=entry['members']
             if report: report.add(identity,action,name,'accepted',frames=[v[1][:,128*i:128*(i+1)] for i in range(8)])
             yield rec,action,'native',v
         except ValueError as e:

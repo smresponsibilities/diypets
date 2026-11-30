@@ -30,7 +30,7 @@ jobs:
           restore-keys: |
             tier-b-
       - run: pip install -r training/diypets_2d_dataset/requirements.txt
-      - run: python training/diypets_2d_dataset/tier_b_mine.py --output mining-output --limit 120
+      - run: python training/diypets_2d_dataset/tier_b_mine.py --output mining-output --limit 420
       - uses: actions/upload-artifact@v4
         if: always()
         with:
