@@ -12,15 +12,15 @@ on:
       epochs:
         description: Total epochs (including checkpoint epochs)
         type: number
-        default: 60
+        default: 80
       identities:
         description: Procedural identities
         type: number
         default: 1200
       batch:
-        description: Batch per GPU (two adjacent phases per sample)
+        description: Effective eight-frame sequences per GPU (microbatch 2)
         type: number
-        default: 32
+        default: 16
       resume_dataset:
         description: Optional private Kaggle dataset owner/slug with ckpt_latest.pt
         type: string
@@ -36,7 +36,7 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.head.ref == 'feat/diypets-2d-model'))
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,8 +50,8 @@ jobs:
           python -m pip install -r training/diypets_2d/requirements-ci.txt
       - name: Dataset and architecture tests
         run: python -m pytest -q training/diypets_2d/test_pipeline.py
-      - name: Five-step CPU trainer smoke
-        run: python training/diypets_2d/02_train_kaggle.py --smoke-test
+      - name: Five-step Pro joint-frame CPU trainer and Heun smoke
+        run: python training/diypets_2d/02_train_kaggle.py --ci-smoke
       - name: Full procedural gap audit and QA contact sheet
         run: python training/diypets_2d/audit_gaps.py --output /tmp/diypets-qa --count 216 --seed 1729
       - name: Upload dataset QA preview and gap counts
@@ -61,8 +61,8 @@ jobs:
           name: dataset-qa
           path: /tmp/diypets-qa/
           if-no-files-found: warn
-      - name: ONNX numerical and size gates
-        run: python training/diypets_2d/03_export_onnx.py --smoke-test --output /tmp/diypets-onnx --sprites docs/sprites
+      - name: Pro FP16 ONNX numerical parity (no size cap)
+        run: python training/diypets_2d/03_export_onnx.py --ci-smoke --output /tmp/diypets-onnx --sprites docs/sprites
       - name: Upload ONNX validation artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -101,9 +101,9 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          EPOCHS: ${{ inputs.epochs || 60 }}
+          EPOCHS: ${{ inputs.epochs || 80 }}
           IDENTITIES: ${{ inputs.identities || 1200 }}
-          BATCH: ${{ inputs.batch || 32 }}
+          BATCH: ${{ inputs.batch || 16 }}
           RESUME_DATASET: ${{ inputs.resume_dataset || '' }}
         shell: bash
         run: |
