@@ -27,7 +27,7 @@ def role(name,position,center,extent):
         if abs(delta)<.01*extent:
             # No invented near/far label for an ambiguous weighted central limb.
             return 0
-        return (5 if front else 7)+(delta<0)
+        return int((5 if front else 7)+(delta<0))
     if re.search(r'spine|hip|pelvis|body|torso|chest|root|neck|abdomen|waist',n): return 1
     return 0
 
