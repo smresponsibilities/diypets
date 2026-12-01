@@ -1,95 +1,116 @@
-"""Run: python -m pip install playwright pillow; python -m playwright install chromium
-python docs/rig-compare/tools/playwright_live.py --base https://shivammahajan.com/diypets
-For a local checkout: python -m http.server 8000 --directory docs ; use --base http://localhost:8000
+"""Local acceptance: serve docs via python -m http.server 8000 --bind 127.0.0.1 --directory docs.
+python docs/rig-compare/tools/playwright_live.py --base http://127.0.0.1:8000
+Requires playwright and pillow. Use --chromium-path for an installed system Chromium.
 """
-import argparse, hashlib, json, pathlib, tempfile
+import argparse, hashlib, io, json, pathlib, tempfile, time, zipfile
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
-def fixture(path, jpeg=False):
+def fixture(path,jpeg=False):
     im=Image.new("RGB" if jpeg else "RGBA",(64,64),"white" if jpeg else (0,0,0,0))
-    d=ImageDraw.Draw(im); d.ellipse((23,4,42,23),fill="#33495f"); d.rectangle((20,22,44,43),fill="#78b9ae")
-    d.rectangle((22,42,30,60),fill="#33495f"); d.rectangle((35,42,43,60),fill="#33495f")
-    d.rectangle((11,25,20,38),fill="#78b9ae"); d.rectangle((44,25,53,38),fill="#78b9ae")
-    im.save(path)
+    d=ImageDraw.Draw(im); d.ellipse((23,4,42,23),fill="#33495f");d.rectangle((20,22,44,43),fill="#78b9ae")
+    d.rectangle((22,42,30,60),fill="#33495f");d.rectangle((35,42,43,60),fill="#33495f")
+    d.rectangle((11,25,20,38),fill="#78b9ae");d.rectangle((44,25,53,38),fill="#78b9ae");im.save(path)
 
 def run(browser,base,out,mobile):
     ctx=browser.new_context(viewport={"width":390,"height":844} if mobile else {"width":1440,"height":900},is_mobile=mobile,has_touch=mobile,device_scale_factor=1,accept_downloads=True,record_video_dir=str(out/"videos"))
-    page=ctx.new_page(); errors=[]; failed=[]
-    page.on("console",lambda m: errors.append(m.text) if m.type=="error" else None)
+    page=ctx.new_page();errors=[];failed=[];timing={}
+    page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("requestfailed",lambda r:failed.append((r.url,r.failure)))
     page.on("response",lambda r:failed.append((r.url,r.status)) if r.status>=400 else None)
-    def fit(): assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),"horizontal page overflow"
-    def complete():
-        page.wait_for_function("document.getElementById('status').textContent.startsWith('Complete: 2 rendered, 0 errors')",timeout=120000)
-        fit()
+    def fit(): assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),"page overflow"
+    def complete(n=2):
+        page.wait_for_function("(n)=>document.getElementById('status').textContent.startsWith('Complete: '+n+' rendered, 0 errors')",arg=n,timeout=300000);fit()
     def spec():
-        with page.expect_download() as d: page.locator("#exportSpec").click()
+        with page.expect_download() as d:page.locator("#exportSpec").click()
         return json.loads(pathlib.Path(d.value.path()).read_text())
-    def hash_frames():
-        page.locator("#frame").evaluate("(e)=>{e.value=3;e.dispatchEvent(new Event('input'))}")
-        return page.locator("#results article canvas:first-child").evaluate_all("(cs)=>cs.map(c=>c.toDataURL())")
+    def frame_hash(idx=0,frame=3):
+        card=page.locator("#results article[data-renderer]").nth(idx);card.scroll_into_view_if_needed()
+        page.locator("#frame").evaluate("(e,n)=>{e.value=n;e.dispatchEvent(new Event('input'))}",frame)
+        page.wait_for_function("([i,f])=>{let c=document.querySelectorAll('#results article[data-renderer]')[i];return c&&c.dataset.frame===String(f)&&c.querySelector('canvas').width>1&&!c.querySelector('canvas').hidden}",arg=[idx,frame],timeout=15000)
+        raw=card.locator("canvas").first.evaluate("(c)=>c.toDataURL()")
+        return hashlib.sha256(raw.encode()).hexdigest()
+    def save(id):
+        with page.expect_download(timeout=300000) as d:page.locator("#"+id).click()
+        return pathlib.Path(d.value.path()).read_bytes()
     try:
         page.goto(base+"/rig-compare.html",wait_until="domcontentloaded",timeout=45000)
-        page.wait_for_function("document.getElementById('status').textContent.includes('18 cards')",timeout=90000); fit()
-        page.locator("#cards article").first.get_by_text("Pin to comparison",exact=True).click()
-        assert page.locator("#pinCount").inner_text()=="1 / 4"
-        for tab,count in [("improvements",14),("smoke",4),("history",18)]:
-            page.locator("[data-tab="+tab+"]").click()
-            page.wait_for_function("(n)=>document.getElementById('status').textContent.includes(n+' cards')",arg=count,timeout=90000)
-        page.screenshot(path=str(out/"gallery.png"),full_page=False)
+        page.wait_for_function("document.getElementById('status').textContent.includes('18 cards')",timeout=90000)
+        page.locator("#pinVisible").click();assert page.locator("#pinCount").inner_text()=="18";page.locator("#clearPins").click();fit()
         page.get_by_role("link",name="Live Rig Lab",exact=False).first.click()
-        page.wait_for_function("document.getElementById('status').textContent.includes('21 engines ready')",timeout=90000)
+        page.wait_for_function("document.getElementById('status').textContent.includes('29 engines ready')",timeout=90000)
         page.locator("#archetype").select_option("biped")
         with tempfile.TemporaryDirectory() as tmp:
-            tmp=pathlib.Path(tmp); p=tmp/"sprite.png"; j=tmp/"photo.jpg"; fixture(p); fixture(j,True)
-            page.locator("#file").set_input_files(str(p)); complete()
-            page.locator("#pinSelect").select_option("fl"); a=spec(); before=hash_frames()
-            x=float(page.locator("#pinX").input_value()); y=float(page.locator("#pinY").input_value())
-            page.locator("#pinX").fill(str(x+4)); page.locator("#pinY").fill(str(y-3)); page.locator("#applyPin").click(); complete()
-            moved=spec(); assert moved["pins"]!=a["pins"]; after=hash_frames(); assert before!=after
-            page.locator("#undo").click(); complete(); assert spec()["pins"]==a["pins"]
-            page.locator("#redo").click(); complete(); assert spec()["pins"]==moved["pins"]
-            page.locator("#addPin").click(); complete(); added=spec(); assert len(added["pins"])==len(moved["pins"])+1
-            page.locator("#deletePin").click(); complete(); assert spec()["pins"]==moved["pins"]
-            page.locator("#undo").click(); complete(); assert spec()["pins"]==added["pins"]
-            page.locator("#redo").click(); complete(); assert spec()["pins"]==moved["pins"]
-            # Drag actual native pin, mouse or CDP touch.
-            page.locator("#pinSelect").select_option("fl"); c=page.locator("#editor"); c.scroll_into_view_if_needed(); box=c.bounding_box()
-            px=box["x"]+float(page.locator("#pinX").input_value())*box["width"]/moved["grid_w"]; py=box["y"]+float(page.locator("#pinY").input_value())*box["height"]/moved["grid_h"]
+            tmp=pathlib.Path(tmp);p=tmp/"sprite.png";j=tmp/"photo.jpg";fixture(p);fixture(j,True)
+            page.locator("#file").set_input_files(str(p));complete()
+            page.locator("#pinSelect").select_option("fl");a=spec();before=frame_hash()
+            c=page.locator("#editor");c.scroll_into_view_if_needed();box=c.bounding_box()
+            px=box["x"]+float(page.locator("#pinX").input_value())*box["width"]/a["grid_w"];py=box["y"]+float(page.locator("#pinY").input_value())*box["height"]/a["grid_h"]
             if mobile:
-                session=ctx.new_cdp_session(page)
-                session.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":px,"y":py}]})
-                session.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":px+12,"y":py-9}]})
-                session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
-            else:
-                page.mouse.move(px,py); page.mouse.down(); page.mouse.move(px+12,py-9,steps=4); page.mouse.up()
-            complete(); edited=spec(); assert edited["pins"]!=moved["pins"]
-            saved=tmp/"saved.json"; saved.write_text(json.dumps(edited)); edited_frames=hash_frames()
-            page.locator("#resetPins").click(); complete()
-            page.locator("#importSpec").set_input_files(str(saved)); complete(); assert spec()["pins"]==edited["pins"]; assert hash_frames()==edited_frames
-            for result in page.locator("#results article").all():
-                assert "56fb8981a672484c37db977561c0ab4ebea2423f" in result.inner_text()
-                result.get_by_text("Pin to comparison",exact=True).click()
-            page.locator("#onlyPinned").check(); assert page.locator("#results article:visible").count()==2
-            page.locator("#results").scroll_into_view_if_needed(); page.screenshot(path=str(out/"comparison.png"),full_page=False)
-            page.locator("#results article").first.get_by_role("button",name="Pick as winner").click()
-            for el in ["exportPng","exportGif","exportWinner"]:
-                with page.expect_download() as d: page.locator("#"+el).click()
-                assert pathlib.Path(d.value.path()).stat().st_size>0
+                session=ctx.new_cdp_session(page);session.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":px,"y":py}]})
+                session.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":px+12,"y":py-9}]});session.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+            else:page.mouse.move(px,py);page.mouse.down();page.mouse.move(px+12,py-9,steps=4);page.mouse.up()
+            complete();moved=spec();after=frame_hash();assert moved["pins"]!=a["pins"];assert before!=after
+            page.locator("#undo").click();complete();assert spec()["pins"]==a["pins"];assert frame_hash()==before
+            page.locator("#redo").click();complete();assert spec()["pins"]==moved["pins"];assert frame_hash()==after
+            page.locator("#addPin").click();complete();added=spec();assert len(added["pins"])==len(moved["pins"])+1;added_hash=frame_hash()
+            page.locator("#deletePin").click();complete();assert spec()["pins"]==moved["pins"];assert frame_hash()==after
+            page.locator("#undo").click();complete();assert spec()["pins"]==added["pins"];assert frame_hash()==added_hash
+            page.locator("#redo").click();complete();assert spec()["pins"]==moved["pins"];assert frame_hash()==after
+            saved=tmp/"saved.json";saved.write_text(json.dumps(moved));page.locator("#resetPins").click();complete()
+            page.locator("#importSpec").set_input_files(str(saved));complete();assert spec()["pins"]==moved["pins"];assert frame_hash()==after
             page.locator("#mode").select_option("photo");page.locator("#grid").select_option("48");page.locator("#palette").select_option("16")
-            page.locator("#file").set_input_files(str(j));complete();fit();page.screenshot(path=str(out/"photo.png"),full_page=False)
+            page.locator("#file").set_input_files(str(j));complete();s=spec()
+            raw=s["source"]["rgba"];colors={tuple(raw[i:i+3]) for i in range(0,len(raw),4) if raw[i+3]};assert len(colors)<=16
+            assert {raw[i] for i in range(3,len(raw),4)}=={0,255}
+            page.locator("[data-select=main]").click();complete(11);assert page.locator("#selectionCount").inner_text()=="11"
+            page.locator("[data-pin=all]").first.click()
+            page.locator("[data-select=all]").first.click();start=time.monotonic();page.wait_for_function("document.querySelectorAll('#results article[data-renderer]').length>4",timeout=180000)
+            complete(29);timing["select_all_seconds"]=time.monotonic()-start
+            assert page.locator("#pinnedCount").inner_text()=="29";page.locator("#onlyPinned").check()
+            assert page.locator("#results article[data-renderer]:visible").count()==29
+            for i in [0,7,14,28]:frame_hash(i,5)
+            page.locator("#results article[data-renderer]").first.scroll_into_view_if_needed();page.screenshot(path=str(out/"all-29.png"))
+            page.locator("#onlyPinned").uncheck();page.locator("[data-select=none]").click()
+            page.locator("#candidates input[value=IMP-3-bone_fk]").check();complete(1)
+            page.locator("#display").select_option("mesh");complete(1);frame_hash()
+            page.wait_for_function("document.querySelector('.traceNote').textContent.includes('contributing raster triangles')");page.screenshot(path=str(out/"mesh.png"))
+            page.locator("#display").select_option("ownership");frame_hash();page.wait_for_function("document.querySelector('.traceNote').textContent.includes('unassigned')");page.screenshot(path=str(out/"ownership.png"))
+            page.locator("#display").select_option("final")
+            for body in ["bird","swimmer"]:
+                page.locator("#archetype").select_option(body);page.locator("#quick").select_option(body);page.locator("#loadQuick").click();complete(1)
+                hashes=[]
+                for action in ["walk","run","breathe"]:
+                    page.locator("#action").select_option(action);complete(1)
+                    hashes.append(tuple(frame_hash(0,f) for f in range(8)))
+                assert len(set(hashes))==3,(body,hashes)
+            page.locator("#results article[data-renderer]").first.get_by_role("button",name="Pick as winner").click()
+            assert save("exportPng").startswith(b"\x89PNG");assert save("exportGif").startswith(b"GIF")
+            data=save("exportPack");assert data.startswith(b"PK")
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                assert z.testzip() is None;names=set(z.namelist());assert {"deskpet.xml","sprite-spec-v1.json","sheet.png"}<=names
+                assert len([n for n in names if n.startswith("actions/")])>=6
+                assert json.loads(z.read("sprite-spec-v1.json"))["schema_version"]==1
         assert not errors,errors
         assert not failed,failed
-        print(json.dumps({"mobile":mobile,"status":"PASS","console":errors,"failed":failed}))
-    finally: ctx.close()
+        result={"mobile":mobile,"status":"PASS","console":errors,"failed":failed,**timing};(out/"result.json").write_text(json.dumps(result,indent=2));print(json.dumps(result))
+    except Exception as e:
+        (out/"result.json").write_text(json.dumps({"mobile":mobile,"status":"FAIL","error":str(e),"console":errors,"failed":failed,**timing},indent=2))
+        try:page.screenshot(path=str(out/"failure.png"))
+        except Exception:pass
+        raise
+    finally:ctx.close()
 
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("--base",default="https://shivammahajan.com/diypets");p.add_argument("--out",default="rig-lab-evidence");args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--base",default="http://127.0.0.1:8000");p.add_argument("--out",default="rig-lab-evidence");p.add_argument("--chromium-path");args=p.parse_args();failures=[]
     with sync_playwright() as pw:
-        b=pw.chromium.launch(headless=True)
+        opts={"headless":True}
+        if args.chromium_path:opts["executable_path"]=args.chromium_path
+        b=pw.chromium.launch(**opts)
         for mobile in [False,True]:
             out=pathlib.Path(args.out)/("mobile" if mobile else "desktop");out.mkdir(parents=True,exist_ok=True)
-            run(b,args.base.rstrip("/"),out,mobile)
+            try:run(b,args.base.rstrip("/"),out,mobile)
+            except Exception as e:failures.append(str(e));print("FAIL",mobile,e)
         b.close()
+    if failures:raise SystemExit(1)
