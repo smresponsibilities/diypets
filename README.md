@@ -30,6 +30,19 @@ From source via Cargo:
 cargo install diypets
 ```
 
+Package managers:
+```bash
+# Scoop (own bucket)
+scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket
+scoop install diypets
+
+# Homebrew (own tap, macOS arm64 / Linux x64)
+brew tap smresponsibilities/diypets
+brew install diypets
+```
+
+Distribution status: published on [crates.io](https://crates.io/crates/diypets); winget ([PR #487350](https://github.com/microsoft/winget-pkgs/pull/487350)) and Chocolatey ([PR #2872](https://github.com/chocolatey-community/chocolatey-packages/pull/2872)) pending upstream review.
+
 ## Usage
 
 ```bash
