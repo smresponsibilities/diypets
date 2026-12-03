@@ -57,6 +57,8 @@ Right-click any pet or the system tray icon to drop a bouncy ball, toggle Follow
 
 ## MCP configuration
 
+`mcp-name: io.github.smresponsibilities/diypets`
+
 Add to Claude Desktop, Cursor, or Claude Code (`mcp.json`):
 
 ```json
