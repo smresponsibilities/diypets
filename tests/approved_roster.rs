@@ -5,15 +5,12 @@ use std::path::Path;
 #[test]
 fn approved_roster_plays_without_rejected_or_missing_states() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
-    assert!(
-        !assets.join("triceratops").exists(),
-        "triceratops is rejected"
-    );
     for (name, count) in [
         ("dog", 64),
         ("polar_bear", 60),
         ("goat", 56),
         ("stegosaurus", 36),
+        ("triceratops", 160),
     ] {
         let xml = std::fs::read_to_string(assets.join(name).join("deskpet.xml")).unwrap();
         let pack = DeskpetPack::parse(&xml).unwrap();

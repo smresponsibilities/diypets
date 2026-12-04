@@ -11,6 +11,33 @@ use std::time::Duration;
 pub const EMBEDDED_CATALOG_JSON: &str = include_str!("../catalog.json");
 pub const DEFAULT_APP_ICON_PNG: &[u8] = include_bytes!("../catalog_icons/highland_cow.png");
 
+pub const BUILTIN_IDS: &[&str] = &[
+    "highland_cow",
+    "dog",
+    "polar_bear",
+    "goat",
+    "stegosaurus",
+    "triceratops",
+];
+
+pub fn is_builtin(id: &str) -> bool {
+    BUILTIN_IDS.contains(&id)
+}
+
+/// Small local thumbnails only; the Settings GUI does not link the XML payloads.
+pub fn builtin_icon(id: &str) -> Option<image::RgbaImage> {
+    let bytes: &[u8] = match id {
+        "highland_cow" => DEFAULT_APP_ICON_PNG,
+        "dog" => include_bytes!("../catalog_icons/dog.png"),
+        "polar_bear" => include_bytes!("../catalog_icons/polar_bear.png"),
+        "goat" => include_bytes!("../catalog_icons/goat.png"),
+        "stegosaurus" => include_bytes!("../catalog_icons/stegosaurus.png"),
+        "triceratops" => include_bytes!("../catalog_icons/triceratops.png"),
+        _ => return None,
+    };
+    Some(image::load_from_memory(bytes).ok()?.to_rgba8())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogEntry {
     pub id: String,
@@ -33,7 +60,7 @@ pub fn load_embedded_catalog() -> Vec<CatalogEntry> {
 }
 
 pub fn is_pack_installed(id: &str) -> bool {
-    find_pack_xml(id).is_some()
+    is_builtin(id) || find_pack_xml(id).is_some()
 }
 
 pub fn is_user_downloaded(id: &str) -> bool {

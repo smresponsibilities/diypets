@@ -45,6 +45,15 @@
     "icon_url": "https://raw.githubusercontent.com/smresponsibilities/diypets/main/catalog_icons/stegosaurus.png"
   },
   {
+    "id": "triceratops",
+    "name": "Triceratops",
+    "author": "SM",
+    "category": "made_by_sm",
+    "size_kb": 1670,
+    "xml_url": "https://raw.githubusercontent.com/smresponsibilities/diypets/main/assets/triceratops/deskpet.xml",
+    "icon_url": "https://raw.githubusercontent.com/smresponsibilities/diypets/main/catalog_icons/triceratops.png"
+  },
+  {
     "id": "mimiko",
     "name": "Black Neko Mate",
     "author": "Madnuttah",

@@ -548,6 +548,7 @@ version = "0.4.2"
 dependencies = [
  "base64",
  "eframe",
+ "flate2",
  "gif",
  "image",
  "rand",

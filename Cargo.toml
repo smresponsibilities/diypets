@@ -32,6 +32,7 @@ include = [
     "assets/polar_bear/deskpet.xml",
     "assets/goat/deskpet.xml",
     "assets/stegosaurus/deskpet.xml",
+    "assets/triceratops/deskpet.xml",
     "assets/deskpet.xml",
     "assets/highland_cow/deskpet.xml",
     "assets/highland_cow/icon.png",
@@ -68,6 +69,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 gif = "0.13"
+flate2 = "1.1"
 roxmltree = "0.21.1"
 base64 = "0.22"
 rand = "0.8"
@@ -94,6 +96,9 @@ windows = { version = "0.58.0", features = [
 
 [dev-dependencies]
 tempfile = "3.0"
+
+[build-dependencies]
+flate2 = "1.1"
 
 [profile.dev]
 debug = "line-tables-only"

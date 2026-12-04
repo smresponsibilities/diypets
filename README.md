@@ -51,7 +51,7 @@ Right-click any pet or the system tray icon to drop a bouncy ball, toggle Follow
 | Component | Details |
 | :--- | :--- |
 | Runner (`diypets`) | Per-pixel layered transparency (Win32 `UpdateLayeredWindow`, Cocoa, X11/Wayland), window-ledge walking, squash-and-stretch physics, fullscreen auto-hide, multi-pet herds (up to 8). |
-| Packs | 5 built-in pixel mascots (Highland Cow, Dog, Polar Bear, Goat, Stegosaurus) plus on-demand eSheep XML pack catalog (27+ community packs). |
+| Packs | 6 built-in pixel mascots (Highland Cow, Dog, Polar Bear, Goat, Stegosaurus, Triceratops) plus on-demand eSheep XML pack catalog (27+ community packs). |
 | Studio (`diypets-creator`) | 128x128 layered pixel editor, Marquee Select, Mirror X, Onion Skinning, 1-click Auto-Outline, SVG auto-rigging, 4x EPX RotSprite rotation, live sandbox, and XML export. |
 | Agent MCP (`diypets mcp`) | Stdio & local HTTP MCP server for agent-driven reactions, custom SVG mascots, and herd management. |
 

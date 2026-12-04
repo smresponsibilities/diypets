@@ -1,6 +1,28 @@
-use std::process::Command;
+use flate2::{Compression, write::GzEncoder};
+use std::{fs, io::Write, path::PathBuf, process::Command};
 
 fn main() {
+    // Compressed XMLs are linked only by the desktop runner, not the GUI tools.
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    for id in [
+        "highland_cow",
+        "dog",
+        "polar_bear",
+        "goat",
+        "stegosaurus",
+        "triceratops",
+    ] {
+        let source = format!("assets/{id}/deskpet.xml");
+        println!("cargo:rerun-if-changed={source}");
+        let data = fs::read(&source).expect("read bundled pet XML");
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+        encoder.write_all(&data).expect("compress bundled XML");
+        fs::write(
+            out.join(format!("{id}.xml.gz")),
+            encoder.finish().expect("finish compression"),
+        )
+        .expect("write compressed bundled XML");
+    }
     println!("cargo:rerun-if-changed=.git/HEAD");
     let git_hash = Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])
