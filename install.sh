@@ -31,6 +31,7 @@ fi
 if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
   echo "SHA-256 verification failed; no files installed." >&2; exit 1
 fi
+echo "SHA-256 verification passed"
 mkdir "$tmp/extract"
 tar -xzf "$tmp/$archive" -C "$tmp/extract"
 stage="$tmp/extract/diypets-$target"

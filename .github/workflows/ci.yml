@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -31,7 +32,7 @@ jobs:
       - name: Check formatting (non-blocking warning on legacy files)
         run: cargo fmt --all -- --check || true
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
   test:
     name: Build & Test (${{ matrix.os }})
@@ -51,11 +52,14 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
       - name: Run unit, roster & stress tests
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
 
   audit:
     name: Security Audit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: rustsec/audit-check@v2
@@ -124,3 +128,96 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/test_installers.ps1
+
+  prerelease-size:
+    name: Release binary size comparison (${{ matrix.os }})
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'benchmark-size')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Build both revisions with their committed lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/size-target"
+          cargo build --manifest-path baseline/Cargo.toml --locked --release --bins
+          mkdir -p size-baseline
+          for bin in diypets diypets-settings diypets-creator; do
+            suffix=""
+            if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+            cp "$CARGO_TARGET_DIR/release/$bin$suffix" "size-baseline/$bin$suffix"
+          done
+          cargo build --manifest-path candidate/Cargo.toml --locked --release --bins
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          suffix = ".exe" if os.environ["RUNNER_OS"] == "Windows" else ""
+          rows = ["| Binary | Before (bytes) | After (bytes) | Delta (bytes) |", "| --- | ---: | ---: | ---: |"]
+          for name in ("diypets", "diypets-settings", "diypets-creator"):
+              before = (Path("size-baseline") / (name + suffix)).stat().st_size
+              after = (Path("size-target/release") / (name + suffix)).stat().st_size
+              rows.append(f"| {name} | {before} | {after} | {after-before:+} |")
+          report = "\n".join(rows)
+          print(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(report + "\n")
+          PY
+
+  prerelease-lockfile:
+    name: Verify targeted pre-release lockfile resolution
+    if: github.event_name == 'pull_request' && github.head_ref == 'fix/v0.4.2-prerelease'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Independently resolve targeted advisory updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd baseline
+          if grep -q 'version = "1.1.5"' Cargo.lock; then
+            cargo update -p rustix@1.1.5 --precise 1.1.6
+          fi
+          if grep -q 'version = "1.53.1"' Cargo.lock; then
+            cargo update -p tokio@1.53.1 --precise 1.53.3
+          fi
+          python - <<'PY'
+          import tomllib
+          from pathlib import Path
+          baseline = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          candidate = tomllib.loads(Path("../candidate/Cargo.lock").read_text())["package"]
+          for name, version in (("rustix", "1.1.6"), ("tokio", "1.53.3")):
+              resolved = next(p for p in baseline if p["name"] == name and p["version"] == version)
+              committed = next(p for p in candidate if p["name"] == name and p["version"] == version)
+              assert resolved == committed, (resolved, committed)
+              print(f"Verified independently resolved {name} {version}")
+          PY

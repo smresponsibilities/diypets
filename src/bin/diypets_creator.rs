@@ -27,14 +27,9 @@ use std::time::Instant;
 
 const MAX_UNDO: usize = 35;
 
-const BUNDLED_PROTECTED: &[&str] = &[
-    "highland_cow",
-    "dog",
-    "polar_bear",
-    "goat",
-    "stegosaurus",
-    "esheep64",
-];
+fn is_reserved_pack_id(id: &str) -> bool {
+    diypets::catalog::is_builtin(id) || id == "esheep64"
+}
 
 const PALETTE: &[(u8, u8, u8)] = &[
     (28, 28, 34),
@@ -211,6 +206,10 @@ fn try_run_cli(args: &[String]) -> Option<Result<(), String>> {
     }
     if let Some(author) = flag_val("--author") {
         project.author = author;
+    }
+
+    if is_reserved_pack_id(&project.pack_id) {
+        return Some(Err(format!("Reserved built-in pack ID: {}", project.pack_id)));
     }
 
     let out_dir = flag_val("--out")
@@ -943,7 +942,7 @@ impl StudioApp {
     fn request_export(&mut self, activate: bool) {
         let id = sanitize_pack_id(&self.project.pack_id);
         self.project.pack_id = id.clone();
-        if BUNDLED_PROTECTED.contains(&id.as_str()) {
+        if is_reserved_pack_id(&id) {
             self.status_msg = Some((
                 format!("'{id}' is a bundled pet name. Choose a unique Pack ID."),
                 true,
@@ -1250,7 +1249,7 @@ impl StudioApp {
     fn export_costumes_pack(&mut self, activate: bool) {
         self.ensure_costume_init();
         let id = sanitize_pack_id(&self.project.pack_id);
-        if BUNDLED_PROTECTED.contains(&id.as_str()) {
+        if is_reserved_pack_id(&id) {
             self.status_msg = Some((
                 format!("'{id}' is reserved. Pick a unique Pack ID in Draw/Export."),
                 true,
@@ -2104,7 +2103,7 @@ impl StudioApp {
         }
 
         let id = sanitize_pack_id(&self.sheet_name);
-        if BUNDLED_PROTECTED.contains(&id.as_str()) {
+        if is_reserved_pack_id(&id) {
             self.status_msg = Some((format!("'{id}' is reserved. Pick a unique pet name."), true));
             return;
         }

@@ -44,7 +44,9 @@ for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
     shasum -a 256 "$archive" > "$archive.sha256"
   fi
   export DIYPETS_INSTALL_DIR="$tmp/install $target"
-  bash "$root/install.sh"
+  output="$(bash "$root/install.sh")"
+  printf '%s\n' "$output"
+  grep -Fxq "SHA-256 verification passed" <<< "$output"
   for bin in diypets diypets-settings diypets-creator; do
     test "$("$DIYPETS_INSTALL_DIR/$bin")" = fixture
   done
