@@ -1,6 +1,22 @@
 # Changelog
 
-## [0.4.1] - Unreleased
+## [0.4.3] - 2026-12-04
+
+> Supersedes the pre-PR14 `v0.4.2` GitHub tag/release (2026-12-03) — that tag predates the offline-packs merge and was never published to crates.io; v0.4.3 is the consolidated release after PR #14. The old `v0.4.2` release stays untouched for immutability.
+
+### Added
+- **Offline built-in mascots (PR #14):** the runner now embeds all 5 `made_by_sm` packs as gz-compressed XML payloads at build time (`build.rs` + `flate2`), so `dog`, `goat`, `highland_cow`, `polar_bear`, and `stegosaurus` open with zero download even on a fresh offline machine. `diypets`, `diypets-settings`, and `diypets-creator` gain a `--check-builtins` diagnostic; the creator's reserved-ID guard is now driven by the embedded catalog.
+- **Locked, audited dependency builds (PR #14):** CI enforces `--locked` resolution, the `rustix`/`tokio` dependency edge was patched, and release-size benchmarks are opt-in.
+- **MCP marketplace identity:** `mcp-name` metadata and marketplace logos (incl. Cline). The stdio manifest exposes 8 tools: `launch_app`, `react_pet`, `say`, `create_pet_from_svg`, `drop_ball`, `spawn_pet`, `set_follow_cursor`, `list_herd`.
+- **Installer hardening (PR #12):** PowerShell 5.1 compatibility, locked-upgrade and headless-launch fixes, archive-layout and checksum-rejection installer tests.
+
+### Fixed
+- Windows install command rendering on crates.io (0.4.1 publish artifact; main README was already corrected).
+
+### Docs
+- Isolated visual rig comparison laboratory (29 renderers) and contributor-onboarding refresh.
+
+## [0.4.1] - 2026-11-23
 
 ### Fixed
 - Fix Linux Clippy errors in platform-specific code.

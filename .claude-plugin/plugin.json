@@ -1,6 +1,6 @@
 {
   "name": "diypets",
-  "version": "0.4.1",
+  "version": "0.4.3",
   "description": "Lightweight (~7.8 MB RAM) Rust desktop mascot engine with SVG pet generator MCP tool and 1-click Claude Code / Cursor hooks.",
   "author": {
     "name": "Shivam Mahajan",

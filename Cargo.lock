@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "diypets"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64",
  "eframe",
