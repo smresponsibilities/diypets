@@ -5,6 +5,7 @@
 - [Product and browser playground](https://shivammahajan.com/diypets/)
 - [Windows setup](https://shivammahajan.com/diypets/desktop-pets-for-windows/)
 - [Claude Code setup](https://shivammahajan.com/diypets/claude-code-desktop-pet/)
+- [Make your own desktop pet](https://shivammahajan.com/diypets/make-your-own-desktop-pet/)
 - [Browser GIF maker](https://shivammahajan.com/diypets/#gif-maker)
 - [Source and instructions](https://github.com/smresponsibilities/diypets)
 - [Latest release](https://github.com/smresponsibilities/diypets/releases/latest)
