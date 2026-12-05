@@ -1,42 +1,28 @@
 # DIYPets
 
-> Lightweight (~7.8 MB RAM) cross-platform desktop mascot engine in pure Rust with Multi-Pet Herd Mode, built-in 2D/SVG Studio, and native MCP server for Claude Code and Cursor.
+> Free, open-source desktop pets for Windows, macOS and Linux, written in Rust. Up to eight pets, a 2D/SVG creator studio and local MCP controls.
 
-- **Website**: https://shivammahajan.com/diypets/
-- **Repository**: https://github.com/smresponsibilities/diypets
-- **Crates.io**: https://crates.io/crates/diypets
-- **License**: MIT OR Apache-2.0
+- [Product and browser playground](https://shivammahajan.com/diypets/)
+- [Windows setup](https://shivammahajan.com/diypets/desktop-pets-for-windows/)
+- [Claude Code setup](https://shivammahajan.com/diypets/claude-code-desktop-pet/)
+- [Make your own desktop pet](https://shivammahajan.com/diypets/make-your-own-desktop-pet/)
+- [Browser GIF maker](https://shivammahajan.com/diypets/#gif-maker)
+- [Source and instructions](https://github.com/smresponsibilities/diypets)
+- [Latest release](https://github.com/smresponsibilities/diypets/releases/latest)
+- [Crates.io](https://crates.io/crates/diypets)
 
-## Quick Install
+## Install
 
-```bash
-# Cargo
-cargo install diypets
+Download the appropriate release archive for Windows x64, Linux x86-64 or macOS Apple Silicon. Extract the complete archive. Other architectures may require a source build.
 
-# Precompiled binary (instant, no build)
-cargo binstall diypets
+From source: `cargo install diypets`.
 
-# Windows (Winget)
-winget install smresponsibilities.diypets
+Scoop: `scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket`, then `scoop install diypets`.
+Homebrew: `brew tap smresponsibilities/diypets`, then `brew install diypets`.
+WinGet submission is pending upstream approval; do not advertise it as available.
 
-# Windows (Scoop)
-scoop bucket add smresponsibilities https://github.com/smresponsibilities/scoop-bucket
-scoop install diypets
+## MCP
 
-# macOS & Linux (Homebrew)
-brew install smresponsibilities/tap/diypets
-```
+Run `diypets mcp` for stdio. Tools documented in the repository: `launch_app`, `say`, `react_pet`, `create_pet_from_svg`, `spawn_pet`, `drop_ball`, `set_follow_cursor`, `list_herd`. Desktop reactions require a running desktop app. Install Claude Code hooks with `diypets hooks install claude-code`.
 
-## Key Capabilities
-
-1. **Ultra-Low Memory Footprint**: Pure Rust using `winit` and `softbuffer` on OS transparent window framebuffers (`WS_EX_LAYERED` on Windows, Wayland/X11 on Linux, Cocoa on macOS). Idles at ~7.8 MB RAM and < 0.2% CPU.
-2. **Coding Agent Hooks**: 1-click installation for Claude Code and Cursor (`diypets hooks install claude-code`). Mascots react to test suites, git commits, and agent completions.
-3. **Model Context Protocol (MCP)**: Native stdio and HTTP MCP server (`diypets mcp`) exposing:
-   - `pet_say`: Display speech balloons above mascots.
-   - `pet_react`: Trigger emotions (happy, sleep, celebrate, alert).
-   - `pet_spawn`: Spawn additional animal species into the herd.
-   - `pet_drop_ball`: Drop interactive physics balls for pets to chase.
-   - `pet_set_follow_cursor`: Enable or disable cursor tracking.
-   - `pet_status`: Return coordinates, current state, and herd count.
-4. **Pet Creator Studio (`diypets-creator`)**: Built-in 2D/SVG pixel rigging studio with geodesic skinning, RotSprite limb rotation, and lossless animated GIF exporter.
-5. **Multi-Pet Herds & Window Topology**: Mascots walk on active OS window titlebars, climb borders, and interact as herds.
+License: MIT OR Apache-2.0. Browser demos do not require native installation.
