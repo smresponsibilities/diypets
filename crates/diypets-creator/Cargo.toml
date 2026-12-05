@@ -1,0 +1,19 @@
+[package]
+name = "diypets-creator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = []
+ai-onnx = ["dep:diypets-ai-runtime", "dep:anyhow", "dep:image", "dep:serde_json", "dep:clap"]
+cuda = ["ai-onnx", "diypets-ai-runtime/cuda"]
+directml = ["ai-onnx", "diypets-ai-runtime/directml"]
+coreml = ["ai-onnx", "diypets-ai-runtime/coreml"]
+
+[dependencies]
+diypets-ai-runtime = { path = "../diypets-ai-runtime", optional = true }
+anyhow = { version = "1", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+serde_json = { version = "1", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
