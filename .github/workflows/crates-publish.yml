@@ -72,6 +72,30 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
       - name: Validate source package without credentials
         run: cargo publish --locked --dry-run
+      - name: Install exact packaged crate and verify rendered desktop before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          archive="target/package/diypets-$version.crate"
+          test -s "$archive"
+          mkdir -p "$RUNNER_TEMP/packaged-crate"
+          tar -xf "$archive" -C "$RUNNER_TEMP/packaged-crate"
+          root="$RUNNER_TEMP/crate-installed"
+          cargo install --locked --path "$RUNNER_TEMP/packaged-crate/diypets-$version" --root "$root" --target-dir "$GITHUB_WORKSPACE/target"
+          trap 'cargo uninstall --root "$root" diypets' EXIT
+          "$root/bin/diypets" --version
+          "$root/bin/diypets" --check-builtins
+          "$root/bin/diypets-settings" --check-builtins
+          bash scripts/with_ci_desktop.sh /usr/bin/python3 scripts/capture_unix_desktop.py --app diypets --bin-dir "$root/bin" --out "$RUNNER_TEMP/crate-publication-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crates-io-publication-desktop
+          path: ${{ runner.temp }}/crate-publication-evidence
+          if-no-files-found: error
   publish:
     needs: [discover, preflight]
     if: github.repository == 'smresponsibilities/diypets' && needs.discover.outputs.publish == 'true' && vars.CRATES_AUTO_PUBLISH == 'true' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish))
