@@ -23,7 +23,7 @@ permissions:
   contents: read
 concurrency:
   group: crates-publication-${{ github.event_name == 'pull_request' && github.ref || 'stable' }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   discover:

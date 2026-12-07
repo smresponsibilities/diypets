@@ -4,6 +4,9 @@ on:
     paths:
       - Cargo.toml
       - .github/workflows/resolve-renderer-lock.yml
+concurrency:
+  group: diypets-renderer-lock-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

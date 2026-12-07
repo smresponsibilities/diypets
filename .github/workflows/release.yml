@@ -9,6 +9,11 @@ on:
     paths:
       - ".github/workflows/release.yml"
 
+# Cancel only superseded PR candidates; never cancel a tagged release.
+concurrency:
+  group: diypets-release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
