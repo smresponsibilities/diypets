@@ -209,7 +209,10 @@ fn try_run_cli(args: &[String]) -> Option<Result<(), String>> {
     }
 
     if is_reserved_pack_id(&project.pack_id) {
-        return Some(Err(format!("Reserved built-in pack ID: {}", project.pack_id)));
+        return Some(Err(format!(
+            "Reserved built-in pack ID: {}",
+            project.pack_id
+        )));
     }
 
     let out_dir = flag_val("--out")

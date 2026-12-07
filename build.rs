@@ -10,8 +10,11 @@ fn main() {
         let data = fs::read(&source).expect("read bundled pet XML");
         let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
         encoder.write_all(&data).expect("compress bundled XML");
-        fs::write(out.join(format!("{id}.xml.gz")), encoder.finish().expect("finish compression"))
-            .expect("write compressed bundled XML");
+        fs::write(
+            out.join(format!("{id}.xml.gz")),
+            encoder.finish().expect("finish compression"),
+        )
+        .expect("write compressed bundled XML");
     }
     println!("cargo:rerun-if-changed=.git/HEAD");
     let git_hash = Command::new("git")

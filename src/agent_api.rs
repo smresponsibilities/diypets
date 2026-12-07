@@ -144,7 +144,8 @@ fn http_rate_limited() -> String {
 }
 
 fn split_http(raw: &str) -> Option<(&str, &str)> {
-    raw.split_once("\r\n\r\n").or_else(|| raw.split_once("\n\n"))
+    raw.split_once("\r\n\r\n")
+        .or_else(|| raw.split_once("\n\n"))
 }
 
 fn header_value<'a>(headers: &'a str, name: &str) -> Result<Option<&'a str>, ()> {
@@ -169,7 +170,9 @@ fn valid_loopback_authority(authority: &str, require_port: bool) -> bool {
         let Some((address, suffix)) = rest.split_once(']') else {
             return false;
         };
-        if address != "::1" { return false; }
+        if address != "::1" {
+            return false;
+        }
         if suffix.is_empty() {
             ("[::1]", None)
         } else if let Some(p) = suffix.strip_prefix(':') {
@@ -186,8 +189,11 @@ fn valid_loopback_authority(authority: &str, require_port: bool) -> bool {
         return false;
     }
     match port {
-        Some(p) => !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())
-            && p.parse::<u16>().ok() == Some(DEFAULT_PORT),
+        Some(p) => {
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().ok() == Some(DEFAULT_PORT)
+        }
         None => !require_port,
     }
 }
@@ -195,7 +201,8 @@ fn valid_loopback_authority(authority: &str, require_port: bool) -> bool {
 fn valid_origin(origin: Option<&str>) -> bool {
     match origin {
         None => true,
-        Some(value) => value.strip_prefix("http://")
+        Some(value) => value
+            .strip_prefix("http://")
             .or_else(|| value.strip_prefix("https://"))
             .is_some_and(|authority| valid_loopback_authority(authority, true)),
     }
@@ -221,11 +228,17 @@ fn content_length(headers: &str) -> Result<Option<usize>, ()> {
 }
 
 fn too_large() -> String {
-    http_json("413 Payload Too Large", r#"{"ok":false,"error":"request exceeds size limit"}"#)
+    http_json(
+        "413 Payload Too Large",
+        r#"{"ok":false,"error":"request exceeds size limit"}"#,
+    )
 }
 
 fn bad_http() -> String {
-    http_json("400 Bad Request", r#"{"ok":false,"error":"invalid HTTP request framing"}"#)
+    http_json(
+        "400 Bad Request",
+        r#"{"ok":false,"error":"invalid HTTP request framing"}"#,
+    )
 }
 
 fn dispatch_command(tx: &Sender<AgentCommand>, cmd: AgentCommand) -> Result<(), String> {
@@ -244,21 +257,36 @@ pub fn handle_http_request_with_herd(
     tx: &Sender<AgentCommand>,
     active_herd: &[String],
 ) -> String {
-    if raw.len() > request_limit(raw) { return too_large(); }
-    let Some((headers, body)) = split_http(raw) else { return bad_http(); };
-    if headers.len() > MAX_HTTP_REQUEST_BYTES { return too_large(); }
+    if raw.len() > request_limit(raw) {
+        return too_large();
+    }
+    let Some((headers, body)) = split_http(raw) else {
+        return bad_http();
+    };
+    if headers.len() > MAX_HTTP_REQUEST_BYTES {
+        return too_large();
+    }
     let mut parts = headers.lines().next().unwrap_or("").split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/");
     if !matches!(parts.next(), Some("HTTP/1.1" | "HTTP/1.0")) || parts.next().is_some() {
         return bad_http();
     }
-    let Ok(host) = header_value(headers, "Host") else { return bad_http(); };
-    let Ok(origin) = header_value(headers, "Origin") else { return bad_http(); };
+    let Ok(host) = header_value(headers, "Host") else {
+        return bad_http();
+    };
+    let Ok(origin) = header_value(headers, "Origin") else {
+        return bad_http();
+    };
     if !host.is_some_and(|h| valid_loopback_authority(h, false)) || !valid_origin(origin) {
-        return http_json("403 Forbidden", r#"{"ok":false,"error":"untrusted Host or Origin"}"#);
+        return http_json(
+            "403 Forbidden",
+            r#"{"ok":false,"error":"untrusted Host or Origin"}"#,
+        );
     }
-    if !matches!(header_value(headers, "Transfer-Encoding"), Ok(None)) { return bad_http(); }
+    if !matches!(header_value(headers, "Transfer-Encoding"), Ok(None)) {
+        return bad_http();
+    }
     match content_length(headers) {
         Ok(Some(n)) if n > request_limit(headers) => return too_large(),
         Ok(Some(n)) if n == body.len() => {}
@@ -266,12 +294,16 @@ pub fn handle_http_request_with_herd(
         _ => return bad_http(),
     }
     if raw.len() > MAX_HTTP_REQUEST_BYTES {
-        let is_svg = serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v|
+        let is_svg = serde_json::from_str::<serde_json::Value>(body).is_ok_and(|v| {
             v.get("method").and_then(|x| x.as_str()) == Some("tools/call")
                 && v.pointer("/params/name").and_then(|x| x.as_str()) == Some("create_pet_from_svg")
-                && v.pointer("/params/arguments/svg").and_then(|x| x.as_str()).is_some()
-        );
-        if !is_svg { return too_large(); }
+                && v.pointer("/params/arguments/svg")
+                    .and_then(|x| x.as_str())
+                    .is_some()
+        });
+        if !is_svg {
+            return too_large();
+        }
     }
     let body = body.trim();
 
@@ -659,15 +691,22 @@ fn read_bounded_http_request(stream: &mut TcpStream) -> ReadRequestOutcome {
                     return ReadRequestOutcome::TooLarge;
                 }
                 buf.extend_from_slice(&chunk[..n]);
-                let separator = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| (i, 4))
+                let separator = buf
+                    .windows(4)
+                    .position(|w| w == b"\r\n\r\n")
+                    .map(|i| (i, 4))
                     .or_else(|| buf.windows(2).position(|w| w == b"\n\n").map(|i| (i, 2)));
                 if let Some((end, separator_len)) = separator {
-                    if end > MAX_HTTP_REQUEST_BYTES { return ReadRequestOutcome::TooLarge; }
+                    if end > MAX_HTTP_REQUEST_BYTES {
+                        return ReadRequestOutcome::TooLarge;
+                    }
                     let Ok(headers) = std::str::from_utf8(&buf[..end]) else {
                         return ReadRequestOutcome::Invalid;
                     };
                     let limit = request_limit(headers);
-                    if buf.len() > limit { return ReadRequestOutcome::TooLarge; }
+                    if buf.len() > limit {
+                        return ReadRequestOutcome::TooLarge;
+                    }
                     let length = match content_length(headers) {
                         Ok(Some(n)) => n,
                         Ok(None) if headers.starts_with("GET ") => 0,
@@ -676,8 +715,12 @@ fn read_bounded_http_request(stream: &mut TcpStream) -> ReadRequestOutcome {
                     let Some(total) = (end + separator_len).checked_add(length) else {
                         return ReadRequestOutcome::TooLarge;
                     };
-                    if total > limit { return ReadRequestOutcome::TooLarge; }
-                    if buf.len() > total { return ReadRequestOutcome::Invalid; }
+                    if total > limit {
+                        return ReadRequestOutcome::TooLarge;
+                    }
+                    if buf.len() > total {
+                        return ReadRequestOutcome::Invalid;
+                    }
                     if buf.len() == total {
                         return match String::from_utf8(buf) {
                             Ok(request) => ReadRequestOutcome::Ok(request),
@@ -691,7 +734,11 @@ fn read_bounded_http_request(stream: &mut TcpStream) -> ReadRequestOutcome {
             Err(_) => break,
         }
     }
-    if buf.is_empty() { ReadRequestOutcome::Empty } else { ReadRequestOutcome::Invalid }
+    if buf.is_empty() {
+        ReadRequestOutcome::Empty
+    } else {
+        ReadRequestOutcome::Invalid
+    }
 }
 
 pub fn start_local_server(tx: Sender<AgentCommand>, shared_herd: SharedHerd) {
@@ -1052,13 +1099,19 @@ pub fn process_stdio_mcp_line(line: &str) -> Option<String> {
         )
         .is_ok()
         {
-            ("DIYPets desktop app is already running on 127.0.0.1:3721.".to_string(), false)
+            (
+                "DIYPets desktop app is already running on 127.0.0.1:3721.".to_string(),
+                false,
+            )
         } else if cfg!(target_os = "linux")
-            && ["DISPLAY", "WAYLAND_DISPLAY"].iter().all(|key| {
-                std::env::var_os(key).is_none_or(|value| value.is_empty())
-            })
+            && ["DISPLAY", "WAYLAND_DISPLAY"]
+                .iter()
+                .all(|key| std::env::var_os(key).is_none_or(|value| value.is_empty()))
         {
-            ("DIYPets cannot launch a desktop app without a display session.".to_string(), true)
+            (
+                "DIYPets cannot launch a desktop app without a display session.".to_string(),
+                true,
+            )
         } else if let Ok(exe) = std::env::current_exe() {
             let mut cmd = std::process::Command::new(exe);
             if let Some(p) = pet {
@@ -1068,11 +1121,17 @@ pub fn process_stdio_mcp_line(line: &str) -> Option<String> {
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             match cmd.spawn() {
-                Ok(child) => (format!("Started DIYPets desktop process (pid {}).", child.id()), false),
+                Ok(child) => (
+                    format!("Started DIYPets desktop process (pid {}).", child.id()),
+                    false,
+                ),
                 Err(e) => (format!("Failed to launch DIYPets desktop app: {}", e), true),
             }
         } else {
-            ("Could not resolve current diypets binary path.".to_string(), true)
+            (
+                "Could not resolve current diypets binary path.".to_string(),
+                true,
+            )
         };
         return Some(
             serde_json::json!({
@@ -1341,30 +1400,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&pack_dir);
     }
 
-
     #[test]
     fn http_rejects_untrusted_and_duplicate_headers() {
         let (tx, rx) = mpsc::channel();
         let good = framed("POST /react HTTP/1.1\r\n\r\n{\"mood\":\"happy\"}");
-        for host in ["localhost.evil.test", "127.0.0.1.evil.test", "evil.test", "127.0.0.1:9999", "localhost@evil.test", ""] {
+        for host in [
+            "localhost.evil.test",
+            "127.0.0.1.evil.test",
+            "evil.test",
+            "127.0.0.1:9999",
+            "localhost@evil.test",
+            "",
+        ] {
             let bad = good.replace("localhost:3721", host);
-            assert!(handle_http_request(&bad, &tx).starts_with("HTTP/1.1 403"), "{host}");
+            assert!(
+                handle_http_request(&bad, &tx).starts_with("HTTP/1.1 403"),
+                "{host}"
+            );
         }
-        for origin in ["null", "https://evil.test", "http://localhost:3000", "http://localhost:3721/path"] {
-            let bad = good.replace("Content-Length:", &format!("Origin: {origin}\r\nContent-Length:"));
-            assert!(handle_http_request(&bad, &tx).starts_with("HTTP/1.1 403"), "{origin}");
+        for origin in [
+            "null",
+            "https://evil.test",
+            "http://localhost:3000",
+            "http://localhost:3721/path",
+        ] {
+            let bad = good.replace(
+                "Content-Length:",
+                &format!("Origin: {origin}\r\nContent-Length:"),
+            );
+            assert!(
+                handle_http_request(&bad, &tx).starts_with("HTTP/1.1 403"),
+                "{origin}"
+            );
         }
         let duplicate = good.replace("Content-Length:", "Host: evil.test\r\nContent-Length:");
         assert!(handle_http_request(&duplicate, &tx).starts_with("HTTP/1.1 400"));
-        let duplicate_length = good.replace("Content-Length:", "Content-Length: 0\r\nContent-Length:");
+        let duplicate_length =
+            good.replace("Content-Length:", "Content-Length: 0\r\nContent-Length:");
         assert!(handle_http_request(&duplicate_length, &tx).starts_with("HTTP/1.1 400"));
         let missing = good.replace("Host: localhost:3721\r\n", "");
         assert!(handle_http_request(&missing, &tx).starts_with("HTTP/1.1 403"));
         assert!(handle_http_request(&format!("{good}junk"), &tx).starts_with("HTTP/1.1 400"));
-        let chunked = good.replace("Content-Length:", "Transfer-Encoding: chunked\r\nContent-Length:");
+        let chunked = good.replace(
+            "Content-Length:",
+            "Transfer-Encoding: chunked\r\nContent-Length:",
+        );
         assert!(handle_http_request(&chunked, &tx).starts_with("HTTP/1.1 400"));
         assert!(rx.try_recv().is_err());
-        let local = good.replace("Content-Length:", "Origin: http://localhost:3721\r\nContent-Length:");
+        let local = good.replace(
+            "Content-Length:",
+            "Origin: http://localhost:3721\r\nContent-Length:",
+        );
         assert!(handle_http_request(&local, &tx).starts_with("HTTP/1.1 200"));
         assert!(rx.try_recv().is_ok());
     }
@@ -1372,9 +1458,14 @@ mod tests {
     #[test]
     fn http_large_svg_envelope_and_ordinary_limits() {
         let (tx, rx) = mpsc::channel();
-        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><!--{}--><g id="body"><ellipse cx="64" cy="70" rx="28" ry="20" fill="red"/></g><g id="face"><circle cx="48" cy="64" r="4" fill="black"/></g></svg>"#, "x".repeat(10_000));
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><!--{}--><g id="body"><ellipse cx="64" cy="70" rx="28" ry="20" fill="red"/></g><g id="face"><circle cx="48" cy="64" r="4" fill="black"/></g></svg>"#,
+            "x".repeat(10_000)
+        );
         let pack_id = format!("test_http_svg_{}", std::process::id());
-        let call = |svg: &str| serde_json::json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_pet_from_svg","arguments":{"svg":svg,"name":"Test MCP SVG","pack_id":pack_id,"archetype":"crawler","spawn":true}}}).to_string();
+        let call = |svg: &str| {
+            serde_json::json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_pet_from_svg","arguments":{"svg":svg,"name":"Test MCP SVG","pack_id":pack_id,"archetype":"crawler","spawn":true}}}).to_string()
+        };
         let body = call(&svg);
         let raw = framed(&format!("POST /mcp HTTP/1.1\r\n\r\n{body}"));
         assert!(raw.len() > MAX_HTTP_REQUEST_BYTES);
@@ -1391,7 +1482,10 @@ mod tests {
         assert!(response.contains("Inline SVG exceeds"), "{response}");
         assert!(rx.try_recv().is_err());
         let ordinary = serde_json::json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"say","arguments":{"text":"x".repeat(10_000)}}}).to_string();
-        assert!(test_http(&format!("POST /mcp HTTP/1.1\r\n\r\n{ordinary}"), &tx).starts_with("HTTP/1.1 413"));
+        assert!(
+            test_http(&format!("POST /mcp HTTP/1.1\r\n\r\n{ordinary}"), &tx)
+                .starts_with("HTTP/1.1 413")
+        );
     }
 
     #[test]
@@ -1408,7 +1502,9 @@ mod tests {
             }
         });
         let (mut server, _) = listener.accept().unwrap();
-        server.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
         match read_bounded_http_request(&mut server) {
             ReadRequestOutcome::Ok(actual) => assert_eq!(actual, expected),
             _ => panic!("large UTF-8 request was not read completely"),

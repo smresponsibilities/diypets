@@ -10,8 +10,8 @@ use diypets::catalog::{
 use diypets::deskpet_xml::DeskpetPack;
 use diypets::settings::{
     MAX_ACTIVE_PETS, PET_SIZE_MAX, PET_SIZE_MIN, Settings, WALK_SPEED_MAX, WALK_SPEED_MIN,
-    catalog_icons_dir, find_pack_icon, pack_search_dirs, resolve_project_root,
-    sibling_binary, thumb_cache_dir, user_packs_dir,
+    catalog_icons_dir, find_pack_icon, pack_search_dirs, resolve_project_root, sibling_binary,
+    thumb_cache_dir, user_packs_dir,
 };
 use diypets::studio_model::Archetype;
 use diypets::svg_import::import_svg_to_project;
@@ -1514,7 +1514,10 @@ fn main() -> Result<(), eframe::Error> {
         for id in diypets::catalog::BUILTIN_IDS {
             let entry = catalog.iter().find(|e| e.id == *id && e.is_made_by_sm());
             let icon = load_best_thumbnail(id, None, entry, &thumb_cache_dir());
-            if entry.is_none() || !is_pack_installed(id) || icon.is_none_or(|i| !seen.insert(i.into_raw())) {
+            if entry.is_none()
+                || !is_pack_installed(id)
+                || icon.is_none_or(|i| !seen.insert(i.into_raw()))
+            {
                 eprintln!("Missing or duplicate built-in metadata/thumbnail: {id}");
                 std::process::exit(1);
             }

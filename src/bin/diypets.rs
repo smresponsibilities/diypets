@@ -150,7 +150,9 @@ fn load_pack(pack_id: &str) -> DeskpetPack {
         Ok(pack) => pack,
         Err(err) => {
             logging::warn(&format!("{err}; using Highland Cow"));
-            embedded_pack("highland_cow").expect("valid embedded XML").expect("embedded Highland Cow")
+            embedded_pack("highland_cow")
+                .expect("valid embedded XML")
+                .expect("embedded Highland Cow")
         }
     }
 }
@@ -1663,7 +1665,10 @@ impl ApplicationHandler for DeskpetApp {
 
             let menu = Menu::new();
             let add_pet = Submenu::new("Add Pet to Herd (+1)", true);
-            let mut installed_ids: Vec<String> = diypets::catalog::BUILTIN_IDS.iter().map(|id| (*id).to_string()).collect();
+            let mut installed_ids: Vec<String> = diypets::catalog::BUILTIN_IDS
+                .iter()
+                .map(|id| (*id).to_string())
+                .collect();
             for dir in pack_search_dirs() {
                 if let Ok(entries) = std::fs::read_dir(dir) {
                     for e in entries.flatten() {
