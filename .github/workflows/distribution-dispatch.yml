@@ -1,0 +1,72 @@
+name: Notify distribution repositories
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '11 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dispatch:
+        description: Send release notification to packaging repositories
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/distribution-dispatch.yml'
+permissions:
+  contents: read
+concurrency:
+  group: distribution-dispatch
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
+            echo "PR dry run: no credential or dispatch"
+            exit 0
+          fi
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json
+          fi
+          python3 - <<'PY'
+          import json, os, re
+          d = json.load(open("release.json"))
+          if d["draft"] or d["prerelease"] or not d["published_at"]:
+              raise SystemExit("Not a published stable release")
+          if not re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", d["tag_name"]):
+              raise SystemExit("Invalid stable tag")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("version=" + d["tag_name"][1:] + "\n")
+          PY
+  notify:
+    needs: discover
+    if: github.repository == 'smresponsibilities/diypets' && needs.discover.outputs.version != '' && vars.DISTRIBUTION_DISPATCH_ENABLED == 'true' && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.dispatch))
+    runs-on: ubuntu-24.04
+    environment: distribution-dispatch
+    steps:
+      - name: Dispatch to fixed owned repositories
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DISTRIBUTION_DISPATCH_TOKEN }}
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          for repo in homebrew-tap diypets-bucket; do
+            jq -n --arg version "$VERSION" '{event_type:"diypets-stable-release",client_payload:{version:$version}}' |
+              gh api --method POST "repos/smresponsibilities/$repo/dispatches" --input -
+          done

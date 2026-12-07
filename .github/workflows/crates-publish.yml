@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          ref: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.sha || 'main' }}
           fetch-depth: 0
           persist-credentials: false
       - run: python3 scripts/test_discover_crate_release.py
