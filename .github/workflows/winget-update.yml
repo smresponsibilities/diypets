@@ -36,11 +36,17 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.prepare.outputs.version }}
+      source_sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
           persist-credentials: false
+      - name: Record exact automation revision
+        id: source
+        shell: pwsh
+        run: |
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -53,7 +59,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Prepare verified manifests from published release
         id: prepare
-        if: github.event_name != 'pull_request' && (github.event_name != 'release' || !github.event.release.prerelease)
+        if: github.event_name != 'release' || !github.event.release.prerelease
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,7 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ needs.preflight.outputs.source_sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
