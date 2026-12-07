@@ -136,45 +136,66 @@ def main():
                 time.sleep(3)
                 if daemon.poll() is not None:
                     raise RuntimeError(f"Clickless runtime exited {daemon.returncode}")
+            failures = []
             for name, title_pattern, args in plan:
-                before = grab(a.out / f"{name}-before.png", mac)
-                exe = a.bin_dir / name
-                if not exe.is_file() or not os.access(exe, os.X_OK):
-                    raise RuntimeError(f"Missing installed executable {exe}")
-                with (a.out/f"{name}-stdout.txt").open("wb") as stdout, (a.out/f"{name}-stderr.txt").open("wb") as stderr:
-                    # Preserve the invoked path (including Nix/Homebrew wrappers).
-                    proc = subprocess.Popen([str(exe.absolute()), *args], cwd=tmp, stdout=stdout, stderr=stderr, start_new_session=True)
-                    children.append(proc)
-                    deadline = time.monotonic() + 45
-                    while time.monotonic() < deadline:
-                        if proc.poll() is not None:
-                            raise RuntimeError(f"{name} exited before GUI capture: {proc.returncode}")
-                        for wid, title, bounds in visible_windows(proc.pid, mac, helper):
-                            if not re.search(title_pattern, title, re.I):
+                proc = None
+                try:
+                    before = grab(a.out / f"{name}-before.png", mac)
+                    exe = a.bin_dir / name
+                    if not exe.is_file() or not os.access(exe, os.X_OK):
+                        raise RuntimeError(f"Missing installed executable {exe}")
+                    with (a.out/f"{name}-stdout.txt").open("wb") as stdout, (a.out/f"{name}-stderr.txt").open("wb") as stderr:
+                        # Preserve the invoked path (including Nix/Homebrew wrappers).
+                        proc = subprocess.Popen([str(exe.absolute()), *args], cwd=tmp, stdout=stdout, stderr=stderr, start_new_session=True)
+                        children.append(proc)
+                        deadline = time.monotonic() + 45
+                        while time.monotonic() < deadline:
+                            if proc.poll() is not None:
+                                raise RuntimeError(f"{name} exited before GUI capture: {proc.returncode}")
+                            for wid, title, bounds in visible_windows(proc.pid, mac, helper):
+                                if not re.search(title_pattern, title, re.I):
+                                    continue
+                                shot = grab(a.out / f"{name}-desktop.png", mac)
+                                n, box = changed(before, shot, bounds)
+                                if n < 48:
+                                    continue
+                                shot.crop(box).save(a.out/f"{name}-window.png")
+                                report["captures"].append({"binary": name, "pid": proc.pid, "title": title,
+                                                           "window": wid, "bounds": bounds, "changed_pixels": n})
+                                print(f"Captured {name}: {n} changed pixels, PID {proc.pid}")
+                                break
+                            else:
+                                time.sleep(0.5)
                                 continue
-                            shot = grab(a.out / f"{name}-desktop.png", mac)
-                            n, box = changed(before, shot, bounds)
-                            if n < 48:
-                                continue
-                            shot.crop(box).save(a.out/f"{name}-window.png")
-                            report["captures"].append({"binary": name, "pid": proc.pid, "title": title,
-                                                       "window": wid, "bounds": bounds, "changed_pixels": n})
-                            print(f"Captured {name}: {n} changed pixels, PID {proc.pid}")
                             break
                         else:
-                            time.sleep(0.5)
-                            continue
-                        break
-                    else:
-                        raise RuntimeError(f"No rendered app-owned window for {name}")
-                    if proc.poll() is not None:
-                        raise RuntimeError(f"{name} exited immediately after capture")
-                    os.killpg(proc.pid, signal.SIGTERM)
+                            raise RuntimeError(f"No rendered app-owned window for {name}")
+                        if proc.poll() is not None:
+                            raise RuntimeError(f"{name} exited immediately after capture")
+                except Exception as exc:
+                    failures.append({"binary": name, "reason": str(exc)})
+                    print(f"GUI FAILED {name}: {exc}", flush=True)
                     try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                        proc.wait(timeout=5)
+                        grab(a.out / f"{name}-failure.png", mac)
+                    except Exception as capture_error:
+                        print(f"Failure screenshot unavailable: {capture_error}", flush=True)
+                finally:
+                    if proc is not None and proc.poll() is None:
+                        try:
+                            os.killpg(proc.pid, signal.SIGTERM)
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                            proc.wait(timeout=5)
+                        except ProcessLookupError:
+                            proc.wait(timeout=5)
+                    errpath = a.out / f"{name}-stderr.txt"
+                    if errpath.is_file() and errpath.stat().st_size:
+                        print(f"=== {name} stderr (last 30 lines) ===", flush=True)
+                        print("\n".join(errpath.read_text(errors="replace").splitlines()[-30:]), flush=True)
+            report["failures"] = failures
+            if failures:
+                raise RuntimeError("; ".join(f"{f['binary']}: {f['reason']}" for f in failures))
             if a.app == "clickless" and children[0].poll() is not None:
                 raise RuntimeError("Clickless runtime exited during GUI test")
             report["status"] = "passed"
