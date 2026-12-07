@@ -18,11 +18,11 @@ def accept_validation(code, output, client):
         raise ValueError("Unexpected WinGet validation result")
     seen = set()
     for line in lines[1:]:
-        match = re.fullmatch(r"Manifest Warning: The schema header URL does not match the expected pattern\. Value: # yaml-language-server: \$schema=https://aka\.ms/winget-manifest\.(installer|defaultlocale|version)\.1\.28\.0\.schema\.json Line: 1, Column: 25 File: (.+)", line)
+        match = re.fullmatch(r"Manifest Warning: The schema header URL does not match the expected pattern\. Value: # yaml-language-server: \$schema=https://aka\.ms/winget-manifest\.(installer|defaultLocale|version)\.1\.28\.0\.schema\.json Line: 1, Column: 25 File: (.+)", line)
         if not match:
             raise ValueError("Unexpected WinGet warning")
         kind, filename = match.groups()
-        expected = {v.lower(): PACKAGE + k for k, v in SCHEMA_TYPES.items()}
+        expected = {v: PACKAGE + k for k, v in SCHEMA_TYPES.items()}
         if filename != expected[kind] or filename in seen:
             raise ValueError("Unexpected or duplicate warning filename")
         seen.add(filename)

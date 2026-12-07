@@ -88,7 +88,7 @@ Installers:
 
     def test_legacy_native_warning_policy(self):
         prefix = "Manifest validation succeeded with warnings.\n"
-        warnings = [f"Manifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind.lower()}.1.28.0.schema.json Line: 1, Column: 25 File: {w.PACKAGE}{suffix}" for suffix, kind in w.SCHEMA_TYPES.items()]
+        warnings = [f"Manifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.28.0.schema.json Line: 1, Column: 25 File: {w.PACKAGE}{suffix}" for suffix, kind in w.SCHEMA_TYPES.items()]
         output = prefix + "\n".join(warnings)
         accept_validation(1, output, "v1.11.510")
         accept_validation(0, "Manifest validation succeeded.", "v1.11.510")

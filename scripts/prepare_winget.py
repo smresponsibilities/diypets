@@ -166,7 +166,7 @@ def validate_schema(directory):
         if manifest["ManifestVersion"] != SCHEMA_VERSION or manifest["ManifestType"] != kind:
             raise ValueError("Unreviewed manifest schema or type")
         # Upstream schema uses string scalars for the fields in this package.
-        if data.splitlines()[0] != ("# yaml-language-server: $schema=" + schema["$id"]):
+        if data.splitlines()[0] != ("# yaml-language-server: $schema=" + schema["$id"].replace(".defaultlocale.", ".defaultLocale.")):
             raise ValueError("Schema header does not match official frozen schema ID")
         jsonschema.Draft7Validator(schema).validate(manifest)
     print("All three manifest files passed the frozen official Microsoft JSON schemas")
@@ -248,7 +248,7 @@ def main():
         lines = content.splitlines()
         if not lines or not lines[0].startswith("# yaml-language-server: $schema="):
             raise ValueError("Missing accepted upstream schema header")
-        lines[0] = "# yaml-language-server: $schema=" + schema["$id"]
+        lines[0] = "# yaml-language-server: $schema=" + schema["$id"].replace(".defaultlocale.", ".defaultLocale.")
         (directory / name).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     validate_schema(directory)
     (args.out / "manifest-digest.txt").write_text(bundle_digest(directory) + "\n", encoding="ascii")

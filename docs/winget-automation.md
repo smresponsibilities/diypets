@@ -19,3 +19,5 @@ The exact Microsoft frozen 1.28.0 JSON schemas are validated independently. The 
 Official tools: https://github.com/microsoft/winget-create and https://learn.microsoft.com/en-us/windows/package-manager/package/repository.
 
 PR validation runs two independent Windows dry runs against v0.4.3 and compares exact manifest bytes, dependency report and bundle hashes. The PR-only fixture version must be updated when its upstream listing is accepted, or the validation mode must explicitly support an already-listed fixture. Live publication always discovers the target dynamically. Native validation allows only the exact observed warnings on WinGet v1.11.510, after the canonical header and official schema checks; it does not blanket-ignore warnings.
+
+The native v1.11.510 client treats the schema header type as case-sensitive: preserve `defaultLocale` (as in the accepted upstream manifest), even though the frozen schema $id uses lowercase `defaultlocale`. The independent schema check normalizes only that spelling and the native warning policy recognizes only the three observed headers.
