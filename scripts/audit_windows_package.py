@@ -35,8 +35,8 @@ def classify(name, bundled):
         return "bundled"
     if VC.fullmatch(name):
         return "Microsoft.VCRedist.2015+.x64"
-    if name.endswith(".dll") and (name[:-4] in SYSTEM or
-            name.startswith(("api-ms-win-", "ext-ms-win-"))):
+    if name == "winspool.drv" or (name.endswith(".dll") and (name[:-4] in SYSTEM or
+            name.startswith(("api-ms-win-", "ext-ms-win-")))):
         return "Windows OS"
     raise ValueError(f"Unclassified import: {name}")
 
