@@ -100,6 +100,15 @@ function Get-InstalledProcesses {
         $_.SessionId -eq $session -and $_.Path -and $_.Path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)
     })
 }
+$startedProcesses = New-Object 'System.Collections.Generic.List[System.Diagnostics.Process]'
+function Get-ExitStatus([System.Diagnostics.Process]$Process) {
+    try {
+        $Process.WaitForExit()
+        $code = $Process.ExitCode
+        if ($null -ne $code) { return "$code" }
+    } catch { Write-Warning "Could not recover process exit status: $_" }
+    return 'unavailable (see captured stderr)'
+}
 function Start-Installed([string]$Name, [string[]]$Arguments = @()) {
     $exe = Join-Path $InstallDir "$Name.exe"
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing installed binary $exe" }
@@ -108,6 +117,10 @@ function Start-Installed([string]$Name, [string[]]$Arguments = @()) {
         RedirectStandardError=(Join-Path $OutputDir "$Name-stderr.txt")}
     if ($Arguments.Count -gt 0) { $params.ArgumentList=$Arguments }
     $p = Start-Process @params
+    # Keep a real process handle while the child is alive. Windows PowerShell
+    # otherwise may lose ExitCode for rapidly terminating GUI applications.
+    try { $null = $p.Handle } catch { Write-Warning "Process handle unavailable for $Name (PID $($p.Id)): $_" }
+    $startedProcesses.Add($p)
     Write-Host "Launched installed $Name (PID $($p.Id))"
     return $p
 }
@@ -119,11 +132,12 @@ function Save-WindowEvidence([string]$Label,[string]$TitlePattern,[System.Drawin
         if ($ExpectedProcess) {
             $ExpectedProcess.Refresh()
             if ($ExpectedProcess.HasExited) {
-                throw "$Label exited before a rendered window appeared (exit code $($ExpectedProcess.ExitCode))"
+                throw "$Label exited before a rendered window appeared (exit code $(Get-ExitStatus $ExpectedProcess))"
             }
         }
         $owned = @(Get-InstalledProcesses | Where-Object { -not $OwnerName -or $_.ProcessName -eq $OwnerName })
         $ids = @($owned | ForEach-Object { $_.Id })
+        if ($ExpectedProcess) { $ids = @($ids | Where-Object { $_ -eq $ExpectedProcess.Id }) }
         $windows = @([DesktopEvidence]::Visible() | Where-Object {
             $_.Pid -in $ids -and $_.Title -match $TitlePattern -and $_.ClassName -ne '#32770'
         } | Sort-Object -Property @{Expression={$_.Width * $_.Height};Descending=$true})
@@ -172,7 +186,7 @@ try {
                     $child = Start-Installed $item.Name
                     Save-WindowEvidence $item.Label $item.Pattern $before $item.Focus $item.Name $child
                     $child.Refresh()
-                    if ($child.HasExited) { throw "$($item.Name) exited immediately after capture ($($child.ExitCode))" }
+                    if ($child.HasExited) { throw "$($item.Name) exited immediately after capture ($(Get-ExitStatus $child))" }
                 } catch {
                     $message = "$($item.Name): $_"
                     $launchFailures.Add($message)
@@ -193,7 +207,7 @@ try {
             $main = Start-Installed 'clickless'
             Start-Sleep -Seconds 5
             $main.Refresh()
-            if ($main.HasExited) { throw "Clickless runtime exited: $($main.ExitCode)" }
+            if ($main.HasExited) { throw "Clickless runtime exited: $(Get-ExitStatus $main)" }
             $existing = @(Get-InstalledProcesses | Where-Object ProcessName -eq 'clickless-settings')
             if ($existing.Count -eq 0) {
                 $settings = Start-Installed 'clickless-settings' @('--gpui')
@@ -217,6 +231,7 @@ try {
 } finally {
     [pscustomobject]@{ app=$App; commit=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; session=$session; display=@($screen.X,$screen.Y,$screen.Width,$screen.Height); captures=@($records.ToArray()) } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDir 'desktop-evidence.json') -Encoding UTF8
     foreach ($name in $names) { Close-Installed $name }
+    foreach ($process in $startedProcesses) { $process.Dispose() }
     if ($App -eq 'diypets') {
         $logDir = Join-Path $env:APPDATA 'diypets\logs'
         if (Test-Path -LiteralPath $logDir) {
