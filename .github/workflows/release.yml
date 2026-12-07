@@ -56,7 +56,7 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             artifact: diypets-x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
@@ -120,6 +120,34 @@ jobs:
           else
             shasum -a 256 "$tarball" > "$tarball.sha256"
           fi
+      - name: Inspect extracted Linux binaries and enforce glibc ceiling
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir abi-verify
+          tar -xzf diypets-x86_64-unknown-linux-gnu.tar.gz -C abi-verify
+          python3 scripts/audit_linux_abi.py abi-verify/diypets-x86_64-unknown-linux-gnu/{diypets,diypets-settings,diypets-creator} | tee linux-abi-report.txt
+      - name: Record extracted macOS deployment targets and library paths
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir abi-verify
+          tar -xzf diypets-aarch64-apple-darwin.tar.gz -C abi-verify
+          for name in diypets diypets-settings diypets-creator; do
+            binary="abi-verify/diypets-aarch64-apple-darwin/$name"
+            lipo "$binary" -verify_arch arm64
+            vtool -show-build "$binary"
+            otool -L "$binary"
+            otool -l "$binary"
+          done | tee macos-abi-report.txt
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Windows'
+        with:
+          name: native-abi-${{ matrix.target }}
+          path: '*-abi-report.txt'
+          if-no-files-found: error
       - name: Package diypets.skill archive
         if: runner.os == 'Linux'
         run: python3 scripts/package_skill.py
