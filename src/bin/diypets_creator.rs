@@ -4149,10 +4149,7 @@ fn main() -> eframe::Result<()> {
         }));
     }
 
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
+    let options = diypets::desktop_renderer::native_options(viewport);
     let _ = diypets::logging::init("diypets-creator");
     let result = eframe::run_native(
         "DIYPets Studio V3",

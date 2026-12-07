@@ -20,3 +20,4 @@ pub mod studio_model;
 pub mod svg_import;
 pub mod ui_theme;
 pub mod ui_toast;
+pub mod desktop_renderer;

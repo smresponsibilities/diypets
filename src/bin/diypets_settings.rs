@@ -1535,10 +1535,7 @@ fn main() -> Result<(), eframe::Error> {
         viewport = viewport.with_icon(icon);
     }
 
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
+    let options = diypets::desktop_renderer::native_options(viewport);
     let _ = diypets::logging::init("diypets-settings");
     let result = eframe::run_native(
         "DIYPets Settings",

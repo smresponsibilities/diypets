@@ -183,8 +183,34 @@ jobs:
           path: dist/diypets.skill
           if-no-files-found: error
 
+  crate-preflight:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native development dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify crates.io package contents and publish dry run
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo package --locked --list | tee crate-files.txt
+          cargo publish --locked --dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crates-io-dry-run
+          path: |
+            crate-files.txt
+            target/package/*.crate
+          if-no-files-found: error
+
   assemble:
-    needs: build
+    needs: [build, crate-preflight]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
