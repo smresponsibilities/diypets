@@ -141,6 +141,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sha256sum --check diypets-x86_64-unknown-linux-gnu.tar.gz.sha256
           mkdir abi-verify
           tar -xzf diypets-x86_64-unknown-linux-gnu.tar.gz -C abi-verify
           python3 scripts/audit_linux_abi.py abi-verify/diypets-x86_64-unknown-linux-gnu/{diypets,diypets-settings,diypets-creator} | tee linux-abi-report.txt
@@ -149,6 +150,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          shasum -a 256 -c diypets-aarch64-apple-darwin.tar.gz.sha256
           mkdir abi-verify
           tar -xzf diypets-aarch64-apple-darwin.tar.gz -C abi-verify
           for name in diypets diypets-settings diypets-creator; do
@@ -229,6 +231,7 @@ jobs:
           set -euo pipefail
           cargo package --locked --list | tee crate-files.txt
           cargo publish --locked --dry-run
+          cargo package --locked --no-verify
       - name: Install exact packaged crate and launch on private X11 desktop
         shell: bash
         run: |

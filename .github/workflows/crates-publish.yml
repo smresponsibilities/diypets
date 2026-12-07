@@ -58,12 +58,12 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
   preflight:
     needs: discover
-    if: needs.discover.outputs.publish == 'true'
+    if: github.event_name == 'pull_request' || needs.discover.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.discover.outputs.tag_sha }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || needs.discover.outputs.tag_sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install native dependencies
@@ -71,7 +71,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
       - name: Validate source package without credentials
-        run: cargo publish --locked --dry-run
+        run: |
+          cargo publish --locked --dry-run
+          cargo package --locked --no-verify
       - name: Install exact packaged crate and verify rendered desktop before publication
         shell: bash
         run: |
