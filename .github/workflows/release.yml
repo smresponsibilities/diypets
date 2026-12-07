@@ -55,6 +55,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/audit_windows_package.py diypets-x86_64-pc-windows-msvc.zip diypets-x86_64-pc-windows-msvc.zip.sha256 --prerequisites-doc README.md --report windows-dependencies.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke-test extracted release binaries
+        if: runner.os == 'Windows'
+        run: python scripts/smoke_windows_package.py diypets-x86_64-pc-windows-msvc.zip
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
