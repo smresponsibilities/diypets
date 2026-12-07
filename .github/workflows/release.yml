@@ -40,21 +40,27 @@ jobs:
       - name: Package Windows zip + SHA256
         if: runner.os == 'Windows'
         shell: pwsh
+        run: ./scripts/package_windows.ps1
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Audit Windows release archive and dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          $stage = "stage/${{ matrix.artifact }}"
-          New-Item -ItemType Directory -Force -Path "$stage/assets" | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/diypets.exe" "$stage/"
-          Copy-Item "target/${{ matrix.target }}/release/diypets-settings.exe" "$stage/"
-          Copy-Item "target/${{ matrix.target }}/release/diypets-creator.exe" "$stage/"
-          Copy-Item "README.md","CREDITS.md","LICENSE-MIT","LICENSE-APACHE","catalog.json" "$stage/"
-          Copy-Item -Recurse "catalog_icons" "$stage/catalog_icons"
-          foreach ($p in @("highland_cow","dog","polar_bear","goat","stegosaurus")) {
-            Copy-Item -Recurse "assets/$p" "$stage/assets/$p"
-          }
-          $zip = "${{ matrix.artifact }}.zip"
-          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-          "$hash  $zip" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+          python -m pip install pefile==2024.8.26
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/test_audit_windows_package.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/audit_windows_package.py diypets-x86_64-pc-windows-msvc.zip diypets-x86_64-pc-windows-msvc.zip.sha256 --prerequisites-doc README.md --report windows-dependencies.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: windows-release-dependency-report
+          path: windows-dependencies.json
+          if-no-files-found: error
       - name: Package Unix tar.gz + SHA256
         if: runner.os != 'Windows'
         run: |
