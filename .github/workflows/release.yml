@@ -94,6 +94,22 @@ jobs:
       - name: Smoke-test extracted release binaries
         if: runner.os == 'Windows'
         run: python scripts/smoke_windows_package.py diypets-x86_64-pc-windows-msvc.zip
+      - name: Install and launch Windows desktop application
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $install = Join-Path $env:RUNNER_TEMP 'DIYPets installed app'
+          $evidence = Join-Path $env:RUNNER_TEMP 'diypets-desktop-evidence'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          & ./install.ps1 -LocalArchive diypets-x86_64-pc-windows-msvc.zip -LocalChecksum diypets-x86_64-pc-windows-msvc.zip.sha256 -InstallDir $install -NoModifyPath
+          & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $install -OutputDir $evidence
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && runner.os == 'Windows' }}
+        with:
+          name: diypets-windows-desktop-release
+          path: ${{ runner.temp }}/diypets-desktop-evidence
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:

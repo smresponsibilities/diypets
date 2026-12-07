@@ -2,7 +2,9 @@
 param(
     [string]$Version = "latest",
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "diypets\app"),
-    [switch]$NoModifyPath
+    [switch]$NoModifyPath,
+    [string]$LocalArchive,
+    [string]$LocalChecksum
 )
 $ErrorActionPreference = "Stop"
 $repo = "smresponsibilities/diypets"
@@ -23,8 +25,14 @@ try {
     }
     $zip = Join-Path $temp $archive
     $checksum = "$zip.sha256"
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zip
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive.sha256" -OutFile $checksum
+    if ($LocalArchive -or $LocalChecksum) {
+        if (-not $LocalArchive -or -not $LocalChecksum) { throw "LocalArchive and LocalChecksum must be provided together." }
+        Copy-Item -LiteralPath $LocalArchive -Destination $zip
+        Copy-Item -LiteralPath $LocalChecksum -Destination $checksum
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $zip
+        Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive.sha256" -OutFile $checksum
+    }
     $line = Get-Content -LiteralPath $checksum -TotalCount 1
     $expected = ($line.Trim() -split '\s+')[0]
     if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) {
