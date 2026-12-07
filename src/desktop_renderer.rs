@@ -8,8 +8,7 @@ pub fn native_options(viewport: eframe::egui::ViewportBuilder) -> eframe::Native
     {
         let mut options = options;
         options.renderer = eframe::Renderer::Wgpu;
-        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) =
-            &mut options.wgpu_options.wgpu_setup
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
         {
             setup.instance_descriptor.backends = wgpu::Backends::DX12;
             // Prefer a surface-compatible physical GPU, then allow WARP where
@@ -18,9 +17,10 @@ pub fn native_options(viewport: eframe::egui::ViewportBuilder) -> eframe::Native
                 let compatible = |adapter: &&wgpu::Adapter| {
                     surface.is_none_or(|s| adapter.is_surface_supported(s))
                 };
-                let hardware = adapters.iter().filter(compatible).find(|adapter| {
-                    adapter.get_info().device_type != wgpu::DeviceType::Cpu
-                });
+                let hardware = adapters
+                    .iter()
+                    .filter(compatible)
+                    .find(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu);
                 hardware
                     .or_else(|| adapters.iter().find(compatible))
                     .cloned()
