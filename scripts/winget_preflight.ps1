@@ -1,7 +1,10 @@
-param([string]$Version = "", [string]$OutputDir = "winget-out")
+param([string]$Version = "", [string]$OutputDir = "winget-out", [switch]$CiFixture)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-if ($Version) {
+if ($CiFixture) {
+    if ($env:GITHUB_EVENT_NAME -ne "pull_request") { throw "Historical fixture allowed only in PR CI" }
+    python scripts/prepare_winget.py --version $Version --out $OutputDir --ci-fixture
+} elseif ($Version) {
     python scripts/prepare_winget.py --version $Version --out $OutputDir
 } else {
     python scripts/prepare_winget.py --out $OutputDir

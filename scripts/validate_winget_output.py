@@ -1,7 +1,11 @@
 """Strictly classify WinGet's validation result, including a documented legacy-client warning."""
 import re
 
-from prepare_winget import PACKAGE, SCHEMA_TYPES, SCHEMA_VERSION
+from prepare_winget import PACKAGE, SCHEMA_TYPES
+
+# Microsoft APPINSTALLER_CLI_ERROR_MANIFEST_VALIDATION_WARNING.
+# https://github.com/microsoft/winget-cli/blob/794d29b57265de6508aae1fefb41839b7e7a1006/doc/windows/package-manager/winget/returnCodes.md
+WARNING_HRESULT = 0x8A150028
 
 
 def accept_validation(code, output, client):
@@ -12,7 +16,7 @@ def accept_validation(code, output, client):
         return
     # Narrow compatibility exception: only the exact observed legacy client and
     # precisely one schema-header warning for each of the three validated files.
-    if client.strip() != "v1.11.510" or code != 1:
+    if client.strip() != "v1.11.510" or code not in (WARNING_HRESULT, WARNING_HRESULT - (1 << 32)):
         raise ValueError(f"WinGet validation failed: {client}, exit {code}")
     if len(lines) != 4 or lines[0] != "Manifest validation succeeded with warnings.":
         raise ValueError("Unexpected WinGet validation result")

@@ -23,6 +23,7 @@ on:
       - 'scripts/submit_winget.py'
       - 'scripts/winget_preflight.ps1'
       - 'scripts/validate_winget_output.py'
+      - 'scripts/fixtures/winget-validation-warning.json'
       - 'scripts/audit_windows_package.py'
       - 'scripts/smoke_windows_package.py'
 
@@ -69,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ github.event_name == 'pull_request' && '0.4.3' || github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
         run: |
-          ./scripts/winget_preflight.ps1 -Version $env:VERSION -OutputDir winget-out
+          ./scripts/winget_preflight.ps1 -Version $env:VERSION -OutputDir winget-out -CiFixture:($env:GITHUB_EVENT_NAME -eq "pull_request")
       - uses: actions/upload-artifact@v4
         if: steps.prepare.outputs.version != ''
         with:
@@ -151,7 +152,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./scripts/winget_preflight.ps1 -Version '0.4.3' -OutputDir winget-out
+          ./scripts/winget_preflight.ps1 -Version '0.4.3' -OutputDir winget-out -CiFixture
       - uses: actions/upload-artifact@v4
         if: steps.prepare.outputs.version != ''
         with:

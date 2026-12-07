@@ -194,6 +194,7 @@ def main():
     parser.add_argument("--version", default="")
     parser.add_argument("--out", type=Path, default=Path("winget-out"))
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--ci-fixture", action="store_true", help="Read-only PR regression against known historical release")
     parser.add_argument("--validate-dir", type=Path)
     parser.add_argument("--expected-digest", default="")
     args = parser.parse_args()
@@ -214,7 +215,12 @@ def main():
         version_key(version)
     if release.get("draft") or release.get("prerelease"):
         raise ValueError("Refusing unpublished or prerelease version")
-    previous, skip = upstream_state(version)
+    if args.ci_fixture:
+        if version != "0.4.3" or args.check_only or os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+            raise ValueError("Historical fixture is restricted to PR dry runs")
+        previous, skip = "0.4.2", None
+    else:
+        previous, skip = upstream_state(version)
     if skip:
         print(skip)
         if args.check_only:
