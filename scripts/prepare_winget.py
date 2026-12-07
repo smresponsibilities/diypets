@@ -166,7 +166,7 @@ def validate_schema(directory):
         if manifest["ManifestVersion"] != SCHEMA_VERSION or manifest["ManifestType"] != kind:
             raise ValueError("Unreviewed manifest schema or type")
         # Upstream schema uses string scalars for the fields in this package.
-        if data.splitlines()[0].casefold() != ("# yaml-language-server: $schema=" + schema["$id"]).casefold():
+        if data.splitlines()[0] != ("# yaml-language-server: $schema=" + schema["$id"]):
             raise ValueError("Schema header does not match official frozen schema ID")
         jsonschema.Draft7Validator(schema).validate(manifest)
     print("All three manifest files passed the frozen official Microsoft JSON schemas")
@@ -232,7 +232,7 @@ def main():
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if archive.stat().st_size != assets[ARCHIVE]["size"]:
         raise ValueError("Release asset size mismatch")
-    if assets[ARCHIVE].get("digest") and assets[ARCHIVE]["digest"] != "sha256:" + digest:
+    if assets[ARCHIVE].get("digest") != "sha256:" + digest:
         raise ValueError("Release asset digest mismatch")
     report = audit(archive, checksum, True)
     (args.out / "dependency-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -240,8 +240,16 @@ def main():
                                  assets[ARCHIVE]["browser_download_url"], digest.upper())
     directory = args.out / ROOT / version
     directory.mkdir(parents=True)
-    for name, content in manifests.items():
-        (directory / name).write_text(content, encoding="utf-8", newline="\n")
+    for suffix, kind in SCHEMA_TYPES.items():
+        name = PACKAGE + suffix
+        content = manifests[name]
+        schema_url = f"https://raw.githubusercontent.com/microsoft/winget-cli/{SCHEMA_REF}/schemas/JSON/manifests/v{SCHEMA_VERSION}/manifest.{kind}.{SCHEMA_VERSION}.json"
+        schema = json.loads(download(schema_url))
+        lines = content.splitlines()
+        if not lines or not lines[0].startswith("# yaml-language-server: $schema="):
+            raise ValueError("Missing accepted upstream schema header")
+        lines[0] = "# yaml-language-server: $schema=" + schema["$id"]
+        (directory / name).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     validate_schema(directory)
     (args.out / "manifest-digest.txt").write_text(bundle_digest(directory) + "\n", encoding="ascii")
     (args.out / "version.txt").write_text(version + "\n", encoding="ascii")

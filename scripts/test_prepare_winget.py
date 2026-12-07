@@ -3,6 +3,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 import prepare_winget as w
+from validate_winget_output import accept_validation
+import submit_winget as submit
 
 
 class WinGetTests(unittest.TestCase):
@@ -83,6 +85,27 @@ Installers:
             (directory / "unexpected.txt").write_text("unexpected")
             with self.assertRaises(ValueError):
                 w.bundle_digest(directory)
+
+    def test_legacy_native_warning_policy(self):
+        prefix = "Manifest validation succeeded with warnings.\n"
+        warnings = [f"Manifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind.lower()}.1.28.0.schema.json Line: 1, Column: 25 File: {w.PACKAGE}{suffix}" for suffix, kind in w.SCHEMA_TYPES.items()]
+        output = prefix + "\n".join(warnings)
+        accept_validation(1, output, "v1.11.510")
+        accept_validation(0, "Manifest validation succeeded.", "v1.11.510")
+        for code, message, version in ((1, output, "v9.0"), (2, output, "v1.11.510"), (1, output + "\nManifest Error: bad", "v1.11.510"), (1, prefix + "\n".join([warnings[0]] * 3), "v1.11.510"), (0, output, "v1.11.510")):
+            with self.assertRaises(ValueError):
+                accept_validation(code, message, version)
+
+    def test_submission_duplicate_does_not_write(self):
+        with patch.object(w, "validate_schema"), patch.object(w, "bundle_digest", return_value="abc"), patch.object(w, "upstream_state", return_value=("0.4.2", "already submitted")), patch.object(submit, "api") as api:
+            submit.submit(Path("."), "0.4.3", "abc")
+            api.assert_not_called()
+
+    def test_tampered_bundle_does_not_write(self):
+        with patch.object(w, "validate_schema"), patch.object(w, "bundle_digest", return_value="wrong"), patch.object(submit, "api") as api:
+            with self.assertRaises(ValueError):
+                submit.submit(Path("."), "0.4.3", "abc")
+            api.assert_not_called()
 
 
 if __name__ == "__main__":
