@@ -180,8 +180,13 @@ jobs:
             python="$RUNNER_TEMP/gui-venv/bin/python"
           fi
           install_dir="$RUNNER_TEMP/diypets-unix-installed"
-          mkdir -p "$install_dir"
-          cp -R "abi-verify/${{ matrix.artifact }}/." "$install_dir/"
+          DIYPETS_INSTALL_DIR="$install_dir" \
+            DIYPETS_LOCAL_ARCHIVE="${{ matrix.artifact }}.tar.gz" \
+            DIYPETS_LOCAL_CHECKSUM="${{ matrix.artifact }}.tar.gz.sha256" \
+            bash install.sh
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            /usr/bin/python3 scripts/test_unix_installer.py
+          fi
           "$install_dir/diypets" --version
           "$install_dir/diypets" --check-builtins
           "$install_dir/diypets-settings" --check-builtins

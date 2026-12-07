@@ -37,7 +37,13 @@ curl -fsSL https://raw.githubusercontent.com/smresponsibilities/diypets/main/ins
 bash diypets-install.sh
 ```
 
-Both installation scripts verify the published SHA-256 checksum and retain bundled assets. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
+Both installation scripts verify the published SHA-256 checksum and retain bundled assets. On Ubuntu 24.04 x86-64, install the Linux runtime prerequisites before running the installer:
+
+```bash
+sudo apt-get install libgtk-3-0t64 libayatana-appindicator3-1 libxdo3 libgl1 libegl1 libxkbcommon-x11-0 libxcb-shape0 libxcb-xfixes0 libxcb-render0
+```
+
+The Linux installer checks the shared-library requirements of all three executables before changing an existing installation. Other Linux distributions use their equivalent library packages; it never installs system packages automatically. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
 
 ### Other package managers
 
