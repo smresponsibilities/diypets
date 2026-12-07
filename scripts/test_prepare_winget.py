@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 import prepare_winget as w
 
@@ -20,7 +22,7 @@ class WinGetTests(unittest.TestCase):
                 {"state": state, "title": "Update DIYPets to 0.4.3", "html_url": "https://github.com/microsoft/winget-pkgs/pull/1"}]}
             with patch.object(w, "api", side_effect=[entries, found]):
                 self.assertIsNotNone(w.upstream_state("0.4.3")[1])
-        with patch.object(w, "api", side_effect=[entries, {"total_count": 0, "items": [], "incomplete_results": False}]):
+        with patch.object(w, "api", side_effect=[entries, {"total_count": 0, "items": [], "incomplete_results": False}, []]):
             self.assertEqual(w.upstream_state("0.4.3"), ("0.4.2", None))
 
     def test_release_requires_all_assets(self):
@@ -64,6 +66,23 @@ Installers:
         templates[".installer.yaml"] = installer.replace(w.VC, "wrong")
         with self.assertRaises(ValueError):
             w.update_manifests(templates, "0.4.2", "0.4.3", "2026-12-08", "url", "A"*64)
+
+    def test_direct_head_duplicate(self):
+        entries = [{"type": "dir", "name": "0.4.2"}]
+        with patch.object(w, "api", side_effect=[entries, {"total_count": 0, "items": [], "incomplete_results": False}, [{"html_url": "https://github.com/microsoft/winget-pkgs/pull/9"}]]):
+            self.assertIn("already submitted", w.upstream_state("0.4.3")[1])
+
+    def test_bundle_integrity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            for suffix in w.SUFFIXES:
+                (directory / (w.PACKAGE + suffix)).write_text("fixture")
+            before = w.bundle_digest(directory)
+            (directory / (w.PACKAGE + ".yaml")).write_text("changed")
+            self.assertNotEqual(before, w.bundle_digest(directory))
+            (directory / "unexpected.txt").write_text("unexpected")
+            with self.assertRaises(ValueError):
+                w.bundle_digest(directory)
 
 
 if __name__ == "__main__":

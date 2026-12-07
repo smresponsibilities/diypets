@@ -20,6 +20,7 @@ on:
       - '.github/workflows/winget-update.yml'
       - 'scripts/prepare_winget.py'
       - 'scripts/test_prepare_winget.py'
+      - 'scripts/submit_winget.py'
       - 'scripts/audit_windows_package.py'
       - 'scripts/smoke_windows_package.py'
 
@@ -37,6 +38,7 @@ jobs:
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       source_sha: ${{ steps.source.outputs.sha }}
+      manifest_digest: ${{ steps.prepare.outputs.manifest_digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,7 +55,7 @@ jobs:
       - name: Install pinned PE parser and test safeguards
         shell: pwsh
         run: |
-          python -m pip install pefile==2024.8.26
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/test_prepare_winget.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -76,8 +78,19 @@ jobs:
           $version = (Get-Content winget-out/version.txt -Raw).Trim()
           python scripts/smoke_windows_package.py winget-out/diypets-x86_64-pc-windows-msvc.zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          winget validate --manifest "winget-out/manifests/s/smresponsibilities/diypets/$version"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          winget --version
+          # Header is checked against the exact official schema by Python. Some client builds
+          # emit a false header warning for their embedded newer schema. Only ignore that exact warning.
+          $output = winget validate --manifest "winget-out/manifests/s/smresponsibilities/diypets/$version" 2>&1
+          $code = $LASTEXITCODE
+          $output | Write-Host
+          if ($code -ne 0) {
+            $lines = @($output | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
+            $warnings = @($lines | Where-Object { $_ -match "^Manifest Warning: The schema header URL does not match the expected pattern\." })
+            if ($warnings.Count -ne 3 -or $lines.Count -ne 4 -or $lines[0] -ne "Manifest validation succeeded with warnings.") { exit $code }
+            Write-Host "Only known embedded-schema header warnings; exact upstream schema validated independently."
+          }
+          "manifest_digest=$((Get-Content winget-out/manifest-digest.txt -Raw).Trim())" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         if: steps.prepare.outputs.version != ''
@@ -106,38 +119,28 @@ jobs:
         with:
           name: verified-winget-manifests
           path: submission
-      - name: Install Microsoft WinGet Manifest Creator
+      - name: Install pinned verification dependencies
         shell: pwsh
         run: |
-          python -m pip install pefile==2024.8.26
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          winget install --id Microsoft.WingetCreate --exact --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Verify exact downloaded manifest bundle
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.manifest_digest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/prepare_winget.py --validate-dir "submission/manifests/s/smresponsibilities/diypets/$env:VERSION" --expected-digest $env:EXPECTED_DIGEST
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Recheck upstream and validate exact downloaded manifest set
-        id: recheck
+      - name: Submit verified manifests using deterministic fork branch
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.preflight.outputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid prepared version' }
-          python scripts/prepare_winget.py --version $env:VERSION --check-only
-          if ($LASTEXITCODE -eq 3) { exit 0 }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $directory = "submission/manifests/s/smresponsibilities/diypets/$env:VERSION"
-          winget validate --manifest $directory
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "ready=true" >> $env:GITHUB_OUTPUT
-      - name: Submit verified manifests
-        if: steps.recheck.outputs.ready == 'true'
-        shell: pwsh
-        env:
           WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
           VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.manifest_digest }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (!$env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Configure WINGET_CREATE_GITHUB_TOKEN in repository Actions secrets; see docs/winget-automation.md' }
-          $directory = "submission/manifests/s/smresponsibilities/diypets/$env:VERSION"
-          wingetcreate submit $directory --no-open
+          python scripts/submit_winget.py "submission/manifests/s/smresponsibilities/diypets/$env:VERSION" $env:VERSION $env:EXPECTED_DIGEST
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -3,6 +3,9 @@
 Read-only discovery and verification. No submission token is needed or read here.
 """
 import argparse
+import datetime
+import time
+import urllib.error
 import base64
 import hashlib
 import json
@@ -13,6 +16,8 @@ import urllib.request
 from pathlib import Path
 
 from audit_windows_package import audit
+import yaml
+import jsonschema
 
 REPO = "smresponsibilities/diypets"
 UPSTREAM = "microsoft/winget-pkgs"
@@ -41,8 +46,18 @@ def api(path):
     token = os.environ.get("GH_TOKEN")
     if token:
         request.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                raise
+        except (TimeoutError, urllib.error.URLError):
+            if attempt == 2:
+                raise
+        time.sleep(2 ** attempt)
+    raise RuntimeError("API retry budget exhausted")
 
 
 def download(url):
@@ -75,6 +90,11 @@ def upstream_state(version):
             return latest, f"Existing DIYPets PR: {item['html_url']}"
         if re.search(r"(?<![\d.])" + re.escape(version) + r"(?![\d.])", item["title"]):
             return latest, f"Version already submitted: {item['html_url']}; review manually"
+    # Direct fork-head lookup also catches recently created PRs before search indexing.
+    head = urllib.parse.urlencode({"state": "all", "head": f"smresponsibilities:automation/diypets-{version}", "base": "master", "per_page": 100})
+    direct = api(f"repos/{UPSTREAM}/pulls?{head}")
+    if direct:
+        return latest, f"Version already submitted: {direct[0]['html_url']}; review manually"
     return latest, None
 
 
@@ -130,6 +150,37 @@ def update_manifests(templates, previous, version, published, url, digest):
     return result
 
 
+# Microsoft frozen schema revision (do not follow an unreviewed latest schema).
+SCHEMA_REF = "794d29b57265de6508aae1fefb41839b7e7a1006"
+SCHEMA_VERSION = "1.28.0"
+SCHEMA_TYPES = {".installer.yaml": "installer", ".locale.en-US.yaml": "defaultLocale", ".yaml": "version"}
+
+
+def validate_schema(directory):
+    for suffix, kind in SCHEMA_TYPES.items():
+        path = directory / (PACKAGE + suffix)
+        data = path.read_text(encoding="utf-8")
+        schema_url = f"https://raw.githubusercontent.com/microsoft/winget-cli/{SCHEMA_REF}/schemas/JSON/manifests/v{SCHEMA_VERSION}/manifest.{kind}.{SCHEMA_VERSION}.json"
+        schema = json.loads(download(schema_url))
+        manifest = yaml.load(data, Loader=yaml.BaseLoader)
+        if manifest["ManifestVersion"] != SCHEMA_VERSION or manifest["ManifestType"] != kind:
+            raise ValueError("Unreviewed manifest schema or type")
+        # Upstream schema uses string scalars for the fields in this package.
+        if data.splitlines()[0].casefold() != ("# yaml-language-server: $schema=" + schema["$id"]).casefold():
+            raise ValueError("Schema header does not match official frozen schema ID")
+        jsonschema.Draft7Validator(schema).validate(manifest)
+    print("All three manifest files passed the frozen official Microsoft JSON schemas")
+
+
+def bundle_digest(directory):
+    expected = {PACKAGE + suffix for suffix in SUFFIXES}
+    actual = {p.name for p in directory.iterdir()}
+    if actual != expected or any(not p.is_file() or p.is_symlink() for p in directory.iterdir()):
+        raise ValueError("Unexpected manifest file inventory")
+    return hashlib.sha256(json.dumps({name: hashlib.sha256((directory / name).read_bytes()).hexdigest()
+                                     for name in sorted(expected)}, sort_keys=True).encode()).hexdigest()
+
+
 def read_templates(previous):
     result = {}
     for suffix in SUFFIXES:
@@ -143,7 +194,16 @@ def main():
     parser.add_argument("--version", default="")
     parser.add_argument("--out", type=Path, default=Path("winget-out"))
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--validate-dir", type=Path)
+    parser.add_argument("--expected-digest", default="")
     args = parser.parse_args()
+    if args.validate_dir:
+        validate_schema(args.validate_dir)
+        digest = bundle_digest(args.validate_dir)
+        if args.expected_digest and digest != args.expected_digest:
+            raise ValueError("Manifest bundle integrity mismatch")
+        print(digest)
+        return
     if args.version:
         version = args.version.removeprefix("v")
         version_key(version)
@@ -181,7 +241,9 @@ def main():
     directory = args.out / ROOT / version
     directory.mkdir(parents=True)
     for name, content in manifests.items():
-        (directory / name).write_text(content, encoding="utf-8")
+        (directory / name).write_text(content, encoding="utf-8", newline="\n")
+    validate_schema(directory)
+    (args.out / "manifest-digest.txt").write_text(bundle_digest(directory) + "\n", encoding="ascii")
     (args.out / "version.txt").write_text(version + "\n", encoding="ascii")
     print(f"Verified DIYPets {version}; SHA256 {digest}; previous WinGet version {previous}")
 
