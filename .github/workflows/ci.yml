@@ -105,6 +105,7 @@ jobs:
   installer-syntax:
     name: Installer checks (${{ matrix.os }})
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -113,6 +114,9 @@ jobs:
       - name: Check Bash script syntax
         if: runner.os != 'Windows'
         run: bash -n install.sh && bash scripts/test_installers.sh
+      - name: Test Linux installer with real ELF binaries and failure cases
+        if: runner.os == 'Linux'
+        run: python3 scripts/test_unix_installer.py
       - name: Check PowerShell script syntax
         if: runner.os == 'Windows'
         shell: powershell
