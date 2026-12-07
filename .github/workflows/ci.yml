@@ -252,35 +252,3 @@ jobs:
           name: windows-package-dependency-report
           path: windows-dependencies.json
           if-no-files-found: error
-
-  resolve-security-update:
-    name: Resolve targeted security update (review only)
-    if: github.event_name == 'pull_request' && github.head_ref == 'fix/windows-runtime-release-gate'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-      - name: Resolve patched crate and yanked dependency using Cargo
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo update -p serde_json --precise 1.0.157
-          cargo update -p pin-project-lite
-          cargo fmt --all
-          git diff --check
-          git diff --stat
-          echo 'BEGIN_REVIEW_PATCH'
-          git diff --no-color
-          echo 'END_REVIEW_PATCH'
-          git diff --binary > security-update.patch
-      - uses: actions/upload-artifact@v4
-        with:
-          name: targeted-security-update-patch
-          path: security-update.patch
-          if-no-files-found: error
