@@ -4,7 +4,7 @@ on:
   release:
     types: [published]
   schedule:
-    - cron: '23 * * * *'
+    - cron: '23 4 * * *'
   workflow_dispatch:
     inputs:
       version:
@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          ref: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.sha || 'main' }}
           persist-credentials: false
       - name: Record exact automation revision
         id: source
@@ -84,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   submit:
-    if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'))
+    if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && vars.WINGET_AUTO_SUBMIT == 'true' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'))
     needs: preflight
     runs-on: windows-latest
     timeout-minutes: 15
