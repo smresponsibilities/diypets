@@ -19,6 +19,9 @@ on:
       - '.github/workflows/crates-publish.yml'
       - 'scripts/discover_crate_release.py'
       - 'scripts/test_discover_crate_release.py'
+      - 'scripts/capture_unix_desktop.py'
+      - 'scripts/with_ci_desktop.sh'
+      - 'src/logging.rs'
 permissions:
   contents: read
 concurrency:
@@ -79,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri libxkbcommon-x11-0 libxcb-xkb1 libgl1 libegl1
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           archive="target/package/diypets-$version.crate"
           test -s "$archive"

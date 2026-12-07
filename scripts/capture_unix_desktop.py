@@ -11,6 +11,7 @@ import os
 import platform
 import re
 import signal
+import shutil
 import subprocess
 import tempfile
 import time
@@ -189,6 +190,15 @@ def main():
                             proc.wait(timeout=5)
                         except ProcessLookupError:
                             proc.wait(timeout=5)
+                    # Release-mode DIYPets writes panics to rotating files, not
+                    # necessarily stderr. Retain only this launched process's log.
+                    if a.app == "diypets" and proc is not None:
+                        logdir = (Path.home() / "Library/Application Support/diypets/logs"
+                                  if mac else Path.home() / ".local/share/diypets/logs")
+                        for log in logdir.glob(f"{name}-*-{proc.pid}.log"):
+                            shutil.copyfile(log, a.out / log.name)
+                            print(f"=== {log.name} (last 30 lines) ===", flush=True)
+                            print("\n".join(log.read_text(errors="replace").splitlines()[-30:]), flush=True)
                     errpath = a.out / f"{name}-stderr.txt"
                     if errpath.is_file() and errpath.stat().st_size:
                         print(f"=== {name} stderr (last 30 lines) ===", flush=True)

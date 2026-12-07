@@ -8,6 +8,12 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - "scripts/capture_unix_desktop.py"
+      - "scripts/with_ci_desktop.sh"
+      - "scripts/capture_windows_desktop.ps1"
+      - "scripts/test_unix_installer.py"
+      - "install.sh"
+      - "src/logging.rs"
 
 # Cancel only superseded PR candidates; never cancel a tagged release.
 concurrency:
@@ -172,7 +178,7 @@ jobs:
           set -euo pipefail
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get update
-            sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+            sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri libxkbcommon-x11-0 libxcb-xkb1 libgl1 libegl1
             python=/usr/bin/python3
           else
             python3 -m venv "$RUNNER_TEMP/gui-venv"
@@ -247,7 +253,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri libxkbcommon-x11-0 libxcb-xkb1 libgl1 libegl1
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
           test -s "target/package/diypets-$version.crate"
           mkdir -p "$RUNNER_TEMP/packaged-crate"
