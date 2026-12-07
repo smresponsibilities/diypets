@@ -103,16 +103,25 @@ function Get-InstalledProcesses {
 function Start-Installed([string]$Name, [string[]]$Arguments = @()) {
     $exe = Join-Path $InstallDir "$Name.exe"
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Missing installed binary $exe" }
-    $params = @{FilePath=$exe;WorkingDirectory=$env:RUNNER_TEMP;PassThru=$true}
+    $params = @{FilePath=$exe;WorkingDirectory=$env:RUNNER_TEMP;PassThru=$true;
+        RedirectStandardOutput=(Join-Path $OutputDir "$Name-stdout.txt");
+        RedirectStandardError=(Join-Path $OutputDir "$Name-stderr.txt")}
     if ($Arguments.Count -gt 0) { $params.ArgumentList=$Arguments }
     $p = Start-Process @params
     Write-Host "Launched installed $Name (PID $($p.Id))"
     return $p
 }
 $records = New-Object 'System.Collections.Generic.List[object]'
-function Save-WindowEvidence([string]$Label,[string]$TitlePattern,[System.Drawing.Bitmap]$Baseline,[bool]$Focus=$true,[string]$OwnerName='') {
+$launchFailures = New-Object 'System.Collections.Generic.List[string]'
+function Save-WindowEvidence([string]$Label,[string]$TitlePattern,[System.Drawing.Bitmap]$Baseline,[bool]$Focus=$true,[string]$OwnerName='',[System.Diagnostics.Process]$ExpectedProcess=$null) {
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     do {
+        if ($ExpectedProcess) {
+            $ExpectedProcess.Refresh()
+            if ($ExpectedProcess.HasExited) {
+                throw "$Label exited before a rendered window appeared (exit code $($ExpectedProcess.ExitCode))"
+            }
+        }
         $owned = @(Get-InstalledProcesses | Where-Object { -not $OwnerName -or $_.ProcessName -eq $OwnerName })
         $ids = @($owned | ForEach-Object { $_.Id })
         $windows = @([DesktopEvidence]::Visible() | Where-Object {
@@ -153,21 +162,33 @@ try {
     $baseline = Save-Baseline
     try {
         if ($App -eq 'diypets') {
-            $main = Start-Installed 'diypets'
-            Save-WindowEvidence '01-pet' '^diypets - ' $baseline $false 'diypets'
-            $main.Refresh()
-            if ($main.HasExited) { throw 'Pet process exited after launch' }
-            $settingsBaseline = Save-Baseline
-            try {
-                $settings = Start-Installed 'diypets-settings'
-                Save-WindowEvidence '02-settings' '^DIYPets Settings' $settingsBaseline $true 'diypets-settings'
-            } finally { $settingsBaseline.Dispose() }
-            Close-Installed 'diypets-settings'
-            $creatorBaseline = Save-Baseline
-            try {
-                $creator = Start-Installed 'diypets-creator'
-                Save-WindowEvidence '03-creator' '^DIYPets Studio' $creatorBaseline $true 'diypets-creator'
-            } finally { $creatorBaseline.Dispose() }
+            foreach ($item in @(
+                @{Name='diypets';Label='01-pet';Pattern='^diypets - ';Focus=$false},
+                @{Name='diypets-settings';Label='02-settings';Pattern='^DIYPets Settings';Focus=$true},
+                @{Name='diypets-creator';Label='03-creator';Pattern='^DIYPets Studio';Focus=$true}
+            )) {
+                $before = Save-Baseline
+                try {
+                    $child = Start-Installed $item.Name
+                    Save-WindowEvidence $item.Label $item.Pattern $before $item.Focus $item.Name $child
+                    $child.Refresh()
+                    if ($child.HasExited) { throw "$($item.Name) exited immediately after capture ($($child.ExitCode))" }
+                } catch {
+                    $message = "$($item.Name): $_"
+                    $launchFailures.Add($message)
+                    Write-Warning $message
+                    try {
+                        $failedShot = [DesktopEvidence]::Capture($screen)
+                        try { $failedShot.Save((Join-Path $OutputDir "$($item.Label)-failure.png"),[System.Drawing.Imaging.ImageFormat]::Png) } finally { $failedShot.Dispose() }
+                    } catch { Write-Warning "Failure capture unavailable: $_" }
+                } finally {
+                    $before.Dispose()
+                    if ($item.Name -ne 'diypets') { Close-Installed $item.Name }
+                }
+            }
+            if ($launchFailures.Count -gt 0) {
+                throw ($launchFailures -join "; ")
+            }
         } else {
             $main = Start-Installed 'clickless'
             Start-Sleep -Seconds 5
@@ -196,4 +217,19 @@ try {
 } finally {
     [pscustomobject]@{ app=$App; commit=$env:GITHUB_SHA; run=$env:GITHUB_RUN_ID; session=$session; display=@($screen.X,$screen.Y,$screen.Width,$screen.Height); captures=@($records.ToArray()) } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutputDir 'desktop-evidence.json') -Encoding UTF8
     foreach ($name in $names) { Close-Installed $name }
+    if ($App -eq 'diypets') {
+        $logDir = Join-Path $env:APPDATA 'diypets\logs'
+        if (Test-Path -LiteralPath $logDir) {
+            Get-ChildItem -LiteralPath $logDir -File -Filter 'diypets*.log' | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination $OutputDir
+            }
+        }
+    }
+    foreach ($name in $names) {
+        $errPath = Join-Path $OutputDir "$name-stderr.txt"
+        if ((Test-Path -LiteralPath $errPath) -and (Get-Item -LiteralPath $errPath).Length -gt 0) {
+            Write-Host "=== $name stderr (last 30 lines) ==="
+            Get-Content -LiteralPath $errPath -Tail 30 | Write-Host
+        }
+    }
 }

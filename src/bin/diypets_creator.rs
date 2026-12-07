@@ -4153,14 +4153,19 @@ fn main() -> eframe::Result<()> {
         viewport,
         ..Default::default()
     };
-    eframe::run_native(
+    let _ = diypets::logging::init("diypets-creator");
+    let result = eframe::run_native(
         "DIYPets Studio V3",
         options,
         Box::new(|cc| {
             apply_studio_theme(&cc.egui_ctx);
             Ok(Box::new(StudioApp::default()))
         }),
-    )
+    );
+    if let Err(error) = &result {
+        diypets::logging::error(&format!("GUI startup failed: {error:?}"));
+    }
+    result
 }
 
 #[cfg(test)]
