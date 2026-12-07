@@ -178,7 +178,7 @@ def main():
     (args.out / "dependency-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     manifests = update_manifests(read_templates(previous), previous, version, release["published_at"],
                                  assets[ARCHIVE]["browser_download_url"], digest.upper())
-    directory = args.out / "manifests" / ROOT / version
+    directory = args.out / ROOT / version
     directory.mkdir(parents=True)
     for name, content in manifests.items():
         (directory / name).write_text(content, encoding="utf-8")

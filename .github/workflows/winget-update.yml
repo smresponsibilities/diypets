@@ -70,7 +70,7 @@ jobs:
           $version = (Get-Content winget-out/version.txt -Raw).Trim()
           python scripts/smoke_windows_package.py winget-out/diypets-x86_64-pc-windows-msvc.zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          winget validate --manifest "winget-out/manifests/manifests/s/smresponsibilities/diypets/$version"
+          winget validate --manifest "winget-out/manifests/s/smresponsibilities/diypets/$version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "version=$version" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
@@ -78,7 +78,7 @@ jobs:
         with:
           name: verified-winget-manifests
           path: |
-            winget-out/manifests/manifests
+            winget-out/manifests
             winget-out/dependency-report.json
             winget-out/version.txt
           if-no-files-found: error
@@ -107,15 +107,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           winget install --id Microsoft.WingetCreate --exact --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Recheck upstream and submit verified manifest set
+      - name: Recheck upstream and validate exact downloaded manifest set
+        id: recheck
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (!$env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Configure WINGET_CREATE_GITHUB_TOKEN in repository Actions secrets; see docs/winget-automation.md' }
           if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid prepared version' }
           python scripts/prepare_winget.py --version $env:VERSION --check-only
           if ($LASTEXITCODE -eq 3) { exit 0 }
@@ -123,5 +122,16 @@ jobs:
           $directory = "submission/manifests/s/smresponsibilities/diypets/$env:VERSION"
           winget validate --manifest $directory
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "ready=true" >> $env:GITHUB_OUTPUT
+      - name: Submit verified manifests
+        if: steps.recheck.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!$env:WINGET_CREATE_GITHUB_TOKEN) { throw 'Configure WINGET_CREATE_GITHUB_TOKEN in repository Actions secrets; see docs/winget-automation.md' }
+          $directory = "submission/manifests/s/smresponsibilities/diypets/$env:VERSION"
           wingetcreate submit $directory --no-open
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
