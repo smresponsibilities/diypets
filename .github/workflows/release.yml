@@ -158,6 +158,34 @@ jobs:
             otool -L "$binary"
             otool -l "$binary"
           done | tee macos-abi-report.txt
+      - name: Launch installed Unix release binaries and capture desktop
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+            python=/usr/bin/python3
+          else
+            python3 -m venv "$RUNNER_TEMP/gui-venv"
+            "$RUNNER_TEMP/gui-venv/bin/pip" install Pillow==12.0.0
+            python="$RUNNER_TEMP/gui-venv/bin/python"
+          fi
+          install_dir="$RUNNER_TEMP/diypets-unix-installed"
+          mkdir -p "$install_dir"
+          cp -R "abi-verify/${{ matrix.artifact }}/." "$install_dir/"
+          "$install_dir/diypets" --version
+          "$install_dir/diypets" --check-builtins
+          "$install_dir/diypets-settings" --check-builtins
+          "$install_dir/diypets-creator" --help
+          bash scripts/with_ci_desktop.sh "$python" scripts/capture_unix_desktop.py --app diypets --bin-dir "$install_dir" --out "$RUNNER_TEMP/unix-evidence" --allow-unavailable-macos
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && runner.os != 'Windows' }}
+        with:
+          name: diypets-desktop-${{ matrix.target }}
+          path: ${{ runner.temp }}/unix-evidence
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Windows'
         with:
@@ -201,6 +229,28 @@ jobs:
           set -euo pipefail
           cargo package --locked --list | tee crate-files.txt
           cargo publish --locked --dry-run
+      - name: Install exact packaged crate and launch on private X11 desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil libgl1-mesa-dri
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          test -s "target/package/diypets-$version.crate"
+          mkdir -p "$RUNNER_TEMP/packaged-crate"
+          tar -xf "target/package/diypets-$version.crate" -C "$RUNNER_TEMP/packaged-crate"
+          cargo install --locked --path "$RUNNER_TEMP/packaged-crate/diypets-$version" --root "$RUNNER_TEMP/crate-installed" --target-dir "$GITHUB_WORKSPACE/target"
+          "$RUNNER_TEMP/crate-installed/bin/diypets" --version
+          "$RUNNER_TEMP/crate-installed/bin/diypets" --check-builtins
+          "$RUNNER_TEMP/crate-installed/bin/diypets-settings" --check-builtins
+          bash scripts/with_ci_desktop.sh /usr/bin/python3 scripts/capture_unix_desktop.py --app diypets --bin-dir "$RUNNER_TEMP/crate-installed/bin" --out "$RUNNER_TEMP/crate-evidence"
+          cargo uninstall --root "$RUNNER_TEMP/crate-installed" diypets
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crates-io-installed-desktop
+          path: ${{ runner.temp }}/crate-evidence
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: crates-io-dry-run
