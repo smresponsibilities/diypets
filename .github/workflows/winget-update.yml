@@ -11,7 +11,53 @@ on:
         description: Stable version without v, or blank for latest
         type: string
         required: false
-      submit:
+      installed-desktop:
+    needs: preflight
+    if: needs.preflight.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-winget-manifests
+          path: verified
+      - name: Install exact verified local manifest and capture all app windows
+        shell: powershell
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'winget-installed-desktop'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $manifest = "verified/manifests/s/smresponsibilities/diypets/$env:VERSION"
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { throw 'Local manifest setting failed' }
+          winget install --manifest $manifest --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity --silent
+          if ($LASTEXITCODE -ne 0) { throw "WinGet install failed: $LASTEXITCODE" }
+          try {
+            $root = Join-Path $env:LOCALAPPDATA 'Microsoft/WinGet/Packages'
+            $dirs = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -like 'smresponsibilities.diypets*' })
+            $installed = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter diypets.exe })
+            if ($installed.Count -ne 1) { throw "Expected exactly one WinGet-installed pet executable, found $($installed.Count)" }
+            $dir = $installed[0].DirectoryName
+            & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
+          } finally {
+            winget uninstall --id smresponsibilities.diypets --exact --scope user --disable-interactivity --silent
+            if ($LASTEXITCODE -ne 0) { throw "WinGet uninstall failed: $LASTEXITCODE" }
+            if ($dir -and (Test-Path (Join-Path $dir 'diypets.exe'))) { throw 'Installed executable remains after removal' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winget-installed-desktop
+          path: ${{ runner.temp }}/winget-installed-desktop
+          if-no-files-found: warn
+
+  submit:
         description: Submit validated manifests to Microsoft
         type: boolean
         default: false
@@ -26,6 +72,7 @@ on:
       - 'scripts/fixtures/winget-validation-warning.json'
       - 'scripts/audit_windows_package.py'
       - 'scripts/smoke_windows_package.py'
+      - 'scripts/capture_windows_desktop.ps1'
 
 permissions:
   contents: read
@@ -85,7 +132,7 @@ jobs:
 
   submit:
     if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && vars.WINGET_AUTO_SUBMIT == 'true' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'))
-    needs: preflight
+    needs: [preflight, installed-desktop]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
