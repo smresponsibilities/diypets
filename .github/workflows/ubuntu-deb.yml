@@ -1,0 +1,68 @@
+name: Ubuntu deb package candidate
+on:
+  pull_request:
+    paths:
+      - 'scripts/build_ubuntu_deb.py'
+      - '.github/workflows/ubuntu-deb.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ubuntu-deb-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install dependency scanner and target libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev binutils desktop-file-utils libgtk-3-0t64 libayatana-appindicator3-1 libxdo3 libgl1 libegl1 libxkbcommon-x11-0 libxcb-shape0 libxcb-xfixes0 libxcb-render0 libxcb-xkb1 libgl1-mesa-dri
+      - name: Build from exact successful source CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/build_ubuntu_deb.py --out deb-out
+      - name: Clean Ubuntu container installs declared dependencies only
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/deb-out:/packages:ro" ubuntu:24.04 bash -euc '
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /packages/*.deb
+            for n in diypets diypets-settings diypets-creator; do
+              test -x "/usr/bin/$n"
+              ldd "/usr/bin/$n" > /tmp/libs
+              cat /tmp/libs
+              if grep -q "not found" /tmp/libs; then exit 1; fi
+            done
+            diypets --version; diypets --check-builtins; diypets-settings --check-builtins
+            apt-get purge -y diypets
+            for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
+          '
+      - name: Native install, desktop screenshot and removal
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/deb-desktop"
+          mkdir -p "$evidence"
+          sudo apt-get install -y xvfb xauth xdotool x11-utils imagemagick openbox xcompmgr dbus-x11 python3-pil 
+          sudo apt-get install -y ./deb-out/*.deb
+          trap 'sudo apt-get purge -y diypets || true' EXIT
+          for f in /usr/share/applications/diypets*.desktop; do desktop-file-validate "$f"; done
+          bash scripts/with_ci_desktop.sh /usr/bin/python3 scripts/capture_unix_desktop.py --app diypets --bin-dir /usr/lib/diypets --out "$evidence"
+          sudo apt-get purge -y diypets
+          trap - EXIT
+          for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu-deb-candidate-and-evidence
+          path: |
+            deb-out/
+            ${{ runner.temp }}/deb-desktop/
+          if-no-files-found: warn
