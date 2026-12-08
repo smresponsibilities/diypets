@@ -556,6 +556,7 @@ dependencies = [
  "eframe",
  "flate2",
  "gif",
+ "gtk",
  "image",
  "rand",
  "rfd",

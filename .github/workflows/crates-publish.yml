@@ -22,6 +22,9 @@ on:
       - 'scripts/capture_unix_desktop.py'
       - 'scripts/with_ci_desktop.sh'
       - 'src/logging.rs'
+      - 'src/bin/diypets.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
 permissions:
   contents: read
 concurrency:

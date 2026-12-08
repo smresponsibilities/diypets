@@ -14,6 +14,9 @@ on:
       - "scripts/test_unix_installer.py"
       - "install.sh"
       - "src/logging.rs"
+      - "src/bin/diypets.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
 
 # Cancel only superseded PR candidates; never cancel a tagged release.
 concurrency:
