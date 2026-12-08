@@ -150,7 +150,9 @@ fn load_pack(pack_id: &str) -> DeskpetPack {
         Ok(pack) => pack,
         Err(err) => {
             logging::warn(&format!("{err}; using Highland Cow"));
-            embedded_pack("highland_cow").expect("valid embedded XML").expect("embedded Highland Cow")
+            embedded_pack("highland_cow")
+                .expect("valid embedded XML")
+                .expect("embedded Highland Cow")
         }
     }
 }
@@ -1663,7 +1665,10 @@ impl ApplicationHandler for DeskpetApp {
 
             let menu = Menu::new();
             let add_pet = Submenu::new("Add Pet to Herd (+1)", true);
-            let mut installed_ids: Vec<String> = diypets::catalog::BUILTIN_IDS.iter().map(|id| (*id).to_string()).collect();
+            let mut installed_ids: Vec<String> = diypets::catalog::BUILTIN_IDS
+                .iter()
+                .map(|id| (*id).to_string())
+                .collect();
             for dir in pack_search_dirs() {
                 if let Ok(entries) = std::fs::read_dir(dir) {
                     for e in entries.flatten() {
@@ -1764,6 +1769,16 @@ impl ApplicationHandler for DeskpetApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // Winit does not run GTK's main loop. Service native tray/menu
+        // callbacks on this thread without blocking animation or input.
+        #[cfg(all(unix, not(target_os = "macos")))]
+        for _ in 0..32 {
+            if !gtk::events_pending() {
+                break;
+            }
+            gtk::main_iteration_do(false);
+        }
+
         let reactive_out = self.reactive.update(
             std::time::Instant::now(),
             self.typing_reflex,
@@ -2716,6 +2731,16 @@ fn main() {
         bubble: None,
         ball: None,
     };
+
+    // The tray/menu backend uses GTK on Unix. Initialize it on the same
+    // main thread that owns the winit loop, only on the desktop path.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Err(error) = gtk::init() {
+        let message = format!("GTK desktop initialization failed: {error}");
+        eprintln!("{message}");
+        logging::error(&message);
+        std::process::exit(1);
+    }
 
     let event_loop = EventLoop::new().unwrap();
     if let Err(e) = event_loop.run_app(&mut app) {

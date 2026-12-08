@@ -1,6 +1,6 @@
 [package]
 name = "diypets"
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 description = "Make your own desktop pet - lightweight cross-platform Rust mascot engine with a built-in 2D/SVG Pet Creator Studio and lazy-loaded eSheep XML packs."
 license = "MIT OR Apache-2.0"
@@ -77,9 +77,13 @@ rfd = "0.17.2"
 tiny-skia = "0.12.0"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+gtk = "0.18"
 eframe = { version = "0.36.2", default-features = false, features = ["wayland", "x11"] }
 
 [target.'cfg(windows)'.dependencies]
+# Windows Basic Display Adapter only exposes legacy OpenGL. Use native D3D12 for the editor UIs.
+eframe = { version = "0.36.2", default-features = false, features = ["wgpu_no_default_features"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["dx12", "wgsl", "std"] }
 windows = { version = "0.58.0", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",

@@ -209,7 +209,10 @@ fn try_run_cli(args: &[String]) -> Option<Result<(), String>> {
     }
 
     if is_reserved_pack_id(&project.pack_id) {
-        return Some(Err(format!("Reserved built-in pack ID: {}", project.pack_id)));
+        return Some(Err(format!(
+            "Reserved built-in pack ID: {}",
+            project.pack_id
+        )));
     }
 
     let out_dir = flag_val("--out")
@@ -4146,18 +4149,20 @@ fn main() -> eframe::Result<()> {
         }));
     }
 
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
-    };
-    eframe::run_native(
+    let options = diypets::desktop_renderer::native_options(viewport);
+    let _ = diypets::logging::init("diypets-creator");
+    let result = eframe::run_native(
         "DIYPets Studio V3",
         options,
         Box::new(|cc| {
             apply_studio_theme(&cc.egui_ctx);
             Ok(Box::new(StudioApp::default()))
         }),
-    )
+    );
+    if let Err(error) = &result {
+        diypets::logging::error(&format!("GUI startup failed: {error:?}"));
+    }
+    result
 }
 
 #[cfg(test)]

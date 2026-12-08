@@ -1,0 +1,38 @@
+name: Resolve Windows renderer lockfile
+on:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - .github/workflows/resolve-renderer-lock.yml
+concurrency:
+  group: diypets-renderer-lock-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.head_ref == 'fix/windows-runtime-release-gate'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve only feature-driven changes to the existing lockfile
+        shell: pwsh
+        run: |
+          cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc > metadata.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff -- Cargo.lock
+          cargo fmt --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked --bins
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renderer-resolved-sources
+          path: |
+            Cargo.lock
+            src/desktop_renderer.rs
+          if-no-files-found: error
