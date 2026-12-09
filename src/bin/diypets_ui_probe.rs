@@ -9,6 +9,7 @@ fn directory() -> Option<&'static PathBuf> {
 }
 thread_local! {
     static WIDGETS: RefCell<BTreeMap<String, Value>> = const { RefCell::new(BTreeMap::new()) };
+    static FRAME: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 fn coords(rect: egui::Rect) -> [f32; 4] {
@@ -41,7 +42,8 @@ pub fn finish(ctx: &egui::Context, state: impl FnOnce() -> Value) {
         (v.inner_rect.map(coords), v.monitor_size.map(|s| [s.x,s.y]), v.focused)
     });
     let widgets = WIDGETS.with(|w| std::mem::take(&mut *w.borrow_mut()));
-    let value = json!({"pid": std::process::id(), "inner":inner, "monitor":monitor,
+    let frame = FRAME.with(|f| { let n = f.get().wrapping_add(1); f.set(n); n });
+    let value = json!({"pid": std::process::id(), "frame":frame, "inner":inner, "monitor":monitor,
                        "focused":focused, "widgets":widgets, "state":state()});
     let path = dir.join(format!("{}.json",std::process::id()));
     let tmp = path.with_extension("tmp");
@@ -51,4 +53,41 @@ pub fn finish(ctx: &egui::Context, state: impl FnOnce() -> Value) {
         let _ = std::fs::rename(&tmp,&path);
     }
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
+}
+
+// Observe the real native picker, never supply or fabricate a selected file.
+fn dialog_event(id: &str, phase: &str, selected: Option<&std::path::Path>) {
+    let Some(dir) = directory() else { return; };
+    let path = dir.join(format!("{}-dialog.json", std::process::id()));
+    let tmp = path.with_extension("tmp");
+    let value = json!({"id":id,"phase":phase,"selected":selected,
+                       "frame":FRAME.with(|f| f.get())});
+    if let Ok(bytes) = serde_json::to_vec(&value)
+        && std::fs::write(&tmp, bytes).is_ok()
+    {
+        let _ = std::fs::rename(tmp,path);
+    }
+}
+
+pub fn pick_file(builder: rfd::FileDialog, title: &str) -> Option<PathBuf> {
+    let mut builder = builder.set_title(title);
+    if let Some(dir) = directory() {
+        builder = builder.set_directory(dir.join("fixtures"));
+    }
+    dialog_event(title,"open",None);
+    let result = builder.pick_file();
+    dialog_event(title,"closed",result.as_deref());
+    result
+}
+
+#[allow(dead_code)] // Settings imports only; Creator also saves.
+pub fn save_file(builder: rfd::FileDialog, title: &str) -> Option<PathBuf> {
+    let mut builder = builder.set_title(title);
+    if let Some(dir) = directory() {
+        builder = builder.set_directory(dir.join("fixtures"));
+    }
+    dialog_event(title,"open",None);
+    let result = builder.save_file();
+    dialog_event(title,"closed",result.as_deref());
+    result
 }

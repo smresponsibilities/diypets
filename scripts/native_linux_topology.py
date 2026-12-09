@@ -76,7 +76,6 @@ def main():
                 topology.set_secondary(pos)
             baseline[pos]=paint()
         topology.set_secondary(None)
-        topology.set_secondary((800,0))
         paint()
         (exe.parent/'settings.toml').write_text(
             'pet_pack = "highland_cow"\npet_size = 128\nwalk_speed = 2\n'
@@ -146,11 +145,13 @@ def main():
                     return dragged
             raise AssertionError(f'pet did not follow native pointer into second output: {bounds()}')
         for pos,label in [((800,0),'horizontal'),((0,600),'vertical')]:
-            if pos!=(800,0):
-                topology.set_secondary(pos)
-                paint()
+            # The pet must start on the sole attached display; do not assume
+            # that an already-dual-output desktop spawns on DUMMY0.
             wait_bounds((0,0,800,600))
-            time.sleep(1.0)
+            topology.set_secondary(pos)
+            paint()
+            wait_bounds((0,0,800,600))
+            time.sleep(.3)
             dragged=drag_to(pos,label)
             # Remove the active output, not just an arbitrary framebuffer edge.
             before=bounds()

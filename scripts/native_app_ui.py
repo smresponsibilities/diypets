@@ -21,6 +21,8 @@ import numpy as np
 from PIL import Image
 from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
+from native_file_dialog import exercise, native_close
+from native_capture_registration import registered_capture, RegistrationError
 
 gui.FAILSAFE=False
 gui.PAUSE=.08
@@ -41,6 +43,8 @@ class App:
         self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT)
         self.path=out/(str(self.proc.pid)+".json")
         self.prefix=exe.stem
+        self.fixtures=out/"fixtures"
+        self.fixtures.mkdir(exist_ok=True)
         report["binaries"][self.prefix]={"sha256":sha(exe),"pid":self.proc.pid}
     def snapshot(self):
         if self.proc.poll() is not None:
@@ -76,6 +80,14 @@ class App:
         native_window(self.proc.pid,self.title)
         x,y=self.coords(s,s["widgets"][key]["rect"],fx,fy)
         gui.click(x,y)
+    def dialog(self,key,title,path=None,save=False):
+        result=exercise(self,key,title,gui,path,save)
+        self.capture(key.replace(":","-")+("-cancelled" if path is None else "-accepted"))
+        return result
+    def text(self,key,text):
+        self.click(key)
+        gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
+        gui.write(text,interval=.025)
     def capture(self,label):
         s=self.wait(lambda x:True,"missing viewport")
         native_window(self.proc.pid,self.title)
@@ -91,7 +103,7 @@ class App:
                        min(img.width,round(r*img.width/mw)),min(img.height,round(b*img.height/mh))))
         arr=np.asarray(crop)
         assert arr.size and arr.std()>8 and len(np.unique(arr.reshape(-1,3)[::32]//16,axis=0))>8, "blank or uniform app viewport"
-        self.report["cases"].append({"app":self.prefix,"case":label,"state":s["state"],"status":"passed"})
+        self.report["cases"].append({"app":self.prefix,"case":label,"state":s["state"],"status":"passed","screenshot":self.prefix+"-"+label+".png"})
     def tab(self,key,value):
         self.click("tab:"+key)
         self.wait(lambda s:s["state"]["tab"]==value,"tab did not change to "+value)
@@ -116,6 +128,22 @@ def persisted(path,key,expected):
 def settings_flow(app,path):
     app.wait(lambda s:s["state"]["tab"]=="Gallery","initial gallery")
     app.capture("gallery")
+    app.wait(lambda s:s["widgets"].get("gallery:dog",{}).get("enabled",False),"dog gallery card unavailable")
+    app.text("gallery:search","dog")
+    app.wait(lambda s:s["state"]["search"]=="dog" and "gallery:dog" in s["widgets"],"search did not filter gallery")
+    app.wait(lambda s:"gallery:highland_cow" not in s["widgets"],"unmatched card not filtered")
+    app.capture("gallery-search")
+    app.click("gallery:dog")
+    app.wait(lambda s:s["state"]["settings"]["pet_pack"]=="dog" and persisted(path,"pet_pack","dog"),"select dog not persisted")
+    app.text("gallery:search","highland")
+    app.wait(lambda s:s["widgets"].get("gallery:highland_cow",{}).get("enabled",False),"cow card not found")
+    app.click("gallery:highland_cow")
+    app.wait(lambda s:persisted(path,"pet_pack","highland_cow"),"restore primary")
+    app.text("gallery:search","")
+    app.wait(lambda s:s["state"]["search"]=="","clear search")
+    initial=app.wait(lambda s:True,"settings snapshot")["state"]["settings"]
+    app.dialog("import:pack","Import DIYPets pack")
+    app.wait(lambda s:s["state"]["settings"]==initial,"cancel import modified settings")
     app.tab("herd","Herd")
     app.click("herd:add:dog")
     app.wait(lambda s:s["state"]["settings"]["extra_pets"]==["dog"] and persisted(path,"extra_pets",["dog"]),"add dog not persisted")
@@ -127,6 +155,13 @@ def settings_flow(app,path):
     app.click("herd:clear")
     app.wait(lambda s:s["state"]["settings"]["extra_pets"]==[] and persisted(path,"extra_pets",[]),"clear herd not persisted")
     app.capture("herd-clear")
+    for n in range(1,8):
+        app.click("herd:add:dog")
+        app.wait(lambda s:len(s["state"]["settings"]["extra_pets"])==n,"herd slot add failed")
+    app.wait(lambda s:not s["widgets"].get("herd:add:dog",{}).get("enabled",False),"ninth pet not disabled")
+    app.capture("herd-cap")
+    app.click("herd:clear")
+    app.wait(lambda s:persisted(path,"extra_pets",[]),"clear full herd not persisted")
     app.tab("controls","Controls")
     for key in ("always_on_top","climb_windows","click_through","typing_reflex","cpu_sprint","start_on_login"):
         old=app.wait(lambda s:True,"settings state")["state"]["settings"][key]
@@ -140,11 +175,26 @@ def settings_flow(app,path):
         app.wait(lambda s:s["state"]["settings"][key]!=old and persisted(path,key,s["state"]["settings"][key]),f"{key} slider did not persist")
         app.capture("slider-"+key)
     app.tab("gallery","Gallery")
+    native_close(app,gui)
+    assert app.proc.wait(timeout=10)==0,"Settings did not close cleanly"
 
 
 def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["tab"]=="Draw","initial studio")
     app.capture("draw-start")
+    app.click("modal:shortcuts")
+    app.wait(lambda s:s["state"]["shortcuts"],"shortcuts modal did not open")
+    app.capture("shortcuts-open")
+    app.click("modal:shortcuts-close")
+    app.wait(lambda s:not s["state"]["shortcuts"],"shortcuts modal did not close")
+    for key,tool in (("erase","Eraser"),("fill","Fill"),("shade","Shade"),("recolor","Recolor"),("pick","Eyedropper"),("line","Line"),("rect","Rect"),("oval","Circle"),("select","Select"),("brush","Brush")):
+        app.click("tool:"+key)
+        app.wait(lambda s:s["state"]["tool"]==tool,"tool selection failed: "+key)
+        app.capture("tool-"+key)
+    gui.press("e")
+    app.wait(lambda s:s["state"]["tool"]=="Eraser","keyboard shortcut E failed")
+    gui.press("b")
+    app.wait(lambda s:s["state"]["tool"]=="Brush","keyboard shortcut B failed")
     # A real click clears the layer; undo/redo must restore exact pixel hashes.
     original=app.wait(lambda s:True,"initial art")["state"]["body_hash"]
     app.click("clear")
@@ -162,6 +212,25 @@ def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["body_hash"]==blank,"undo stroke")
     app.click("undo")
     app.wait(lambda s:s["state"]["body_hash"]==original,"undo clear")
+    # Native picker cancellation must leave the artwork unchanged.
+    app.dialog("dialog:png","Import PNG")
+    app.wait(lambda s:s["state"]["body_hash"]==original,"cancelled PNG import changed artwork")
+    # Save and reopen the same project using OS dialogs, with exact pixel recovery.
+    project=app.fixtures/"native-project.diypet.json"
+    app.dialog("dialog:save","Save DIYPets project",project,save=True)
+    assert project.is_file() and project.stat().st_size>100,"save project missing"
+    app.click("clear")
+    app.wait(lambda s:s["state"]["body_pixels"]==0,"clear before reopen failed")
+    app.dialog("dialog:open","Open DIYPets project",project)
+    app.wait(lambda s:s["state"]["body_hash"]==original,"reopened project does not restore original art")
+    # A real PNG import changes pixels. Reopen the project to recover the master.
+    fixture=app.fixtures/"native-import.png"
+    png=Image.new("RGBA",(128,128),(0,0,0,0))
+    png.paste((211,44,98,255),(30,35,90,95));png.save(fixture)
+    app.dialog("dialog:png","Import PNG",fixture)
+    app.wait(lambda s:s["state"]["body_pixels"]>0 and s["state"]["body_hash"]!=original,"PNG import failed")
+    app.dialog("dialog:open","Open DIYPets project",project)
+    app.wait(lambda s:s["state"]["body_hash"]==original,"project restore after PNG import failed")
     app.tab("Costumes","Costumes")
     count=app.wait(lambda s:s["state"]["costumes"]>0,"costumes not initialized")["state"]["costumes"]
     app.click("costume:duplicate")
@@ -176,6 +245,14 @@ def studio_flow(app,installed):
         app.click("sheet:"+key)
         app.wait(lambda s:s["state"]["sheet_mode"]==mode,"slice mode did not change")
         app.capture("sheet-"+key)
+    sheet=app.fixtures/"native-sheet.png"
+    im=Image.new("RGBA",(128,64))
+    im.paste((220,70,90,255),(12,12,52,52))
+    im.paste((90,180,230,255),(76,12,116,52))
+    im.save(sheet)
+    app.dialog("dialog:sheet","Open sprite sheet",sheet)
+    app.wait(lambda s:s["state"]["sheet_frames"]>0,"sheet import produced no frames")
+    app.capture("sheet-import")
     app.tab("Sandbox","Sandbox")
     app.click("sandbox:ball")
     app.wait(lambda s:s["state"]["sandbox_ball"],"ball not spawned")
@@ -193,6 +270,95 @@ def studio_flow(app,installed):
     app.wait(lambda s:(target/"deskpet.xml").is_file() and (target/"icon.png").is_file(),"export files not created",timeout=40)
     assert sprite_tiles(target/"deskpet.xml"),"exported pack has no visible source tiles"
     app.capture("export-library")
+    # Re-export must prompt for overwrite; Cancel leaves the exact XML unchanged.
+    digest=sha(target/"deskpet.xml")
+    app.click("export:library")
+    app.wait(lambda s:s["state"]["confirm_overwrite"],"missing overwrite confirmation")
+    app.capture("overwrite-modal")
+    app.click("modal:overwrite-cancel")
+    app.wait(lambda s:not s["state"]["confirm_overwrite"],"overwrite cancel failed")
+    assert sha(target/"deskpet.xml")==digest,"cancelled overwrite modified pack"
+    xml=app.fixtures/"shareable.xml"
+    app.dialog("dialog:xml","Save shareable XML",xml,save=True)
+    assert xml.is_file() and sprite_tiles(xml),"shareable XML export invalid"
+    gif=app.fixtures/"animation.gif"
+    app.dialog("dialog:gif","Save animated GIF",gif,save=True)
+    with Image.open(gif) as rendered:
+        assert rendered.format=="GIF" and rendered.n_frames>1,"GIF export not animated"
+    # Native close of unsaved edits must ask; Cancel and Discard are distinct.
+    app.tab("Draw","Draw")
+    app.click("draw:canvas",fx=.4,fy=.4)
+    app.wait(lambda s:s["state"]["unsaved"],"expected unsaved edits")
+    native_close(app,gui)
+    app.wait(lambda s:s["state"]["confirm_close"],"missing unsaved close modal")
+    app.capture("unsaved-modal")
+    app.click("modal:close-cancel")
+    app.wait(lambda s:not s["state"]["confirm_close"],"close cancellation failed")
+    native_close(app,gui)
+    app.wait(lambda s:s["state"]["confirm_close"],"missing second close modal")
+    app.click("modal:discard")
+    assert app.proc.wait(timeout=10)==0,"Creator did not close cleanly"
+
+
+def custom_playback(installed,built,out,report,suffix):
+    # Launch the just-exported user-created artwork, not a built-in fallback.
+    import tkinter as tk
+    exe=installed/("diypets"+suffix)
+    assert sha(exe)==sha(built/("diypets"+suffix))
+    tiles=sprite_tiles(installed/"assets"/"ci_native_pet"/"deskpet.xml")
+    settings=installed/"settings.toml"
+    settings.write_text('pet_pack = "ci_native_pet"\npet_size = 128\nwalk_speed = 2\n'
+                        'climb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
+    root=tk.Tk()
+    root.overrideredirect(True)
+    sw,sh=gui.size()
+    root.geometry(f"{sw}x{sh}+0+0")
+    root.configure(background="#e2b06a")
+    proc=None
+    log=None
+    try:
+        root.update()
+        root.lower();root.update()
+        time.sleep(.5)
+        with mss.MSS() as screen:
+            def shot():
+                im=screen.grab(screen.monitors[1])
+                return Image.frombytes("RGB",im.size,im.rgb)
+            baseline=shot()
+            log=(out/"custom-runner.log").open("wb")
+            proc=subprocess.Popen([str(exe)],cwd=installed,stdout=log,stderr=subprocess.STDOUT)
+            title="diypets - ci_native_pet"
+            deadline=time.monotonic()+25
+            samples=[]
+            while time.monotonic()<deadline and len(samples)<8:
+                root.update()
+                if sys.platform.startswith("linux"):root.lower();root.update()
+                assert proc.poll() is None,"custom runner exited"
+                try:
+                    a=native_window(proc.pid,title)
+                    im=shot()
+                    b=native_window(proc.pid,title)
+                except AssertionError:
+                    time.sleep(.15);continue
+                def scaled(r):
+                    return tuple(round(v*f) for v,f in zip(r,(im.width/sw,im.height/sh,im.width/sw,im.height/sh)))
+                try:
+                    rect,stats,art=registered_capture(baseline,im,scaled(a),scaled(b),tiles)
+                except RegistrationError:
+                    time.sleep(.1);continue
+                samples.append({"rect":list(rect),"artwork":art,"stats":stats})
+                im.save(out/f"custom-pet-{len(samples):02}.png")
+                time.sleep(.18)
+            assert len(samples)==8,"custom artwork not captured eight times"
+            assert len({tuple(x["rect"][:2]) for x in samples})>1,"custom pet did not move"
+            report["cases"].append({"app":"diypets","case":"custom-export-playback","status":"passed","samples":samples})
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+        if log:log.close()
+        root.destroy()
 
 
 def main():
@@ -215,6 +381,7 @@ def main():
             app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)
             flow(app)
             app.close();app=None
+        custom_playback(installed,args.built_dir.resolve(),out,report,suffix)
         report["status"]="passed"
     except Exception as e:
         report["error"]=str(e)

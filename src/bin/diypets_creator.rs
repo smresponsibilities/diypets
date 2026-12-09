@@ -74,7 +74,7 @@ enum EditLayer {
     Face(FaceSlot),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Brush,
     Eraser,
@@ -828,9 +828,8 @@ impl StudioApp {
     }
 
     fn import_svg_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("2D Vector SVG", &["svg"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("2D Vector SVG", &["svg"]), "Import SVG")
         else {
             return;
         };
@@ -864,9 +863,8 @@ impl StudioApp {
     }
 
     fn import_png_layer_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("PNG Image", &["png"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("PNG Image", &["png"]), "Import PNG")
         else {
             return;
         };
@@ -886,10 +884,9 @@ impl StudioApp {
     }
 
     fn save_project_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(format!("{}.diypet.json", self.project.pack_id))
-            .add_filter("DIYPets V2 Project", &["json"])
-            .save_file()
+            .add_filter("DIYPets V2 Project", &["json"]), "Save DIYPets project")
         else {
             return;
         };
@@ -902,9 +899,8 @@ impl StudioApp {
     }
 
     fn open_project_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("DIYPets V2 Project", &["json"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("DIYPets V2 Project", &["json"]), "Open DIYPets project")
         else {
             return;
         };
@@ -922,10 +918,9 @@ impl StudioApp {
     }
 
     fn export_standalone_xml_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(format!("{}.xml", sanitize_pack_id(&self.project.pack_id)))
-            .add_filter("DIYPets / eSheep XML", &["xml"])
-            .save_file()
+            .add_filter("DIYPets / eSheep XML", &["xml"]), "Save shareable XML")
         else {
             return;
         };
@@ -1902,10 +1897,9 @@ impl StudioApp {
             sanitize_pack_id(&self.project.pack_id),
             if social_card { "card" } else { "transparent" }
         );
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(&default_name)
-            .add_filter("Animated GIF", &["gif"])
-            .save_file()
+            .add_filter("Animated GIF", &["gif"]), "Save animated GIF")
         else {
             return;
         };
@@ -2053,9 +2047,8 @@ impl StudioApp {
     }
 
     fn pick_sprite_sheet_dialog(&mut self, ctx: &egui::Context) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Sprite Sheet", &["png", "gif", "jpg", "jpeg", "webp"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("Sprite Sheet", &["png", "gif", "jpg", "jpeg", "webp"]), "Open sprite sheet")
         else {
             return;
         };
@@ -2623,12 +2616,12 @@ impl eframe::App for StudioApp {
                             self.unsaved_changes = false;
                             self.confirm_close_modal = false;
                         }
-                        if ui.button("Discard & Close").clicked() {
+                        if ui_probe::record("modal:discard",ui.button("Discard & Close")).clicked() {
                             self.allow_close = true;
                             self.confirm_close_modal = false;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui_probe::record("modal:close-cancel",ui.button("Cancel")).clicked() {
                             self.confirm_close_modal = false;
                         }
                     });
@@ -2734,7 +2727,7 @@ impl eframe::App for StudioApp {
                             }
                         });
                     ui.add_space(8.0);
-                    if ui.button("Close").clicked() {
+                    if ui_probe::record("modal:shortcuts-close",ui.button("Close")).clicked() {
                         self.show_shortcuts_modal = false;
                     }
                 });
@@ -2773,16 +2766,16 @@ impl eframe::App for StudioApp {
                 {
                     self.request_export(true);
                 }
-                if ui.button("Open Project").clicked() {
+                if ui_probe::record("dialog:open",ui.button("Open Project")).clicked() {
                     self.open_project_dialog();
                 }
-                if ui.button("? Shortcuts").clicked() {
+                if ui_probe::record("modal:shortcuts",ui.button("? Shortcuts")).clicked() {
                     self.show_shortcuts_modal = !self.show_shortcuts_modal;
                 }
-                if ui.button("Save Project").clicked() {
+                if ui_probe::record("dialog:save",ui.button("Save Project")).clicked() {
                     self.save_project_dialog();
                 }
-                if ui.button("Import 2D SVG").clicked() {
+                if ui_probe::record("dialog:svg",ui.button("Import 2D SVG")).clicked() {
                     self.import_svg_dialog();
                 }
                 ui.separator();
@@ -2991,7 +2984,7 @@ impl eframe::App for StudioApp {
                     });
 
                     ui.horizontal(|ui| {
-                        if ui.button("Import PNG").clicked() {
+                        if ui_probe::record("dialog:png",ui.button("Import PNG")).clicked() {
                             self.import_png_layer_dialog();
                         }
                         if ui_probe::record("clear", ui.button("Clear Layer")).clicked() {
@@ -3009,16 +3002,16 @@ impl eframe::App for StudioApp {
                     ui.separator();
                     ui.label(egui::RichText::new("Tools").strong());
                     ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(&mut self.tool, Tool::Brush, "Brush (B)");
-                        ui.selectable_value(&mut self.tool, Tool::Eraser, "Erase (E)");
-                        ui.selectable_value(&mut self.tool, Tool::Fill, "Fill (G)");
-                        ui.selectable_value(&mut self.tool, Tool::Shade, "Shade (H)");
-                        ui.selectable_value(&mut self.tool, Tool::Recolor, "Recolor (R)");
-                        ui.selectable_value(&mut self.tool, Tool::Eyedropper, "Pick (I)");
-                        ui.selectable_value(&mut self.tool, Tool::Line, "Line (L)");
-                        ui.selectable_value(&mut self.tool, Tool::Rect, "Rect (U)");
-                        ui.selectable_value(&mut self.tool, Tool::Circle, "Oval (O)");
-                        ui.selectable_value(&mut self.tool, Tool::Select, "Select (M)");
+                        ui_probe::record("tool:brush",ui.selectable_value(&mut self.tool, Tool::Brush, "Brush (B)"));
+                        ui_probe::record("tool:erase",ui.selectable_value(&mut self.tool, Tool::Eraser, "Erase (E)"));
+                        ui_probe::record("tool:fill",ui.selectable_value(&mut self.tool, Tool::Fill, "Fill (G)"));
+                        ui_probe::record("tool:shade",ui.selectable_value(&mut self.tool, Tool::Shade, "Shade (H)"));
+                        ui_probe::record("tool:recolor",ui.selectable_value(&mut self.tool, Tool::Recolor, "Recolor (R)"));
+                        ui_probe::record("tool:pick",ui.selectable_value(&mut self.tool, Tool::Eyedropper, "Pick (I)"));
+                        ui_probe::record("tool:line",ui.selectable_value(&mut self.tool, Tool::Line, "Line (L)"));
+                        ui_probe::record("tool:rect",ui.selectable_value(&mut self.tool, Tool::Rect, "Rect (U)"));
+                        ui_probe::record("tool:oval",ui.selectable_value(&mut self.tool, Tool::Circle, "Oval (O)"));
+                        ui_probe::record("tool:select",ui.selectable_value(&mut self.tool, Tool::Select, "Select (M)"));
                     });
                     if self.tool == Tool::Shade {
                         ui.horizontal(|ui| {
@@ -3285,7 +3278,7 @@ impl eframe::App for StudioApp {
                     ui.label(egui::RichText::new("Intelligent 8-Bit Sheet Importer").strong());
                     ui.label(egui::RichText::new("Drop any PNG/GIF/JPG sprite sheet. Auto-strips solid BG, detects pixel scale, locks feet to 0px, and buckets states.").size(11.0).color(egui::Color32::GRAY));
                     ui.add_space(6.0);
-                    if ui.button("Choose Sprite Sheet...").clicked() {
+                    if ui_probe::record("dialog:sheet",ui.button("Choose Sprite Sheet...")).clicked() {
                         self.pick_sprite_sheet_dialog(ui.ctx());
                     }
                     ui.separator();
@@ -3373,12 +3366,12 @@ impl eframe::App for StudioApp {
                         self.request_export(false);
                     }
                     ui.add_space(4.0);
-                    if ui.button("Save Shareable .xml File...").clicked() {
+                    if ui_probe::record("dialog:xml",ui.button("Save Shareable .xml File...")).clicked() {
                         self.export_standalone_xml_dialog();
                     }
                     ui.separator();
                     ui.label(egui::RichText::new("Shareable GIF Export").strong());
-                    if ui.button("Export Transparent GIF...").on_hover_text("Lossless pixel-art transparent loop (zero ghosting)").clicked() {
+                    if ui_probe::record("dialog:gif",ui.button("Export Transparent GIF...")).on_hover_text("Lossless pixel-art transparent loop (zero ghosting)").clicked() {
                         self.export_studio_gif(false);
                     }
                     if ui.button("Export Social Card GIF...").on_hover_text("Dark-teal framed loop ready for X, Reddit, and Discord").clicked() {
@@ -3397,11 +3390,11 @@ impl eframe::App for StudioApp {
                                     format!("Pack '{}' already exists!", self.project.pack_id),
                                 );
                                 ui.horizontal(|ui| {
-                                    if ui.button("Overwrite").clicked() {
+                                    if ui_probe::record("modal:overwrite",ui.button("Overwrite")).clicked() {
                                         let act = self.pending_activate;
                                         self.execute_export(&existing, act);
                                     }
-                                    if ui.button("Cancel").clicked() {
+                                    if ui_probe::record("modal:overwrite-cancel",ui.button("Cancel")).clicked() {
                                         self.confirm_overwrite_path = None;
                                     }
                                 });
@@ -4071,7 +4064,10 @@ impl eframe::App for StudioApp {
                 "body_pixels":self.project.body.iter().filter(|p| p[3]>0).count(),
                 "undo":self.undo_stack.len(),"redo":self.redo_stack.len(),
                 "costumes":self.costume_frames.len(),"sheet_mode":self.sheet_slice_mode,
-                "sandbox_ball":self.sb_ball.is_some(),"name":self.project.display_name,"pack_id":self.project.pack_id})
+                "sandbox_ball":self.sb_ball.is_some(),"name":self.project.display_name,"pack_id":self.project.pack_id,
+                "tool":format!("{:?}",self.tool),"shortcuts":self.show_shortcuts_modal,
+                "confirm_close":self.confirm_close_modal,"confirm_overwrite":self.confirm_overwrite_path.is_some(),
+                "unsaved":self.unsaved_changes,"status":self.status_msg,"sheet_frames":self.sheet_ingested.as_ref().map(|s|s.frames.len()).unwrap_or(0)})
         });
     }
 }

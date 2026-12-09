@@ -666,9 +666,8 @@ impl MyApp {
     }
 
     fn import_xml_dialog(&mut self) -> bool {
-        let Some(src_path) = rfd::FileDialog::new()
-            .add_filter("DIYPets / eSheep XML or 2D SVG", &["xml", "svg"])
-            .pick_file()
+        let Some(src_path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("DIYPets / eSheep XML or 2D SVG", &["xml", "svg"]), "Import DIYPets pack")
         else {
             return false;
         };
@@ -1060,15 +1059,14 @@ impl eframe::App for MyApp {
                     {
                         open_creator = true;
                     }
-                    if ui.button("Import .xml / .svg").clicked() {
+                    if ui_probe::record("import:pack", ui.button("Import .xml / .svg")).clicked() {
                         self.toasts
                             .info("Select a .xml pack or .svg file to import");
                         if self.import_xml_dialog() {
                             changed = true;
                         }
                     }
-                    if ui
-                        .button("Launch Pet")
+                    if ui_probe::record("runner:launch", ui.button("Launch Pet"))
                         .on_hover_text("Start the desktop pet runner")
                         .clicked()
                     {
@@ -1132,11 +1130,11 @@ impl eframe::App for MyApp {
                         .color(egui::Color32::from_rgb(150, 160, 180)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(
+                        ui_probe::record("gallery:search", ui.add(
                             egui::TextEdit::singleline(&mut self.search)
                                 .hint_text("Search pets or authors...")
                                 .desired_width(210.0),
-                        );
+                        ));
                     });
                 });
                 ui.add_space(8.0);
@@ -1497,7 +1495,7 @@ impl eframe::App for MyApp {
             eprintln!("Failed to save settings: {}", e);
         }
 
-        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading}));
+        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner}));
         ui.ctx().request_repaint_after(REFRESH_INTERVAL);
     }
 }

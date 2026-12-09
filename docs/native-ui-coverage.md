@@ -1,0 +1,20 @@
+# Native UI acceptance inventory
+
+Goal: zero routine manual GUI clicks required for release certification. This is a coverage contract, not evidence that the candidate passes. Hosted CI executes actual extracted binaries with OS mouse/keyboard input, and records screenshots, native file picker events, state and persisted artifacts. Hardware-specific cases can be scheduled on dedicated self-hosted runners when available.
+
+| Area | Executable candidate coverage | Outstanding |
+|---|---|---|
+| Runner | Five built-ins, transparent backgrounds, movement, real drag, resize; custom export playback | All distinct animation states, native tray/context menu actions, click-through hit tests, overlays, eight-pet motion, intentional hide, clean quit, performance |
+| macOS | Mission Control, synthetic Spaces/Show Desktop and focus retention (passed on a237cd9) | Stage Manager, physical trackpad, actual mixed backing scales/hotplug |
+| Linux | Compositor loss/restart passed on a237cd9; two real virtual RandR outputs and removal | Final topology run; GNOME/KDE XWayland and real hotplug; native Wayland unsupported |
+| Settings | Three tabs, search/selection, herd add/remove/clear/limit, controls and settings persistence, native import cancellation, native close | Accepted XML/SVG import, remote download/remove/error, all live controls, launch/create buttons, keyboard-only navigation, visual layout comparisons |
+| Creator | Seven tabs, ten tool selections, B/E shortcuts, drawing/clear/undo/redo, project open/save, PNG cancel/import, costumes, slice mode/import, sandbox ball/reset, XML/GIF/library export, overwrite cancel, unsaved close cancel/discard | Every editing action, actual SVG import, rig joint drag, all animation keyframes, costume effects, file-dialog error branches, overwrite accept, social GIF, project dirty lifecycle, keyboard-only focus order, responsive size/DPI visual baselines |
+| Distribution | Exact archive and binary hashes; installer script checks | All native package manager install/update/uninstall paths |
+
+## Evidence rules
+
+Each required action needs a native input path plus an independent postcondition: on-disk output, actual pixel content, geometry, persisted state or native window event. An observed widget location alone is not a pass. Native file picker acceptance requires an actual active OS dialog and the selected path; cancellation must return None. No mock file picker is allowed. Missing capabilities or permissions block the corresponding test rather than silently skipping it. Do not count generic screenshots as visual baseline comparisons.
+
+## Release rule
+
+Until every required scope is automated and green on the exact candidate, this inventory is incomplete. Physical input/hardware-only cases require dedicated equipment; they must be reported separately from hosted automation. No release certification from a synthetic gesture test alone.

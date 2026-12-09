@@ -225,6 +225,10 @@ def main():
                         im.save(out/(f"{pet}-unregistered-{rejected_registration}.png"))
                     time.sleep(.03)
                     continue
+                except AssertionError:
+                    im.save(out/(f"{pet}-fatal-artwork.png"))
+                    (out/(f"{pet}-fatal-artwork.json")).write_text(json.dumps({"native_before":list(r1),"native_after":list(r2),"pixel_before":list(scale(r1,im)),"pixel_after":list(scale(r2,im))},indent=2))
+                    raise
                 x,y,w,h=rect
                 crop=im.crop((x,y,x+w,y+h))
                 trace.append({"time":stamp(),"rect":list(rect),"native_before":list(r1),"native_after":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),"artwork":artwork,**stats})

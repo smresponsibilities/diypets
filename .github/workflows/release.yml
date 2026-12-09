@@ -101,7 +101,7 @@ jobs:
         run: |
           python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
           if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy
             python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
@@ -174,6 +174,7 @@ jobs:
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
           set +e
+          python -m compileall -q scripts/native_*.py scripts/test_native_*.py
           python scripts/native_app_ui.py --installed-dir "native-installed/$ARTIFACT" --built-dir "target/$TARGET/release" --out native-evidence/ui --commit "$(git rev-parse HEAD)"
           ui_status=$?
           set -e
