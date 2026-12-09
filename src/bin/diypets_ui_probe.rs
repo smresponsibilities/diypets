@@ -24,6 +24,13 @@ pub fn begin() {
 
 pub fn record(id: &str, response: egui::Response) -> egui::Response {
     rect(id, response.interact_rect, response.enabled());
+    if directory().is_some() {
+        WIDGETS.with(|w| {
+            if let Some(entry) = w.borrow_mut().get_mut(id) {
+                entry["focused"] = json!(response.has_focus());
+            }
+        });
+    }
     response
 }
 

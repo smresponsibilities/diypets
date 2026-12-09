@@ -2134,17 +2134,6 @@ impl ApplicationHandler for DeskpetApp {
                 let (px, py) = ((position.x / pet.window.scale_factor()) as f32, (position.y / pet.window.scale_factor()) as f32);
                 #[cfg(not(target_os = "macos"))]
                 let (px, py) = (position.x as f32, position.y as f32);
-                #[cfg(all(not(windows), not(target_os = "macos")))]
-                if pet.is_dragging
-                    && let Ok(outer) = pet.window.outer_position()
-                {
-                    let new_x = outer.x as f32 + (px - pet.drag_grab_offset.0);
-                    let new_y = outer.y as f32 + (py - pet.drag_grab_offset.1);
-                    pet.cursor_velocity = (new_x - pet.state.x, new_y - pet.state.y);
-                    pet.drag_sample_ms = 16;
-                    pet.state.x = new_x;
-                    pet.state.y = new_y;
-                }
                 if !pet.is_dragging {
                     let dx = px - pet.cursor_pos.0;
                     let dy = py - pet.cursor_pos.1;
@@ -2323,11 +2312,23 @@ impl ApplicationHandler for DeskpetApp {
                 pet.last_tick = now;
 
                 #[cfg(not(windows))]
-                let display_rects: Vec<_> = event_loop
-                    .available_monitors()
-                    .map(|m| desktop_monitor_rect(&m, true))
-                    .filter(|r| r.2 > r.0 && r.3 > r.1)
-                    .collect();
+                let display_rects: Vec<_> = {
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let live = x11_surface::live_monitor_rects();
+                        if !live.is_empty() {
+                            live.into_iter().map(x11_surface::intersect_work_area).collect()
+                        } else {
+                            event_loop.available_monitors().map(|m| desktop_monitor_rect(&m, true))
+                                .filter(|r| r.2 > r.0 && r.3 > r.1).collect()
+                        }
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        event_loop.available_monitors().map(|m| desktop_monitor_rect(&m, true))
+                            .filter(|r| r.2 > r.0 && r.3 > r.1).collect()
+                    }
+                };
                 #[cfg(not(windows))]
                 let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, pet.state.pet_size as f32,
                     scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, pet.state.pet_size) as f32);

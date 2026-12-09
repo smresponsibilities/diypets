@@ -97,7 +97,11 @@ class App:
         s=self.widget(key)
         native_window(self.proc.pid,self.title)
         x,y=self.coords(s,s["widgets"][key]["rect"],fx,fy)
-        gui.click(x,y)
+        gui.moveTo(x,y)
+        time.sleep(.10)
+        gui.mouseDown()
+        time.sleep(.08)
+        gui.mouseUp()
     def drag(self,key,start,end):
         s=self.widget(key)
         native_window(self.proc.pid,self.title)
@@ -116,11 +120,13 @@ class App:
         return result
     def text(self,key,text):
         self.click(key)
+        self.wait(lambda s:s["widgets"].get(key,{}).get("focused",False),"text field did not acquire keyboard focus: "+key)
         gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
+        time.sleep(.12)
+        gui.press("backspace")
         if text:
-            gui.write(text,interval=.025)
-        else:
-            gui.press("backspace")
+            gui.write(text,interval=.05)
+        time.sleep(.12)
     def capture(self,label):
         s=self.wait(lambda x:True,"missing viewport")
         native_window(self.proc.pid,self.title)
@@ -208,7 +214,8 @@ def settings_flow(app,path):
         app.capture("toggle-"+key)
     for key in ("pet_size","walk_speed"):
         old=app.wait(lambda s:True,"slider state")["state"]["settings"][key]
-        app.click("settings:"+key,fx=.15)
+        # Response includes track, number field and label. Drag inside track.
+        app.drag("settings:"+key,(.12,.5),(.38,.5))
         app.wait(lambda s:s["state"]["settings"][key]!=old and persisted(path,key,s["state"]["settings"][key]),f"{key} slider did not persist")
         app.capture("slider-"+key)
     app.tab("gallery","Gallery")
@@ -335,9 +342,7 @@ def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["status"] is not None and s["state"]["status"][1] and "bundled pet name" in s["state"]["status"][0],"reserved pack ID accepted")
     assert sha(builtin)==original_builtin,"built-in artwork overwritten"
     app.capture("reject-reserved-pack-id")
-    app.click("export:id")
-    gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
-    gui.write("ci_native_pet",interval=.03)
+    app.text("export:id","ci_native_pet")
     app.wait(lambda s:s["state"]["pack_id"]=="ci_native_pet","pack ID edit failed")
     app.click("export:library")
     target=installed/"assets"/"ci_native_pet"

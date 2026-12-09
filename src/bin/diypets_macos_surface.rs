@@ -116,6 +116,8 @@ impl MacSurface {
             let _: () = msg_send![native, setBackgroundColor: clear];
             let _: () = msg_send![native, setHasShadow: Bool::NO];
             let _: () = msg_send![native, setHidesOnDeactivate: Bool::NO];
+            // A decorative window must not be removed by application hiding.
+            let _: () = msg_send![native, setCanHide: Bool::NO];
             // Join Spaces without activating the application. Stationary
             // and ignores-cycle exclude this decorative overlay from cycling.
             // Clear mutually exclusive move-to-active/managed/transient and

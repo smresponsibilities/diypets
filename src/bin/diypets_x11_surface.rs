@@ -5,7 +5,7 @@ use std::{num::NonZeroU32, ops::{Deref, DerefMut}, rc::Rc};
 use winit::window::Window;
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{AtomEnum, ConnectionExt, CreateGCAux, ImageFormat, ImageOrder},
+    protocol::{randr::ConnectionExt as RandrExt, xproto::{AtomEnum, ConnectionExt, CreateGCAux, ImageFormat, ImageOrder}},
     rust_connection::RustConnection,
 };
 
@@ -55,6 +55,40 @@ pub fn check_session() -> Result<(), &'static str> {
 }
 
 type DesktopRect = (f32, f32, f32, f32);
+thread_local! {
+    static LIVE_MONITORS: std::cell::RefCell<Option<(std::time::Instant, Vec<DesktopRect>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn query_active_crtcs() -> Option<Vec<DesktopRect>> {
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let resources = conn.randr_get_screen_resources_current(root).ok()?.reply().ok()?;
+    let mut rects = Vec::new();
+    for crtc in resources.crtcs {
+        let info = conn.randr_get_crtc_info(crtc, resources.config_timestamp).ok()?.reply().ok()?;
+        if info.mode != 0 && info.width > 0 && info.height > 0 {
+            let (x,y) = (info.x as f32, info.y as f32);
+            let rect = (x,y,x + info.width as f32,y + info.height as f32);
+            if !rects.contains(&rect) {
+                rects.push(rect);
+            }
+        }
+    }
+    Some(rects)
+}
+
+/// Read active RandR CRTCs directly rather than relying on potentially stale
+/// winit monitor enumeration during hotplug. Bound polling to five times/sec.
+pub fn live_monitor_rects() -> Vec<DesktopRect> {
+    LIVE_MONITORS.with(|slot| {
+        let mut cache = slot.borrow_mut();
+        if cache.as_ref().is_none_or(|(at,_)| at.elapsed() >= std::time::Duration::from_millis(200)) {
+            *cache = Some((std::time::Instant::now(), query_active_crtcs().unwrap_or_default()));
+        }
+        cache.as_ref().map(|(_,rects)| rects.clone()).unwrap_or_default()
+    })
+}
 thread_local! {
     static WORK_AREA: std::cell::RefCell<Option<(std::time::Instant, Option<DesktopRect>)>> =
         const { std::cell::RefCell::new(None) };

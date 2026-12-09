@@ -118,6 +118,8 @@ def main():
         def move(x,y):
             xtest.fake_input(d,X.MotionNotify,x=int(x),y=int(y))
             d.sync()
+            pointer=d.screen().root.query_pointer()
+            assert abs(pointer.root_x-int(x))<=1 and abs(pointer.root_y-int(y))<=1, f"XTEST pointer clamped: requested {(x,y)}, actual {(pointer.root_x,pointer.root_y)}"
         def drag_to(pos,label):
             target=(pos[0]+400,pos[1]+300)
             region=(pos[0],pos[1],pos[0]+800,pos[1]+600)
@@ -135,6 +137,8 @@ def main():
                         time.sleep(.04)
                     time.sleep(.4)
                     dragged=bounds()
+                    shot().save(out/(label+f"-drag-attempt-{attempt+1}.png"))
+                    report.setdefault("drag_attempts",[]).append({"layout":label,"attempt":attempt+1,"start":[gx,gy],"target":list(target),"bounds":list(dragged)})
                     followed=inside(dragged,region) and inside((target[0],target[1],1,1),
                         (dragged[0],dragged[1],dragged[0]+dragged[2],dragged[1]+dragged[3]))
                     if followed:
@@ -150,6 +154,7 @@ def main():
             wait_bounds((0,0,800,600))
             topology.set_secondary(pos)
             paint()
+            (out/(label+"-randr.txt")).write_text(subprocess.check_output(["xrandr","--verbose"],text=True))
             wait_bounds((0,0,800,600))
             time.sleep(.3)
             dragged=drag_to(pos,label)
