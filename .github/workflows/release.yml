@@ -12,6 +12,7 @@ on:
       - "Cargo.*"
       - "assets/**"
       - "scripts/native_*.py"
+      - "scripts/test_native_*.py"
       - ".github/workflows/release.yml"
 
 permissions:
@@ -103,7 +104,7 @@ jobs:
             python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
-            python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices
+            python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa
           fi
       - name: Verify and extract exact distributable archive
         shell: bash
@@ -156,6 +157,7 @@ jobs:
             picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
             sleep 2
             kill -0 "$picom_pid"
+            export DIYPETS_TEST_COMPOSITOR_PID="$picom_pid"
             python scripts/test_native_x11_window.py
           fi
           python scripts/native_visual_oracle.py

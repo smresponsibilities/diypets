@@ -18,6 +18,33 @@ fn compositor_present(conn: &RustConnection, screen: usize) -> Result<bool, ()> 
     Ok(owner != 0)
 }
 
+thread_local! {
+    static COMPOSITOR_CONNECTION: std::cell::RefCell<Option<(RustConnection, u32)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Poll the EWMH compositor selection on a persistent connection. If it
+/// breaks, reconnect on the next poll instead of reusing a failed connection.
+pub fn compositor_available() -> bool {
+    COMPOSITOR_CONNECTION.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            let Ok((conn, screen)) = x11rb::connect(None) else { return false; };
+            let name = format!("_NET_WM_CM_S{screen}");
+            let Ok(cookie) = conn.intern_atom(false, name.as_bytes()) else { return false; };
+            let Ok(reply) = cookie.reply() else { return false; };
+            *slot = Some((conn, reply.atom));
+        }
+        let result = slot.as_ref().and_then(|(conn, atom)| {
+            conn.get_selection_owner(*atom).ok()?.reply().ok().map(|r| r.owner != 0)
+        });
+        if result.is_none() {
+            *slot = None;
+        }
+        result.unwrap_or(false)
+    })
+}
+
 pub fn check_session() -> Result<(), &'static str> {
     let (conn, screen) = x11rb::connect(None)
         .map_err(|_| "No usable X11/XWayland display. Native Wayland desktop positioning is not supported.")?;

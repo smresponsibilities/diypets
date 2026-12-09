@@ -7,6 +7,7 @@ from PIL import Image
 from native_visual_oracle import motion, test_negative_controls, sprite_tiles
 from native_capture_registration import registered_capture, RegistrationError
 from native_drag_target import interior_grab
+from native_transition_checks import linux_compositor_cycle, macos_transitions
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
 _x11_windows=None
@@ -108,7 +109,7 @@ def main():
     ap.add_argument("--commit",required=True)
     args=ap.parse_args()
     out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
-    report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
+    report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","physical mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
     proc=None; root=None; log=None; frames=[]; recorder=None; screen=None; spawned_pids=[]
     def write():
         (out/"test-report.json").write_text(json.dumps(report,indent=2))
@@ -311,6 +312,29 @@ def main():
             else: raise AssertionError("settings reload did not resize the native window")
             capture(pet+"-resized")
             report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged),"attempts":drag_attempts},"dark":stats_dark,"resized":list(resized)})
+            # Extra real system transitions run on the last mascot, so no
+            # subsequent test can accidentally rely on a changed desktop state.
+            if pet == PETS[-1] and sys.platform in ("darwin", "linux"):
+                def verify_visible(label):
+                    current=paint("#182d49")
+                    deadline=time.monotonic()+10
+                    while time.monotonic()<deadline:
+                        r1=find(proc.pid,title,2)
+                        current=screenshot()
+                        r2=find(proc.pid,title,2)
+                        try:
+                            rect,stats,art=registered_capture(dark_base,current,scale(r1,current),scale(r2,current),tiles)
+                        except RegistrationError:
+                            time.sleep(.1)
+                            continue
+                        current.save(out/(label+".png"))
+                        return
+                    raise AssertionError("no registered visible artwork after "+label)
+                recorder.event(pet+": native system transitions")
+                if sys.platform=="darwin":
+                    report["system_transitions"]=macos_transitions(root,gui,proc,capture,screenshot,verify_visible,out)
+                else:
+                    report["system_transitions"]=linux_compositor_cycle(proc,native_window,title,capture,verify_visible,out)
             # Terminate only the process started by this harness; clean tray quit
             # is deliberately not claimed by this test.
             proc.terminate()

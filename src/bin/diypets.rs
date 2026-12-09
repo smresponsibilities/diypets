@@ -1031,6 +1031,10 @@ struct DeskpetApp {
     fullscreen_hidden: bool,
     fullscreen_streak: u8,
     last_visible: bool,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    x11_compositor_available: bool,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    last_compositor_check: u64,
     last_fullscreen_check: u64,
     settings_path: PathBuf,
     last_settings_mod: Option<std::time::SystemTime>,
@@ -1099,6 +1103,10 @@ impl DeskpetApp {
     }
 
     fn drop_toy_ball(&mut self, event_loop: &ActiveEventLoop, now_ms: u64) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if !self.x11_compositor_available {
+            return;
+        }
         let (sx, sy) = self
             .pets
             .first()
@@ -1400,6 +1408,7 @@ impl DeskpetApp {
         while let Ok(cmd) = self.agent_rx.try_recv() {
             if let Some(msg) = cmd.text.as_deref()
                 && !msg.trim().is_empty()
+                && self.last_visible
             {
                 let dur = cmd.duration_ms.unwrap_or(4500).clamp(1000, 15_000);
                 self.bubble = SpeechBubbleOverlay::create(event_loop, msg.trim(), now_ms + dur);
@@ -1544,6 +1553,8 @@ impl DeskpetApp {
 
     fn sync_visibility(&mut self) {
         let should_show = !self.quiet_mode && !self.fullscreen_hidden;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let should_show = should_show && self.x11_compositor_available;
         if should_show == self.last_visible {
             return;
         }
@@ -1574,6 +1585,40 @@ impl DeskpetApp {
             if should_show {
                 ball.last_pos = None;
             }
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn check_x11_compositor(&mut self, now_ms: u64) {
+        if now_ms.saturating_sub(self.last_compositor_check) < 250 {
+            return;
+        }
+        self.last_compositor_check = now_ms;
+        let available = x11_surface::compositor_available();
+        if available == self.x11_compositor_available {
+            return;
+        }
+        self.x11_compositor_available = available;
+        if !available {
+            // The X server can display ARGB windows as opaque rectangles when
+            // the compositor disappears. Hide every overlay and discard its GC.
+            logging::warn("X11 compositor lost; hiding pets until compositing returns");
+            self.sync_visibility();
+            self.bubble = None;
+            self.ball = None;
+            for pet in &mut self.pets {
+                pet.surface = None;
+                pet.last_render = None;
+                pet.is_dragging = false;
+            }
+        } else {
+            logging::info("X11 compositor restored; recreating pet surfaces");
+            for pet in &mut self.pets {
+                pet.next_surface_retry_ms = now_ms;
+                pet.last_tick = now_ms;
+            }
+            // Quiet mode remains authoritative; don't reveal a deliberately hidden pet.
+            self.sync_visibility();
         }
     }
 
@@ -2006,6 +2051,8 @@ impl ApplicationHandler for DeskpetApp {
         if now >= self.next_frame {
             self.next_frame = now + FRAME_INTERVAL;
             let now_ms = self.start_time.elapsed().as_millis() as u64;
+            #[cfg(all(unix, not(target_os = "macos")))]
+            self.check_x11_compositor(now_ms);
             self.process_tray_events(event_loop, now_ms);
             self.reload_settings_if_changed(event_loop, now_ms);
             self.check_fullscreen_auto_hide(event_loop, now_ms);
@@ -3016,6 +3063,10 @@ fn main() {
         fullscreen_hidden: false,
         fullscreen_streak: 0,
         last_visible: true,
+        #[cfg(all(unix, not(target_os = "macos")))]
+        x11_compositor_available: true,
+        #[cfg(all(unix, not(target_os = "macos")))]
+        last_compositor_check: 0,
         last_fullscreen_check: 0,
         settings_path,
         last_settings_mod,
