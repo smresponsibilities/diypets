@@ -3340,17 +3340,21 @@ impl eframe::App for StudioApp {
             StudioTab::Export => {
                     ui.label(egui::RichText::new("Pet Metadata").strong());
                     ui.label("Display Name:");
-                    if ui_probe::record("export:name", ui.text_edit_singleline(&mut self.project.display_name)).changed()
-                        && !self.pack_id_locked
-                    {
-                        self.project.pack_id = sanitize_pack_id(&self.project.display_name);
+                    if ui_probe::record("export:name", ui.text_edit_singleline(&mut self.project.display_name)).changed() {
+                        if !self.pack_id_locked {
+                            self.project.pack_id = sanitize_pack_id(&self.project.display_name);
+                        }
+                        self.unsaved_changes = true;
                     }
                     ui.label("Pack Folder ID:");
                     if ui_probe::record("export:id", ui.text_edit_singleline(&mut self.project.pack_id)).changed() {
                         self.pack_id_locked = true;
+                        self.unsaved_changes = true;
                     }
                     ui.label("Author Credit:");
-                    ui.text_edit_singleline(&mut self.project.author);
+                    if ui.text_edit_singleline(&mut self.project.author).changed() {
+                        self.unsaved_changes = true;
+                    }
 
                     ui.separator();
                     ui.label(egui::RichText::new("Desktop Physics").strong());
@@ -3376,7 +3380,7 @@ impl eframe::App for StudioApp {
                     if ui_probe::record("dialog:gif",ui.button("Export Transparent GIF...")).on_hover_text("Lossless pixel-art transparent loop (zero ghosting)").clicked() {
                         self.export_studio_gif(false);
                     }
-                    if ui.button("Export Social Card GIF...").on_hover_text("Dark-teal framed loop ready for X, Reddit, and Discord").clicked() {
+                    if ui_probe::record("dialog:card-gif",ui.button("Export Social Card GIF...")).on_hover_text("Dark-teal framed loop ready for X, Reddit, and Discord").clicked() {
                         self.export_studio_gif(true);
                     }
 
@@ -4067,7 +4071,7 @@ impl eframe::App for StudioApp {
                 "undo":self.undo_stack.len(),"redo":self.redo_stack.len(),
                 "costumes":self.costume_frames.len(),"sheet_mode":self.sheet_slice_mode,
                 "sandbox_ball":self.sb_ball.is_some(),"name":self.project.display_name,"pack_id":self.project.pack_id,
-                "tool":format!("{:?}",self.tool),"shortcuts":self.show_shortcuts_modal,
+                "tool":format!("{:?}",self.tool),"selection":self.sel_rect,"color":c32_to_rgba(self.current_color),"shortcuts":self.show_shortcuts_modal,
                 "confirm_close":self.confirm_close_modal,"confirm_overwrite":self.confirm_overwrite_path.is_some(),
                 "unsaved":self.unsaved_changes,"status":self.status_msg,"sheet_frames":self.sheet_ingested.as_ref().map(|s|s.frames.len()).unwrap_or(0)})
         });

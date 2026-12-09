@@ -16,7 +16,10 @@ REQUIRED={
    "tab-ImportSheet","sheet-manual","sheet-islands","sheet-auto","sheet-import","tab-Sandbox",
    "sandbox-ball","sandbox-reset","tab-Export","export-library","overwrite-modal","unsaved-modal",
    "dialog-png-cancelled","dialog-png-accepted","dialog-save-accepted","dialog-open-accepted",
-   "dialog-sheet-accepted","dialog-xml-accepted","dialog-gif-accepted","close-discard",
+   "dialog-sheet-accepted","dialog-xml-accepted","dialog-gif-accepted","dialog-card-gif-accepted","close-discard",
+   "dialog-save-cancelled","dialog-svg-accepted","svg-import","reject-corrupt-png","reject-corrupt-project",
+   "reject-reserved-pack-id","overwrite-accepted","draw-op-fill","draw-op-erase","draw-op-shade","draw-op-pick",
+   "draw-op-recolor","draw-op-line","draw-op-rect","draw-op-oval","draw-op-select-copy-delete-paste",
  }|{"tool-"+x for x in ("erase","fill","shade","recolor","pick","line","rect","oval","select","brush")},
  "diypets":{"custom-export-playback"},
 }
@@ -31,9 +34,12 @@ def validate(report,commit,root):
     for case in report["cases"]:
         assert case["status"]=="passed","failed checkpoint in reported pass"
         passed.setdefault(case["app"],set()).add(case["case"])
+        if case["case"] not in {"clean-close","close-discard","custom-export-playback"}:
+            assert "screenshot" in case,"checkpoint screenshot omitted"
         if "screenshot" in case:
             p=root/case["screenshot"]
-            assert p.is_file() and p.stat().st_size>0,"checkpoint screenshot missing"
+            assert p.resolve().is_relative_to(root.resolve()),"screenshot path escapes evidence directory"
+            assert p.is_file() and p.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n","checkpoint screenshot missing or not PNG"
     missing={app:sorted(cases-passed.get(app,set())) for app,cases in REQUIRED.items() if cases-passed.get(app,set())}
     assert not missing,f"required UI checkpoints absent: {missing}"
     return sum(map(len,REQUIRED.values()))

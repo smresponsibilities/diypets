@@ -23,6 +23,7 @@ from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
 from native_file_dialog import exercise, native_close
 from native_ui_layout import layout_case
+from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
 
 gui.FAILSAFE=False
@@ -97,6 +98,18 @@ class App:
         native_window(self.proc.pid,self.title)
         x,y=self.coords(s,s["widgets"][key]["rect"],fx,fy)
         gui.click(x,y)
+    def drag(self,key,start,end):
+        s=self.widget(key)
+        native_window(self.proc.pid,self.title)
+        rect=s["widgets"][key]["rect"]
+        a=self.coords(s,rect,*start); b=self.coords(s,rect,*end)
+        gui.moveTo(*a)
+        gui.mouseDown()
+        try:
+            gui.moveTo(*b,duration=.6)
+            time.sleep(.2)
+        finally:
+            gui.mouseUp()
     def dialog(self,key,title,path=None,save=False):
         result=exercise(self,key,title,gui,path,save)
         self.capture(key.replace(":","-")+("-cancelled" if path is None else "-accepted"))
@@ -251,10 +264,14 @@ def studio_flow(app,installed):
     project=app.fixtures/"native-project.diypet.json"
     app.dialog("dialog:save","Save DIYPets project",project,save=True)
     assert project.is_file() and project.stat().st_size>100,"save project missing"
+    app.wait(lambda s:not s["state"]["unsaved"],"successful save left project dirty")
+    app.dialog("dialog:save","Save DIYPets project",save=True)
+    app.wait(lambda s:not s["state"]["unsaved"],"cancelled save changed dirty flag")
     app.click("clear")
     app.wait(lambda s:s["state"]["body_pixels"]==0,"clear before reopen failed")
     app.dialog("dialog:open","Open DIYPets project",project)
-    app.wait(lambda s:s["state"]["body_hash"]==original,"reopened project does not restore original art")
+    app.wait(lambda s:s["state"]["body_hash"]==original and not s["state"]["unsaved"],"reopened project does not restore original clean art")
+    drawing_edges(app,gui,project)
     # A real PNG import changes pixels. Reopen the project to recover the master.
     fixture=app.fixtures/"native-import.png"
     png=Image.new("RGBA",(128,128),(0,0,0,0))
@@ -263,6 +280,23 @@ def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["body_pixels"]>0 and s["state"]["body_hash"]!=original,"PNG import failed")
     app.dialog("dialog:open","Open DIYPets project",project)
     app.wait(lambda s:s["state"]["body_hash"]==original,"project restore after PNG import failed")
+    bad_png=app.fixtures/"corrupt.png"
+    bad_png.write_bytes(b"not a PNG")
+    app.dialog("dialog:png","Import PNG",bad_png)
+    app.wait(lambda s:s["state"]["status"] is not None and s["state"]["status"][1] and s["state"]["body_hash"]==original,"corrupt PNG not rejected without mutation")
+    app.capture("reject-corrupt-png")
+    bad_project=app.fixtures/"corrupt.diypet.json"
+    bad_project.write_text("{ invalid json")
+    app.dialog("dialog:open","Open DIYPets project",bad_project)
+    app.wait(lambda s:s["state"]["status"] is not None and s["state"]["status"][1] and s["state"]["body_hash"]==original,"corrupt project not rejected without mutation")
+    app.capture("reject-corrupt-project")
+    svg=app.fixtures/"native-vector.svg"
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><g id="body"><ellipse cx="64" cy="64" rx="26" ry="19" fill="#df5848"/></g><g id="wing"><ellipse cx="72" cy="64" rx="12" ry="7" fill="#86583b"/></g></svg>')
+    app.dialog("dialog:svg","Import SVG",svg)
+    app.wait(lambda s:s["state"]["status"] is not None and not s["state"]["status"][1] and s["state"]["body_pixels"]>0 and s["state"]["body_hash"]!=original,"SVG import failed")
+    app.capture("svg-import")
+    app.dialog("dialog:open","Open DIYPets project",project)
+    app.wait(lambda s:s["state"]["body_hash"]==original,"restore after SVG import failed")
     app.tab("Costumes","Costumes")
     count=app.wait(lambda s:s["state"]["costumes"]>0,"costumes not initialized")["state"]["costumes"]
     app.click("costume:duplicate")
@@ -293,6 +327,14 @@ def studio_flow(app,installed):
     app.wait(lambda s:not s["state"]["sandbox_ball"],"sandbox reset did not clear ball")
     app.capture("sandbox-reset")
     app.tab("Export","Export")
+    builtin=installed/"assets"/"highland_cow"/"deskpet.xml"
+    original_builtin=sha(builtin)
+    app.text("export:id","highland_cow")
+    app.wait(lambda s:s["state"]["pack_id"]=="highland_cow" and s["state"]["unsaved"],"metadata edit not dirty")
+    app.click("export:library")
+    app.wait(lambda s:s["state"]["status"] is not None and s["state"]["status"][1] and "bundled pet name" in s["state"]["status"][0],"reserved pack ID accepted")
+    assert sha(builtin)==original_builtin,"built-in artwork overwritten"
+    app.capture("reject-reserved-pack-id")
     app.click("export:id")
     gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
     gui.write("ci_native_pet",interval=.03)
@@ -310,6 +352,12 @@ def studio_flow(app,installed):
     app.click("modal:overwrite-cancel")
     app.wait(lambda s:not s["state"]["confirm_overwrite"],"overwrite cancel failed")
     assert sha(target/"deskpet.xml")==digest,"cancelled overwrite modified pack"
+    app.click("export:library")
+    app.wait(lambda s:s["state"]["confirm_overwrite"],"missing overwrite modal")
+    app.click("modal:overwrite")
+    app.wait(lambda s:not s["state"]["confirm_overwrite"] and s["state"]["status"] is not None and not s["state"]["status"][1],"overwrite did not complete")
+    assert sprite_tiles(target/"deskpet.xml")
+    app.capture("overwrite-accepted")
     xml=app.fixtures/"shareable.xml"
     app.dialog("dialog:xml","Save shareable XML",xml,save=True)
     assert xml.is_file() and sprite_tiles(xml),"shareable XML export invalid"
@@ -317,6 +365,10 @@ def studio_flow(app,installed):
     app.dialog("dialog:gif","Save animated GIF",gif,save=True)
     with Image.open(gif) as rendered:
         assert rendered.format=="GIF" and rendered.n_frames>1,"GIF export not animated"
+    card=app.fixtures/"card-animation.gif"
+    app.dialog("dialog:card-gif","Save animated GIF",card,save=True)
+    with Image.open(card) as rendered:
+        assert rendered.format=="GIF" and rendered.n_frames>1,"social GIF export not animated"
     # Native close of unsaved edits must ask; Cancel and Discard are distinct.
     app.tab("Draw","Draw")
     app.click("draw:canvas",fx=.4,fy=.4)
