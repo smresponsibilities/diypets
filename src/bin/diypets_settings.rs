@@ -1022,7 +1022,7 @@ impl eframe::App for MyApp {
         // TOP NAVIGATION HEADER
         egui::Panel::top("settings_topbar").show(ui, |ui| {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     egui::RichText::new("DIYPets")
                         .strong()
@@ -1045,7 +1045,8 @@ impl eframe::App for MyApp {
                 ));
                 ui_probe::record("tab:controls", ui.selectable_value(&mut self.tab, SettingsTab::Controls, "Behavior & AI Agent"));
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            });
+            ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(
                             egui::Button::new(
@@ -1073,7 +1074,6 @@ impl eframe::App for MyApp {
                         self.toasts.success("Launching DIYPets on desktop");
                         launch_runner = true;
                     }
-                });
             });
 
             if let Some(tag) = &self.update_available {

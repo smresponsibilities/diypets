@@ -892,6 +892,7 @@ impl StudioApp {
         };
         match self.project.save_json(&path) {
             Ok(()) => {
+                self.unsaved_changes = false;
                 self.status_msg = Some((format!("Saved project to {}", path.display()), false))
             }
             Err(e) => self.status_msg = Some((e, true)),
@@ -911,6 +912,7 @@ impl StudioApp {
                 self.edit_layer = EditLayer::Body;
                 self.clamp_selections();
                 self.mark_dirty();
+                self.unsaved_changes = false;
                 self.status_msg = Some((format!("Opened {}", path.display()), false));
             }
             Err(e) => self.status_msg = Some((e, true)),

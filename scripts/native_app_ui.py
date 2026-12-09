@@ -22,6 +22,7 @@ from PIL import Image
 from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
 from native_file_dialog import exercise, native_close
+from native_ui_layout import layout_case
 from native_capture_registration import registered_capture, RegistrationError
 
 gui.FAILSAFE=False
@@ -87,7 +88,10 @@ class App:
     def text(self,key,text):
         self.click(key)
         gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
-        gui.write(text,interval=.025)
+        if text:
+            gui.write(text,interval=.025)
+        else:
+            gui.press("backspace")
     def capture(self,label):
         s=self.wait(lambda x:True,"missing viewport")
         native_window(self.proc.pid,self.title)
@@ -95,7 +99,8 @@ class App:
         with mss.MSS() as screen:
             shot=screen.grab(screen.monitors[1])
             img=Image.frombytes("RGB",shot.size,shot.rgb)
-        img.save(self.out/(self.prefix+"-"+label+".png"))
+        filename=f"{self.prefix}-{len(self.report['cases']):03}-{label}.png"
+        img.save(self.out/filename)
         sw,sh=gui.size()
         mw,mh=s["monitor"]
         l,t,r,b=s["inner"]
@@ -103,7 +108,7 @@ class App:
                        min(img.width,round(r*img.width/mw)),min(img.height,round(b*img.height/mh))))
         arr=np.asarray(crop)
         assert arr.size and arr.std()>8 and len(np.unique(arr.reshape(-1,3)[::32]//16,axis=0))>8, "blank or uniform app viewport"
-        self.report["cases"].append({"app":self.prefix,"case":label,"state":s["state"],"status":"passed","screenshot":self.prefix+"-"+label+".png"})
+        self.report["cases"].append({"app":self.prefix,"case":label,"state":s["state"],"status":"passed","screenshot":filename})
     def tab(self,key,value):
         self.click("tab:"+key)
         self.wait(lambda s:s["state"]["tab"]==value,"tab did not change to "+value)
@@ -127,6 +132,9 @@ def persisted(path,key,expected):
 
 def settings_flow(app,path):
     app.wait(lambda s:s["state"]["tab"]=="Gallery","initial gallery")
+    keys=["tab:gallery","tab:herd","tab:controls","import:pack","runner:launch"]
+    layout_case(app,keys,640,480,"compact-layout")
+    layout_case(app,keys,960,640,"normal-layout")
     app.capture("gallery")
     app.wait(lambda s:s["widgets"].get("gallery:dog",{}).get("enabled",False),"dog gallery card unavailable")
     app.text("gallery:search","dog")
@@ -181,6 +189,13 @@ def settings_flow(app,path):
 
 def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["tab"]=="Draw","initial studio")
+    keys=["tab:"+key for key in ("Draw","Costumes","Rig","Animate","Export","ImportSheet","Sandbox")]
+    layout_case(app,keys,920,600,"compact-layout")
+    # Hosted Mac and Windows can be 1024x768; do not require a wider monitor.
+    sw,sh=gui.size()
+    snap=app.wait(lambda s:True,"monitor geometry")
+    mw,mh=snap["monitor"]
+    layout_case(app,keys,min(1200,int(mw)-40),min(720,int(mh)-100),"normal-layout")
     app.capture("draw-start")
     app.click("modal:shortcuts")
     app.wait(lambda s:s["state"]["shortcuts"],"shortcuts modal did not open")
