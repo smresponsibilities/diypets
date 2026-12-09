@@ -1,12 +1,21 @@
-name: Release
+name: Release and native graphical acceptance
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "Cargo.*"
+      - "assets/**"
+      - "scripts/native_*.py"
+      - ".github/workflows/release.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -17,15 +26,18 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: diypets-x86_64-pc-windows-msvc
-          - os: macos-latest
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: diypets-x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -78,12 +90,127 @@ jobs:
       - name: Package diypets.skill archive
         if: runner.os == 'Linux'
         run: python3 scripts/package_skill.py
-      - name: Upload release asset
-        uses: softprops/action-gh-release@v2
+      - name: Set up acceptance tooling
+        uses: actions/setup-python@v5
         with:
-          files: |
+          python-version: '3.12'
+      - name: Install native capture dependencies
+        shell: bash
+        run: |
+          python -m pip install pillow numpy pyautogui
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get install -y xvfb picom openbox xdotool x11-utils python3-tk scrot ffmpeg
+            python -m pip install python-xlib
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices
+          fi
+      - name: Verify and extract exact distributable archive
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, hashlib, tarfile, zipfile
+          name=os.environ["ARTIFACT"]
+          windows=os.environ["RUNNER_OS"]=="Windows"
+          archive=pathlib.Path(name+(".zip" if windows else ".tar.gz"))
+          expected=pathlib.Path(str(archive)+".sha256").read_text().split()[0].lower()
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==expected
+          dst=pathlib.Path("native-installed")
+          dst.mkdir()
+          if windows:
+              with zipfile.ZipFile(archive) as z: z.extractall(dst/name)
+          else:
+              with tarfile.open(archive) as t: t.extractall(dst,filter="data")
+          PY
+      - name: Run actual installed desktop application and native interaction assertions
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export DISPLAY=:97
+            Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 &
+            xvfb_pid=$!
+            trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true' EXIT
+            for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+            xdpyinfo >native-evidence/xdpyinfo.txt
+            openbox >native-evidence/openbox.log 2>&1 & wm_pid=$!
+            picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
+            sleep 2
+            kill -0 "$picom_pid"
+          fi
+          python scripts/native_visual_oracle.py
+          python scripts/native_desktop_acceptance.py \
+            --installed "native-installed/$ARTIFACT/diypets$suffix" \
+            --built "target/$TARGET/release/diypets$suffix" \
+            --out native-evidence --commit "$(git rev-parse HEAD)"
+      - name: Native acceptance summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          p=pathlib.Path("native-evidence/test-report.json")
+          r=json.loads(p.read_text()) if p.exists() else {"status":"blocked","error":"native test did not produce a report"}
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+              f.write("## Native desktop acceptance\n\n")
+              f.write(f"Status: **{r['status']}**\n\n")
+              f.write(f"Completed mascots: {len(r.get('cases',[]))}/5\n\n")
+              f.write(str(r.get("error",""))+"\n\n")
+              f.write("Unverified: "+", ".join(r.get("unverified",[]))+"\n")
+          PY
+      - name: Upload graphical evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-evidence-${{ matrix.target }}
+          path: native-evidence/
+          if-no-files-found: warn
+      - name: Preserve the exact tested release archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-package-${{ matrix.target }}
+          path: |
             diypets-*.zip
             diypets-*.zip.sha256
             diypets-*.tar.gz
             diypets-*.tar.gz.sha256
             dist/diypets.skill
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: true
+          path: verified
+      - name: Verify complete set of tested packages
+        shell: bash
+        run: |
+          cd verified
+          for name in diypets-x86_64-pc-windows-msvc.zip diypets-aarch64-apple-darwin.tar.gz diypets-x86_64-unknown-linux-gnu.tar.gz; do
+            test -s "$name" && test -s "$name.sha256"
+            sha256sum -c "$name.sha256"
+          done
+          test -s dist/diypets.skill
+      - name: Upload exact tested assets to a draft, never publish automatically
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            verified/diypets-*.zip
+            verified/diypets-*.zip.sha256
+            verified/diypets-*.tar.gz
+            verified/diypets-*.tar.gz.sha256
+            verified/dist/diypets.skill
