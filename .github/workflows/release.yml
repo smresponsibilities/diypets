@@ -13,6 +13,7 @@ on:
       - "assets/**"
       - "scripts/native_*.py"
       - "scripts/test_native_*.py"
+      - "scripts/native-xorg-dummy.conf"
       - ".github/workflows/release.yml"
 
 permissions:
@@ -100,7 +101,7 @@ jobs:
         run: |
           python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
           if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg libxkbcommon-x11-0
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy
             python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
@@ -167,6 +168,28 @@ jobs:
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \
             --out native-evidence --commit "$(git rev-parse HEAD)"
+      - name: Exercise real virtual RandR monitor attach, cross-display drag and removal
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          export DISPLAY=:96 XDG_SESSION_TYPE=x11
+          export XAUTHORITY="$(mktemp)"
+          xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          sudo -n /usr/lib/xorg/Xorg "$DISPLAY" -config "$PWD/scripts/native-xorg-dummy.conf" -auth "$XAUTHORITY" -nolisten tcp -noreset -logfile "$PWD/native-evidence/xorg-dummy.log" >native-evidence/xorg-dummy-stdout.log 2>&1 &
+          xorg_pid=$!
+          trap 'kill ${picom_pid:-} ${wm_pid:-} 2>/dev/null || true; sudo -n kill "$xorg_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+          for i in {1..40}; do xdpyinfo >/dev/null 2>&1 && break; sleep .25; done
+          xdpyinfo >native-evidence/xorg-xdpyinfo.txt
+          python scripts/native_randr_topology.py
+          openbox >native-evidence/xorg-openbox.log 2>&1 & wm_pid=$!
+          picom --backend xrender --no-vsync --config /dev/null >native-evidence/xorg-picom.log 2>&1 & picom_pid=$!
+          sleep 2
+          python scripts/native_linux_topology.py --installed "native-installed/$ARTIFACT/diypets" --built "target/$TARGET/release/diypets" --out native-evidence --commit "$(git rev-parse HEAD)"
       - name: Native acceptance summary
         if: always()
         shell: bash
@@ -181,6 +204,11 @@ jobs:
               f.write(f"Completed mascots: {len(r.get('cases',[]))}/5\n\n")
               f.write(str(r.get("error",""))+"\n\n")
               f.write("Unverified: "+", ".join(r.get("unverified",[]))+"\n")
+              f.write("System transitions: "+json.dumps(r.get("system_transitions",{}))+"\n")
+              topology=pathlib.Path("native-evidence/topology-report.json")
+              if topology.exists():
+                  t=json.loads(topology.read_text())
+                  f.write("RandR topology: **"+t["status"]+"** ("+str(len(t.get("cases",[])))+"/2 layouts)\n")
           PY
       - name: Upload graphical evidence even on failure
         if: always()
