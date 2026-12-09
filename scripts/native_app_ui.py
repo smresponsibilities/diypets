@@ -441,7 +441,7 @@ def custom_playback(installed,built,out,report,suffix):
                 time.sleep(.18)
             assert len(samples)==8,"custom artwork not captured eight times"
             assert len({tuple(x["rect"][:2]) for x in samples})>1,"custom pet did not move"
-            report["cases"].append({"app":"diypets","case":"custom-export-playback","status":"passed","samples":samples})
+            report["cases"].append({"app":"diypets","case":"custom-export-playback","status":"passed","samples":samples,"sha256":sha(exe)})
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -467,12 +467,37 @@ def main():
     app=None
     try:
         settings.write_text('pet_pack = "highland_cow"\nextra_pets = []\npet_size = 96\nwalk_speed = 14\nstart_on_login = false\n',encoding="utf-8")
+        failures=[]
         for stem,title,flow in (("diypets-settings","DIYPets Settings",lambda a:settings_flow(a,settings)),("diypets-creator","DIYPets Studio V3",lambda a:studio_flow(a,installed))):
-            app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)
-            app.ready()
-            flow(app)
-            app.close();app=None
-        custom_playback(installed,args.built_dir.resolve(),out,report,suffix)
+            try:
+                app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)
+                app.ready()
+                flow(app)
+            except Exception as e:
+                import traceback
+                failures.append({"app":stem,"error":str(e),"traceback":traceback.format_exc()})
+                # Capture even if process exited or no probe state is available.
+                try:
+                    with mss.MSS() as screen:
+                        shot=screen.grab(screen.monitors[1])
+                        Image.frombytes("RGB",shot.size,shot.rgb).save(out/(stem+"-failure.png"))
+                except Exception as capture_error:
+                    failures[-1]["capture_error"]=str(capture_error)
+            finally:
+                if app:
+                    app.close()
+                    app=None
+                (out/"ui-report.json").write_text(json.dumps(report|{"failures":failures},indent=2))
+        # Keep custom playback dependent on real exported artwork, but report
+        # explicitly if an earlier Creator failure prevented the prerequisite.
+        try:
+            custom_playback(installed,args.built_dir.resolve(),out,report,suffix)
+        except Exception as e:
+            import traceback
+            failures.append({"app":"diypets","error":str(e),"traceback":traceback.format_exc()})
+        report["failures"]=failures
+        if failures:
+            raise AssertionError("; ".join(x["app"]+": "+x["error"] for x in failures))
         report["status"]="passed"
     except Exception as e:
         report["error"]=str(e)

@@ -89,6 +89,73 @@ def wait(predicate,description,timeout=20):
     raise AssertionError(description)
 
 
+def native_button(pid,title,labels,gui):
+    """Act on a visible native dialog button, not a guessed keystroke."""
+    if sys.platform=="win32":
+        from ctypes import wintypes as W
+        u=ctypes.windll.user32
+        u.GetForegroundWindow.restype=W.HWND
+        hwnd=u.GetForegroundWindow()
+        assert active_dialog(pid,title),"native Windows dialog lost focus"
+        candidates=[]
+        @ctypes.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+        def visit(child,_):
+            label=ctypes.create_unicode_buffer(256)
+            cls=ctypes.create_unicode_buffer(64)
+            u.GetWindowTextW(child,label,len(label))
+            u.GetClassNameW(child,cls,len(cls))
+            if cls.value=="Button" and label.value.replace("&","").strip().casefold() in labels and u.IsWindowVisible(child) and u.IsWindowEnabled(child):
+                r=W.RECT()
+                if u.GetWindowRect(child,ctypes.byref(r)):
+                    candidates.append(((r.left+r.right)//2,(r.top+r.bottom)//2))
+            return True
+        u.EnumChildWindows(hwnd,visit,0)
+        assert len(candidates)==1,f"expected one native button {labels}: {candidates}"
+        gui.moveTo(*candidates[0])
+        time.sleep(.12)
+        gui.mouseDown()
+        time.sleep(.10)
+        gui.mouseUp()
+        return
+    if sys.platform=="darwin":
+        import ApplicationServices as AX
+        element=AX.AXUIElementCreateApplication(pid)
+        def value(obj,name):
+            error,v=AX.AXUIElementCopyAttributeValue(obj,name,None)
+            return v if error==0 else None
+        focused=value(element,"AXFocusedWindow")
+        assert focused is not None and active_dialog(pid,title),"native Mac dialog lost focus"
+        queue=[(focused,0)]
+        for _ in range(320):
+            if not queue:break
+            item,depth=queue.pop(0)
+            role=value(item,"AXRole")
+            label=value(item,"AXTitle")
+            if role=="AXButton" and isinstance(label,str) and label.casefold() in labels and value(item,"AXEnabled"):
+                assert AX.AXUIElementPerformAction(item,"AXPress")==0,"native Mac button failed"
+                return
+            if depth<8:
+                queue.extend((x,depth+1) for x in (value(item,"AXChildren") or []))
+        raise AssertionError(f"native Mac button not found: {labels}")
+    raise AssertionError("native_button is only for Windows and macOS")
+
+
+def paste_text(gui,text):
+    # Paste the path as one edit. Character-by-character entry races GTK
+    # completion and produced a real "...jsonme/" pathname in CI.
+    if sys.platform=="darwin":
+        subprocess.run(["pbcopy"],input=text.encode(),check=True,timeout=5)
+        gui.hotkey("command","v")
+    elif sys.platform=="win32":
+        subprocess.run(["clip.exe"],input=text.encode("utf-16le"),check=True,timeout=5)
+        gui.hotkey("ctrl","v")
+    else:
+        subprocess.run(["xclip","-selection","clipboard","-i"],input=text.encode(),check=True,timeout=5,
+                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        gui.hotkey("ctrl","v")
+    time.sleep(.35)
+
+
 def exercise(app,key,title,gui,path=None,save=False):
     from PIL import Image
     import mss
@@ -107,34 +174,47 @@ def exercise(app,key,title,gui,path=None,save=False):
         im=screen.grab(screen.monitors[1])
         Image.frombytes("RGB",im.size,im.rgb).save(app.out/(app.prefix+"-"+key.replace(":","-")+"-dialog.png"))
     if path is None:
-        gui.press("esc")
+        if sys.platform in ("win32","darwin"):
+            native_button(app.proc.pid,title,{"cancel"},gui)
+        else:
+            gui.press("esc")
     else:
         path=Path(path).resolve()
         if sys.platform=="darwin":
             if save:
                 gui.hotkey("command","shift","g")
-                time.sleep(.35)
-                gui.write(str(path.parent),interval=.008)
-                gui.press("enter");time.sleep(.65)
+                time.sleep(.6)
                 gui.hotkey("command","a")
-                gui.write(path.name,interval=.025)
+                paste_text(gui,str(path.parent))
+                gui.press("enter");time.sleep(.8)
+                gui.hotkey("command","a")
+                gui.press("backspace")
+                paste_text(gui,path.name)
+                native_button(app.proc.pid,title,{"save"},gui)
             else:
                 gui.hotkey("command","shift","g")
-                time.sleep(.35)
-                gui.write(str(path),interval=.008)
-                gui.press("enter");time.sleep(.65)
-            gui.press("enter")
+                time.sleep(.6)
+                gui.hotkey("command","a")
+                paste_text(gui,str(path))
+                gui.press("enter");time.sleep(.8)
+                native_button(app.proc.pid,title,{"open"},gui)
         elif sys.platform=="win32":
             gui.hotkey("alt","n")
+            time.sleep(.35)
             gui.hotkey("ctrl","a")
-            gui.write(str(path),interval=.008)
-            gui.press("enter")
+            gui.press("backspace")
+            paste_text(gui,str(path))
+            native_button(app.proc.pid,title,{"save"} if save else {"open"},gui)
         else:
             if not save:
                 gui.hotkey("ctrl","l")
-                time.sleep(.25)
-            gui.hotkey("ctrl","a")
-            gui.write(str(path),interval=.008)
+                time.sleep(.7)
+            gui.press("home")
+            gui.keyDown("shift")
+            try: gui.press("end")
+            finally: gui.keyUp("shift")
+            gui.press("backspace")
+            paste_text(gui,str(path))
             gui.press("enter")
     closed=wait(lambda:event("closed"),f"{title}: picker did not return")
     selected=closed["selected"]

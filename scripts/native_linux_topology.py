@@ -116,10 +116,22 @@ def main():
                 return rect,im,stats,art
             raise AssertionError('no valid registered artwork for '+label)
         def move(x,y):
-            xtest.fake_input(d,X.MotionNotify,x=int(x),y=int(y))
-            d.sync()
-            pointer=d.screen().root.query_pointer()
-            assert abs(pointer.root_x-int(x))<=1 and abs(pointer.root_y-int(y))<=1, f"XTEST pointer clamped: requested {(x,y)}, actual {(pointer.root_x,pointer.root_y)}"
+            # XTEST motion and the compositor/WM event queues can settle after
+            # a synchronous protocol round trip, especially after RandR resize.
+            # Confirm the exact requested position before sending the next step.
+            x,y=int(x),int(y)
+            root_xid=d.screen().root.id
+            deadline=time.monotonic()+.8
+            for _ in range(2):
+                xtest.fake_input(d,X.MotionNotify,root=root_xid,x=x,y=y)
+                d.sync()
+                for _ in range(20):
+                    pointer=d.screen().root.query_pointer()
+                    if abs(pointer.root_x-x)<=1 and abs(pointer.root_y-y)<=1:
+                        return
+                    if time.monotonic()>=deadline:break
+                    time.sleep(.02)
+            raise AssertionError(f"XTEST pointer never reached requested {(x,y)}, actual {(pointer.root_x,pointer.root_y)}")
         def drag_to(pos,label):
             target=(pos[0]+400,pos[1]+300)
             region=(pos[0],pos[1],pos[0]+800,pos[1]+600)
@@ -156,7 +168,7 @@ def main():
             paint()
             (out/(label+"-randr.txt")).write_text(subprocess.check_output(["xrandr","--verbose"],text=True))
             wait_bounds((0,0,800,600))
-            time.sleep(.3)
+            time.sleep(1.2)
             dragged=drag_to(pos,label)
             # Remove the active output, not just an arbitrary framebuffer edge.
             before=bounds()

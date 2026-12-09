@@ -31,7 +31,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             artifact: diypets-x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,7 +97,7 @@ jobs:
         run: |
           python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
           if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity xclip wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils
             python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
@@ -205,7 +205,7 @@ jobs:
             ui_status=$?
           fi
           set -e
-          python scripts/native_desktop_acceptance.py \
+          python scripts/native_suite.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \
             --out native-evidence --commit "$(git rev-parse HEAD)"
@@ -245,6 +245,8 @@ jobs:
               f.write(f"Status: **{r['status']}**\n\n")
               f.write(f"Completed mascots: {len(r.get('cases',[]))}/5\n\n")
               f.write(str(r.get("error",""))+"\n\n")
+              for failure in r.get("failures",[]):
+                  f.write("- "+failure["pet"]+": "+failure.get("reported_error",failure["error"])+"\n")
               f.write("Unverified: "+", ".join(r.get("unverified",[]))+"\n")
               f.write("System transitions: "+json.dumps(r.get("system_transitions",{}))+"\n")
               ui=pathlib.Path("native-evidence/ui/ui-report.json")

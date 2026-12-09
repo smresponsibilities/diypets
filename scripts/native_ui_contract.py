@@ -1,6 +1,8 @@
 """Fail if an allegedly passing native run omits required UI journeys."""
 import json
 import sys
+import re
+from PIL import Image, UnidentifiedImageError
 from pathlib import Path
 
 REQUIRED={
@@ -24,12 +26,26 @@ REQUIRED={
  "diypets":{"custom-export-playback"},
 }
 
+def validate_image(root,name):
+    p=root/name
+    assert p.resolve().is_relative_to(root.resolve()),"screenshot path escapes evidence directory"
+    assert p.is_file() and not p.is_symlink(),"missing or symlinked screenshot"
+    try:
+        with Image.open(p) as im:
+            assert im.format=="PNG" and min(im.size)>=8,"invalid screenshot format or dimensions"
+            im.verify()
+        with Image.open(p) as im:
+            im.load()
+    except (OSError,UnidentifiedImageError) as e:
+        raise AssertionError("corrupt screenshot: "+str(p)) from e
+
 def validate(report,commit,root):
     assert report["status"]=="passed","native UI report did not pass"
     assert report["commit"]==commit,"UI report belongs to another commit"
     assert set(report["binaries"])=={"diypets-settings","diypets-creator"},"native UI binary identity missing"
+    assert not report.get("failures"),"native UI failures remain"
     for item in report["binaries"].values():
-        assert len(item["sha256"])==64 and item["pid"]>0
+        assert re.fullmatch(r"[0-9a-f]{64}",item["sha256"]) and item["pid"]>0
     passed={}
     for case in report["cases"]:
         assert case["status"]=="passed","failed checkpoint in reported pass"
@@ -37,9 +53,15 @@ def validate(report,commit,root):
         if case["case"] not in {"clean-close","close-discard","custom-export-playback"}:
             assert "screenshot" in case,"checkpoint screenshot omitted"
         if "screenshot" in case:
-            p=root/case["screenshot"]
-            assert p.resolve().is_relative_to(root.resolve()),"screenshot path escapes evidence directory"
-            assert p.is_file() and p.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n","checkpoint screenshot missing or not PNG"
+            validate_image(root,case["screenshot"])
+        if case["case"]=="custom-export-playback":
+            samples=case["samples"]
+            assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"custom runner identity absent"
+            assert len(samples)>=8,"custom playback samples missing"
+            assert len({tuple(v["rect"][:2]) for v in samples})>1,"custom playback stationary"
+            for i,sample in enumerate(samples,1):
+                assert sample["artwork"]["mask_iou"]>=.68 and sample["artwork"]["mean_rgb_error"]<=38,"custom artwork mismatch"
+                validate_image(root,f"custom-pet-{i:02}.png")
     missing={app:sorted(cases-passed.get(app,set())) for app,cases in REQUIRED.items() if cases-passed.get(app,set())}
     assert not missing,f"required UI checkpoints absent: {missing}"
     return sum(map(len,REQUIRED.values()))
