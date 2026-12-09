@@ -1,0 +1,317 @@
+name: One-shot native baseline (main 9afc280)
+
+on:
+  push:
+    branches: [test/native-baseline-20261210]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: diypets-x86_64-pc-windows-msvc
+          - os: macos-15
+            target: aarch64-apple-darwin
+            artifact: diypets-aarch64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: diypets-x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9afc2804f4369e3f66339ef5959bb69dd2d536aa
+      - uses: actions/checkout@v4
+        with:
+          ref: c2e08b8b5b325286c58ed6401487424b874f485f
+          path: _acceptance
+      - name: Verify exact baseline and independent harness revisions
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 9afc2804f4369e3f66339ef5959bb69dd2d536aa
+          test "$(git -C _acceptance rev-parse HEAD)" = c2e08b8b5b325286c58ed6401487424b874f485f
+          git diff --exit-code HEAD -- src Cargo.toml Cargo.lock assets
+          echo "Baseline: $(git rev-parse HEAD); harness: $(git -C _acceptance rev-parse HEAD)"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Build release binaries
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Package Windows zip + SHA256
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "stage/${{ matrix.artifact }}"
+          New-Item -ItemType Directory -Force -Path "$stage/assets" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/diypets.exe" "$stage/"
+          Copy-Item "target/${{ matrix.target }}/release/diypets-settings.exe" "$stage/"
+          Copy-Item "target/${{ matrix.target }}/release/diypets-creator.exe" "$stage/"
+          Copy-Item "README.md","CREDITS.md","LICENSE-MIT","LICENSE-APACHE","catalog.json" "$stage/"
+          Copy-Item -Recurse "catalog_icons" "$stage/catalog_icons"
+          foreach ($p in @("highland_cow","dog","polar_bear","goat","stegosaurus")) {
+            Copy-Item -Recurse "assets/$p" "$stage/assets/$p"
+          }
+          $zip = "${{ matrix.artifact }}.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          "$hash  $zip" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+      - name: Package Unix tar.gz + SHA256
+        if: runner.os != 'Windows'
+        run: |
+          stage="stage/${{ matrix.artifact }}"
+          mkdir -p "$stage/assets"
+          cp "target/${{ matrix.target }}/release/diypets" "$stage/"
+          cp "target/${{ matrix.target }}/release/diypets-settings" "$stage/"
+          cp "target/${{ matrix.target }}/release/diypets-creator" "$stage/"
+          cp README.md CREDITS.md LICENSE-MIT LICENSE-APACHE catalog.json "$stage/"
+          cp -r catalog_icons "$stage/catalog_icons"
+          for p in highland_cow dog polar_bear goat stegosaurus; do
+            cp -r "assets/$p" "$stage/assets/$p"
+          done
+          tarball="${{ matrix.artifact }}.tar.gz"
+          tar -czf "$tarball" -C stage "${{ matrix.artifact }}"
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$tarball" > "$tarball.sha256"
+          else
+            shasum -a 256 "$tarball" > "$tarball.sha256"
+          fi
+      - name: Package diypets.skill archive
+        if: runner.os == 'Linux'
+        run: python3 scripts/package_skill.py
+      - name: Set up acceptance tooling
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install native capture dependencies
+        shell: bash
+        run: |
+          python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy
+            python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
+            python -m pip install python-xlib
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa
+            mkdir -p native-tools
+            # Test-only private-API injector, source pinned and Git-blob verified.
+            # Its own docs limit the field-based path to macOS <=26.
+            curl --fail --silent --show-error --location https://raw.githubusercontent.com/oomol-lab/dockswipe/1a761f6f47bdb3259bdbac5d207fefd82fe364d8/dockswipe.m -o native-tools/dockswipe.m
+            test "$(git hash-object native-tools/dockswipe.m)" = a71b45511d7aa45fa52e5746a86fe3859e22914d
+            clang -O2 -Wall -framework CoreGraphics -framework ApplicationServices -o native-tools/dockswipe native-tools/dockswipe.m
+            native-tools/dockswipe mission-control --dry-run
+          fi
+      - name: Verify and extract exact distributable archive
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, hashlib, tarfile, zipfile
+          name=os.environ["ARTIFACT"]
+          windows=os.environ["RUNNER_OS"]=="Windows"
+          archive=pathlib.Path(name+(".zip" if windows else ".tar.gz"))
+          expected=pathlib.Path(str(archive)+".sha256").read_text().split()[0].lower()
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==expected
+          dst=pathlib.Path("native-installed")
+          dst.mkdir()
+          if windows:
+              with zipfile.ZipFile(archive) as z: z.extractall(dst/name)
+          else:
+              with tarfile.open(archive) as t: t.extractall(dst,filter="data")
+          PY
+      - name: Provision pinned CI-only Windows software OpenGL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d-26.2.2-release-msvc.7z'
+          $expected = '0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'diypets-mesa-ci'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          & 7z x $archive "-o$root" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
+          $gl = Get-ChildItem $root -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' }
+          if (@($gl).Count -ne 1) { throw 'Expected a single Mesa x64 OpenGL driver' }
+          $dest = Join-Path $PWD "native-installed/$env:ARTIFACT"
+          # Never modify the built binaries or the archived release. DLLs are
+          # added only to this extracted CI desktop, not stage/ or the zip.
+          Get-ChildItem $gl.Directory.FullName -File -Filter '*.dll' | Copy-Item -Destination $dest
+          if (!(Test-Path (Join-Path $dest 'opengl32.dll'))) { throw 'Missing app-local OpenGL' }
+          "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBGL_ALWAYS_SOFTWARE=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force native-evidence | Out-Null
+          Get-ChildItem $dest -File -Filter '*.dll' | Get-FileHash -Algorithm SHA256 | ConvertTo-Json | Out-File native-evidence/windows-software-gl.json
+      - name: Baseline native UI launch and five independent mascot journeys
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then export DIYPETS_TEST_DOCKSWIPE="$PWD/native-tools/dockswipe"; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export DISPLAY=:97 XDG_SESSION_TYPE=x11
+            export XAUTHORITY="$(mktemp)"
+            xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+            Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 & xvfb_pid=$!
+            trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+            for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+            xdpyinfo >native-evidence/xdpyinfo.txt
+            set +e
+            timeout 8s "native-installed/$ARTIFACT/diypets" >native-evidence/no-compositor.log 2>&1
+            rejection=$?
+            set -e
+            echo "$rejection" > native-evidence/no-compositor-exit.txt
+            openbox >native-evidence/openbox.log 2>&1 & wm_pid=$!
+            picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
+            sleep 2
+            kill -0 "$picom_pid"
+            export DIYPETS_TEST_COMPOSITOR_PID="$picom_pid"
+          fi
+          export PYTHONPATH="$PWD/_acceptance/scripts"
+          python _acceptance/scripts/test_native_ui_contract.py
+          # The old baseline has no read-only widget probe. Use independent
+          # native window observations and screenshot smoke instead of claiming
+          # that the new semantic UI journeys ran on unchanged baseline code.
+          set +e
+          python - <<'PY'
+          import ctypes,hashlib,json,os,subprocess,sys,time
+          from pathlib import Path
+          if sys.platform=="win32":
+              ctypes.windll.user32.SetProcessDPIAware()
+          import mss
+          import numpy as np
+          from PIL import Image
+          from native_desktop_acceptance import native_window
+          suffix=".exe" if sys.platform=="win32" else ""
+          exe_dir=Path("native-installed")/os.environ["ARTIFACT"]
+          built=Path("target")/os.environ["TARGET"]/"release"
+          out=Path("native-evidence")
+          report={"commit":"9afc2804f4369e3f66339ef5959bb69dd2d536aa","scope":"unchanged baseline launch and visible-window smoke; no candidate probe","cases":[]}
+          for stem,title in (("diypets-settings","DIYPets Settings"),("diypets-creator","DIYPets Studio V3")):
+              exe=(exe_dir/(stem+suffix)).resolve()
+              case={"app":stem,"status":"failed"}
+              proc=None
+              try:
+                  sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
+                  assert sha(exe)==sha(built/(stem+suffix))
+                  case["sha256"]=sha(exe)
+                  with (out/(stem+".log")).open("wb") as log:
+                      proc=subprocess.Popen([str(exe)],cwd=exe.parent,stdout=log,stderr=subprocess.STDOUT)
+                      deadline=time.monotonic()+30
+                      while time.monotonic()<deadline:
+                          assert proc.poll() is None,f"process exited {proc.returncode}"
+                          try: rect=native_window(proc.pid,title)
+                          except AssertionError: time.sleep(.2);continue
+                          break
+                      else:raise AssertionError("native window not visible")
+                      time.sleep(1)
+                      with mss.MSS() as screen:
+                          shot=screen.grab(screen.monitors[1])
+                          im=Image.frombytes("RGB",shot.size,shot.rgb)
+                      im.save(out/(stem+"-baseline.png"))
+                      assert min(rect[2:])>100,"invalid viewport"
+                      assert np.asarray(im).std()>8,"uniform desktop"
+                      case.update(status="passed",rect=rect)
+              except Exception as e:
+                  case["error"]=str(e)
+              finally:
+                  if proc is not None and proc.poll() is None:
+                      proc.terminate()
+                      try:proc.wait(timeout=5)
+                      except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+              report["cases"].append(case)
+          (out/"baseline-ui-smoke.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report))
+          sys.exit(any(x["status"]!="passed" for x in report["cases"]))
+          PY
+          ui_status=$?
+          failures=0
+          for pet in highland_cow dog polar_bear goat stegosaurus; do
+            python _acceptance/scripts/native_desktop_acceptance.py --pet "$pet" \
+              --installed "native-installed/$ARTIFACT/diypets$suffix" \
+              --built "target/$TARGET/release/diypets$suffix" \
+              --out "native-evidence/$pet" --commit "9afc2804f4369e3f66339ef5959bb69dd2d536aa"
+            status=$?
+            echo "$pet exit=$status" | tee -a native-evidence/baseline-outcomes.txt
+            if [[ "$status" != 0 ]]; then failures=$((failures+1)); fi
+          done
+          set -e
+          echo "UI smoke exit=$ui_status; failed mascot journeys=$failures" | tee -a native-evidence/baseline-outcomes.txt
+          test "$ui_status" -eq 0 && test "$failures" -eq 0
+      - name: Exercise real virtual RandR monitor attach, cross-display drag and removal
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          export DISPLAY=:96 XDG_SESSION_TYPE=x11
+          export XAUTHORITY="$(mktemp)"
+          xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          sudo -n /usr/lib/xorg/Xorg "$DISPLAY" -config "$PWD/_acceptance/scripts/native-xorg-dummy.conf" -auth "$XAUTHORITY" -nolisten tcp -noreset -logfile "$PWD/native-evidence/xorg-dummy.log" >native-evidence/xorg-dummy-stdout.log 2>&1 &
+          xorg_pid=$!
+          trap 'kill ${picom_pid:-} ${wm_pid:-} 2>/dev/null || true; sudo -n kill "$xorg_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+          for i in {1..40}; do xdpyinfo >/dev/null 2>&1 && break; sleep .25; done
+          xdpyinfo >native-evidence/xorg-xdpyinfo.txt
+          python _acceptance/scripts/native_randr_topology.py
+          openbox >native-evidence/xorg-openbox.log 2>&1 & wm_pid=$!
+          picom --backend xrender --no-vsync --config /dev/null >native-evidence/xorg-picom.log 2>&1 & picom_pid=$!
+          sleep 2
+          python _acceptance/scripts/native_linux_topology.py --installed "native-installed/$ARTIFACT/diypets" --built "target/$TARGET/release/diypets" --out native-evidence --commit "$(git rev-parse HEAD)"
+      - name: Baseline acceptance summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json,os,pathlib
+          root=pathlib.Path("native-evidence")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+              f.write("## Exact unchanged main baseline 9afc2804f4369e3f66339ef5959bb69dd2d536aa\n\n")
+              for p in sorted(root.glob("*/test-report.json")):
+                  r=json.loads(p.read_text())
+                  f.write(f"- {p.parent.name}: {r['status']} — {r.get('error','')}\n")
+              for name in ("baseline-ui-smoke.json","topology-report.json","baseline-outcomes.txt","no-compositor-exit.txt"):
+                  p=root/name
+                  if p.exists(): f.write("\n"+name+":\n"+p.read_text()+"\n")
+          PY
+      - name: Upload graphical evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-native-evidence-${{ matrix.target }}
+          path: native-evidence/
+          if-no-files-found: warn
+      - name: Preserve baseline archives for reproducibility, even if acceptance fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-package-${{ matrix.target }}
+          path: |
+            diypets-*.zip
+            diypets-*.zip.sha256
+            diypets-*.tar.gz
+            diypets-*.tar.gz.sha256
+          if-no-files-found: warn
