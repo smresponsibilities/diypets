@@ -189,7 +189,11 @@ def exercise(app,key,title,gui,path=None,save=False):
     import mss
     marker=app.out/(str(app.proc.pid)+"-dialog.json")
     marker.unlink(missing_ok=True)
-    app.click(key)
+    if sys.platform == "win32":
+        from native_input_transaction import press_dialog
+        press_dialog(app, gui, key)
+    else:
+        app.click(key)
     def event(phase):
         try:
             record=json.loads(marker.read_text())

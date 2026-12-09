@@ -17,6 +17,7 @@ from native_x11_window import X11Windows
 from native_visual_oracle import sprite_tiles
 from native_capture_registration import registered_capture, RegistrationError
 from native_drag_target import interior_grab
+from native_monitor_route import contains, source_output, cross_display_route
 
 
 def inside(rect, bounds):
@@ -132,14 +133,19 @@ def main():
                     if time.monotonic()>=deadline:break
                     time.sleep(.02)
             raise AssertionError(f"XTEST pointer never reached requested {(x,y)}, actual {(pointer.root_x,pointer.root_y)}")
-        def drag_to(pos,label):
+        def drag_to(layout,source,pos,label):
+            assert source != pos, 'same-monitor drag cannot prove cross-display movement'
             target=(pos[0]+400,pos[1]+300)
             region=(pos[0],pos[1],pos[0]+800,pos[1]+600)
             root.lower();root.update()
             for attempt in range(3):
-                rect,im,_,_=sample(baseline[pos],label+f'-pre-drag-{attempt+1}')
-                ox,oy=interior_grab(baseline[pos],im,rect)
+                rect,im,_,_=sample(baseline[layout],label+f'-pre-drag-{attempt+1}')
+                if not contains(rect,source):
+                    continue
+                ox,oy=interior_grab(baseline[layout],im,rect)
                 x,y,w,h=bounds()
+                if not contains((x,y,w,h),source) or max(abs(x-rect[0]),abs(y-rect[1]))>4:
+                    continue
                 gx,gy=x+ox,y+oy
                 move(gx,gy)
                 xtest.fake_input(d,X.ButtonPress,1);d.sync()
@@ -167,9 +173,25 @@ def main():
             topology.set_secondary(pos)
             paint()
             (out/(label+"-randr.txt")).write_text(subprocess.check_output(["xrandr","--verbose"],text=True))
-            wait_bounds((0,0,800,600))
+            # Attaching an output may relocate a native window. Establish
+            # its observed source after attach, then prove primary -> secondary
+            # with real pointer input (drag back first if it is on DUMMY1).
             time.sleep(1.2)
-            dragged=drag_to(pos,label)
+            until=time.monotonic()+8
+            initial=None
+            while time.monotonic()<until:
+                root.update()
+                observed=bounds()
+                if source_output(observed,pos) is not None:
+                    initial=observed
+                    break
+                time.sleep(.1)
+            assert initial is not None, 'pet not contained in either attached output'
+            route=cross_display_route(initial,pos)
+            report.setdefault('attach_observations',[]).append({'layout':label,'bounds':list(initial),'route':route})
+            for source,target in route:
+                stage=label if target==pos else label+'-return-primary'
+                dragged=drag_to(pos,source,target,stage)
             # Remove the active output, not just an arbitrary framebuffer edge.
             before=bounds()
             assert inside(before,(pos[0],pos[1],pos[0]+800,pos[1]+600)), 'pet left secondary before removal'
@@ -186,6 +208,11 @@ def main():
         report['status']='passed'
     except Exception as e:
         report['error']=str(e)
+        if root is not None and topology is not None:
+            try:
+                shot().save(out/'topology-failure.png')
+            except Exception as capture_error:
+                report['capture_error']=str(capture_error)
         raise
     finally:
         if proc is not None and proc.poll() is None:

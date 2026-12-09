@@ -28,6 +28,8 @@ pub fn record(id: &str, response: egui::Response) -> egui::Response {
         WIDGETS.with(|w| {
             if let Some(entry) = w.borrow_mut().get_mut(id) {
                 entry["focused"] = json!(response.has_focus());
+                entry["hovered"] = json!(response.hovered());
+                entry["pointer_down"] = json!(response.is_pointer_button_down_on());
             }
         });
     }

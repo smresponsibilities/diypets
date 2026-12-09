@@ -3404,28 +3404,7 @@ impl eframe::App for StudioApp {
                         self.export_studio_gif(true);
                     }
 
-                    if let Some(existing) = self.confirm_overwrite_path.clone() {
-                        ui.add_space(8.0);
-                        egui::Frame::default()
-                            .fill(egui::Color32::from_rgb(76, 44, 34))
-                            .inner_margin(8.0)
-                            .corner_radius(6.0)
-                            .show(ui, |ui| {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(255, 200, 130),
-                                    format!("Pack '{}' already exists!", self.project.pack_id),
-                                );
-                                ui.horizontal(|ui| {
-                                    if ui_probe::record("modal:overwrite",ui.button("Overwrite")).clicked() {
-                                        let act = self.pending_activate;
-                                        self.execute_export(&existing, act);
-                                    }
-                                    if ui_probe::record("modal:overwrite-cancel",ui.button("Cancel")).clicked() {
-                                        self.confirm_overwrite_path = None;
-                                    }
-                                });
-                            });
-                    }
+
                 }
             });
         });
@@ -4082,6 +4061,25 @@ impl eframe::App for StudioApp {
             }
         });
         self.toasts.show(ui.ctx());
+        // Keep destructive confirmation visible even when the export sidebar
+        // scrolls on compact displays. A real modal also blocks background input.
+        if let Some(existing) = self.confirm_overwrite_path.clone() {
+            egui::Modal::new(egui::Id::new("studio_overwrite_pack")).show(ui.ctx(), |ui| {
+                ui.heading("Replace existing pet?");
+                ui.label("This pack already exists. Overwrite its exported files?");
+                ui.label(&self.project.pack_id);
+                ui.horizontal(|ui| {
+                    if ui_probe::record("modal:overwrite-cancel", ui.button("Cancel")).clicked() {
+                        self.confirm_overwrite_path = None;
+                        self.pending_activate = false;
+                    }
+                    if ui_probe::record("modal:overwrite", ui.button("Overwrite")).clicked() {
+                        let activate = self.pending_activate;
+                        self.execute_export(&existing, activate);
+                    }
+                });
+            });
+        }
         ui_probe::finish(ui.ctx(), || {
             use std::hash::{Hash, Hasher};
             let mut hash = std::collections::hash_map::DefaultHasher::new();

@@ -56,3 +56,10 @@ All 15 independent mascot journeys passed on exact 40ec0c8, including Mac system
 - Exact updated local evidence contract blob 3eb5e2c passed all 81 checkpoint entries and sixteen negative controls; this is validator evidence, not actual completion of the 81 native actions.
 
 No visual assertions relaxed. Current candidate needs full hosted execution; hardware/remaining controls inventory remains incomplete. Ordinary PR updates stay standard-only.
+
+
+### Failure replay at 28ebe3e6
+
+Hosted run [48431685032](https://github.com/smresponsibilities/diypets/actions/runs/48431685032) passed standard CI and all 15 built-in rendering journeys. Linux UI reported 88 successful checkpoints including custom playback. Windows failed on the first Save after a successful Save; macOS screenshot shows inline overwrite confirmation below the compact viewport. Linux topology failed after secondary attach with native bounds (1292,472,128,128), entirely on the horizontal secondary output. Do not claim physical-hardware or new-candidate acceptance.
+
+Corrections: actual egui hover/press observation for Windows dialog buttons, centered blocking overwrite modal, and source-aware two-output drag (real return to primary when necessary, then primary-to-secondary and actual detach/recovery). Local pre-push verification: 100 repeated positive and 100 negative input-transaction dry runs; 30 real X11 mouse/button/modal cycles on a Tk fixture; 40 genuine isolated Xorg RandR attach/detach operations and 40 native fixture window route observations. These exercise the helper logic, not a rebuilt Windows/macOS/Linux DIYPets executable. No Rust compiler in the offline local environment; hosted builds and exact native acceptance remain mandatory. No evidence thresholds lowered.
