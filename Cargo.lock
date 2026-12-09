@@ -567,6 +567,7 @@ dependencies = [
  "windows",
  "winit",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]
