@@ -160,6 +160,7 @@ jobs:
           fi
           python scripts/native_visual_oracle.py
           python scripts/test_native_capture_registration.py
+          python scripts/test_native_drag_target.py
           python scripts/native_desktop_acceptance.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \

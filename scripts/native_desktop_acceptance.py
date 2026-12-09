@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from PIL import Image
 from native_visual_oracle import motion, test_negative_controls, sprite_tiles
 from native_capture_registration import registered_capture, RegistrationError
+from native_drag_target import interior_grab
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
 _x11_windows=None
@@ -160,6 +161,9 @@ def main():
             canvas.delete("all")
             canvas.configure(background=color)
             root.update()
+            if sys.platform.startswith("linux"):
+                root.lower()
+                root.update()
             time.sleep(.5)
             return screenshot()
         def capture(name):
@@ -193,6 +197,11 @@ def main():
             title="diypets - "+pet
             recorder.event(pet+": installed runner launched")
             find(proc.pid,title)
+            if sys.platform.startswith("linux"):
+                # Openbox can stack an override-redirect Tk window over an
+                # otherwise valid always-on-top ARGB client.
+                root.lower()
+                root.update()
             time.sleep(.5)
             recorder.event(pet+": autonomous animation")
             trace=[]
@@ -230,20 +239,43 @@ def main():
             (out/(pet+"-motion-trace.json")).write_text(json.dumps({"samples":trace,"rejected_registration":rejected_registration},indent=2))
             motion_result=motion(trace)
             # Actual native mouse input (not a direct state-machine call).
-            x,y,w,h=find(proc.pid,title)
-            recorder.event(pet+": native mouse drag begins")
-            gui.moveTo(x+w//2,y+h//2)
-            gui.mouseDown()
-            try:
-                target_x,target_y=min(sw-160,x+w//2+180),max(120,y+h//2-120)
-                gui.moveTo(target_x,target_y,duration=.8)
-                capture(pet+"-drag")
-                dragged=find(proc.pid,title)
-                if (abs(dragged[1]-y)<30 or
-                    not (dragged[0]<=target_x<=dragged[0]+dragged[2] and dragged[1]<=target_y<=dragged[1]+dragged[3])):
-                    raise AssertionError(f"native drag did not follow pointer vertically: {dragged}, pointer={(target_x,target_y)}")
-            finally:
-                gui.mouseUp()
+            drag_attempts=[]
+            for attempt in range(3):
+                for _ in range(40):
+                    r1=find(proc.pid,title)
+                    shot=screenshot()
+                    r2=find(proc.pid,title)
+                    try:
+                        pixel_rect,_,_=registered_capture(baseline,shot,scale(r1,shot),scale(r2,shot),tiles)
+                    except RegistrationError:
+                        continue
+                    ox,oy=interior_grab(baseline,shot,pixel_rect)
+                    x,y,w,h=find(proc.pid,title)
+                    grab_x=x+round(ox*w/pixel_rect[2])
+                    grab_y=y+round(oy*h/pixel_rect[3])
+                    break
+                else:
+                    raise AssertionError("could not identify visible sprite pixels before drag")
+                recorder.event(pet+f": native mouse drag attempt {attempt+1}")
+                gui.moveTo(grab_x,grab_y,_pause=False)
+                gui.mouseDown(_pause=False)
+                try:
+                    target_x=max(100,min(sw-100,grab_x+(180 if grab_x<sw//2 else -180)))
+                    target_y=max(120,grab_y-150)
+                    gui.moveTo(target_x,target_y,duration=.8)
+                    capture(pet+f"-drag-attempt-{attempt+1}")
+                    dragged=find(proc.pid,title)
+                    followed=(abs(dragged[1]-y)>=30 and
+                        dragged[0]<=target_x<=dragged[0]+dragged[2] and
+                        dragged[1]<=target_y<=dragged[1]+dragged[3])
+                    drag_attempts.append({"before":[x,y,w,h],"grab":[grab_x,grab_y],"pointer":[target_x,target_y],"during":list(dragged),"followed":followed})
+                finally:
+                    gui.mouseUp()
+                (out/(pet+"-drag-attempts.json")).write_text(json.dumps(drag_attempts,indent=2))
+                if followed:
+                    break
+            else:
+                raise AssertionError(f"native drag did not follow visible sprite hit target after three attempts: {drag_attempts}")
             recorder.event(pet+": native mouse released")
             capture(pet+"-release")
             # Record the actual app over a second background. The test window
@@ -278,7 +310,7 @@ def main():
                 time.sleep(.2)
             else: raise AssertionError("settings reload did not resize the native window")
             capture(pet+"-resized")
-            report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged)},"dark":stats_dark,"resized":list(resized)})
+            report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged),"attempts":drag_attempts},"dark":stats_dark,"resized":list(resized)})
             # Terminate only the process started by this harness; clean tray quit
             # is deliberately not claimed by this test.
             proc.terminate()

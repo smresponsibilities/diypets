@@ -431,6 +431,19 @@ impl DeskpetState {
     }
 
     pub fn tick_in_bounds(&mut self, delta_ms: u64, floor_y: f32, min_x: f32, screen_width: f32) {
+        self.tick_in_rect(delta_ms, floor_y, min_x, screen_width, 0.0);
+    }
+
+    /// Desktop coordinates can be negative or positive on vertically arranged monitors.
+    /// The original tick_in_bounds entry point retains its primary-screen ceiling.
+    pub fn tick_in_rect(
+        &mut self,
+        delta_ms: u64,
+        floor_y: f32,
+        min_x: f32,
+        screen_width: f32,
+        min_y: f32,
+    ) {
         let delta_ms = delta_ms.min(100);
         let max_x = (screen_width - self.pet_size as f32).max(min_x);
         if !self.x.is_finite() {
@@ -518,8 +531,8 @@ impl DeskpetState {
                 }
 
                 self.y += move_y;
-                if self.y < 0.0 {
-                    self.y = 0.0;
+                if self.y < min_y {
+                    self.y = min_y;
                     if self.toss_vert_vel < 0.0 {
                         self.toss_vert_vel = 0.0;
                     }
@@ -587,9 +600,9 @@ impl DeskpetState {
                     return;
                 }
                 apply = false;
-            } else if move_y < 0.0 && self.y + move_y < 0.0 {
-                // Reached top of screen while climbing: push gently off the wall and flip away
-                self.y = 0.0;
+            } else if move_y < 0.0 && self.y + move_y < min_y {
+                // Reached top of this display while climbing: push gently off the wall.
+                self.y = min_y;
                 self.detach_from_wall(min_x, max_x, 12.0);
                 let prev = self.current_anim_id.clone();
                 self.pick_next_animation(&anim, Trigger::Border, false);
@@ -811,6 +824,26 @@ mod window_floor_tests {
         assert_eq!(pet.current_anim_id, "9");
         assert_eq!(pet.sequence_index, 0);
         assert!(!pet.is_tossing);
+    }
+
+    #[test]
+    fn tossing_respects_nonzero_display_ceiling() {
+        for top in [-500.0, 400.0] {
+            let pack = DeskpetPack::parse(include_str!("../assets/highland_cow/deskpet.xml")).unwrap();
+            let mut pet = DeskpetState::new(pack);
+            pet.set_state(DeskpetStateId::Fall);
+            pet.is_tossing = true;
+            pet.toss_force_x = 0.0;
+            pet.toss_vert_vel = -5.0;
+            pet.y = top + 50.0;
+            pet.tick_in_rect(40, top + 350.0, 0.0, 1000.0, top);
+            assert_eq!(pet.y, top + 45.0);
+            pet.is_tossing = true;
+            pet.toss_vert_vel = -10.0;
+            pet.y = top + 1.0;
+            pet.tick_in_rect(40, top + 350.0, 0.0, 1000.0, top);
+            assert_eq!(pet.y, top);
+        }
     }
 
     #[test]

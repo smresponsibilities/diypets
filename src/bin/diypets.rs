@@ -2518,8 +2518,12 @@ impl ApplicationHandler for DeskpetApp {
                     pet.state.screen_w = max_x - min_x;
                     pet.state.screen_h = max_y - min_y;
                     pet.state.area_h = floor_y + ground_height;
+                    #[cfg(windows)]
                     pet.state
                         .tick_in_bounds(delta, floor_y, wall_left, wall_right);
+                    #[cfg(not(windows))]
+                    pet.state
+                        .tick_in_rect(delta, floor_y, wall_left, wall_right, min_y);
                     let now_airborne = pet.state.y < floor_y - 3.0;
                     if pet.was_airborne && !now_airborne {
                         pet.squash.trigger_land();

@@ -1,7 +1,7 @@
 import hashlib
 import numpy as np
 from PIL import Image
-from native_capture_registration import registered_capture
+from native_capture_registration import registered_capture, RegistrationError, VisualDefect
 from native_visual_oracle import motion, test_negative_controls
 
 
@@ -31,4 +31,14 @@ assert len(test_negative_controls())==10
 for label,im,r1,r2 in [('missing',bg,(20,80,64,64),(32,80,64,64)),('wrong-position',scene(bg,art(0),100,80),(20,80,64,64),(32,80,64,64)),('black-rectangle',scene(bg,np.full((64,64,4),[0,0,0,255],dtype=np.uint8),25,80),(20,80,64,64),(32,80,64,64)),('offscreen',scene(bg,art(0),0,80),(-14,80,64,64),(-5,80,64,64))]:
     try: registered_capture(bg,im,r1,r2,tiles)
     except AssertionError: print('rejected',label)
+    else: raise AssertionError(label)
+
+# A conclusive opaque/offscreen frame must not be silently discarded as a timing race.
+for label,im,r1,r2 in [
+    ('moving-opaque',scene(bg,np.full((64,64,4),[0,0,0,255],dtype=np.uint8),25,80),(20,80,64,64),(32,80,64,64)),
+    ('moving-offscreen',scene(bg,art(0),0,80),(-5,80,64,64),(2,80,64,64)),
+]:
+    try: registered_capture(bg,im,r1,r2,tiles)
+    except VisualDefect: print('fatal defect correctly distinguished:',label)
+    except RegistrationError: raise AssertionError('defect incorrectly retryable: '+label)
     else: raise AssertionError(label)
