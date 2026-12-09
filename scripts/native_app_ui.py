@@ -185,6 +185,7 @@ def settings_flow(app,path):
     app.tab("gallery","Gallery")
     native_close(app,gui)
     assert app.proc.wait(timeout=10)==0,"Settings did not close cleanly"
+    app.report["cases"].append({"app":app.prefix,"case":"clean-close","status":"passed"})
 
 
 def studio_flow(app,installed):
@@ -313,6 +314,7 @@ def studio_flow(app,installed):
     app.wait(lambda s:s["state"]["confirm_close"],"missing second close modal")
     app.click("modal:discard")
     assert app.proc.wait(timeout=10)==0,"Creator did not close cleanly"
+    app.report["cases"].append({"app":app.prefix,"case":"close-discard","status":"passed"})
 
 
 def custom_playback(installed,built,out,report,suffix):

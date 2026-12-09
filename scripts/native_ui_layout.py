@@ -22,6 +22,9 @@ def resize(app, width, height):
             return True
         u.EnumWindows(visit,0)
         assert len(found)==1,"expected one native window to resize"
+        if u.IsZoomed(found[0]) or u.IsIconic(found[0]):
+            u.ShowWindow(found[0],9)  # SW_RESTORE
+            time.sleep(.3)
         outer=W.RECT();client=W.RECT()
         assert u.GetWindowRect(found[0],ctypes.byref(outer))
         assert u.GetClientRect(found[0],ctypes.byref(client))
@@ -47,6 +50,8 @@ def resize(app, width, height):
         assert AX.AXUIElementSetAttributeValue(window,"AXSize",size)==0,"AX resize failed"
     else:
         # Openbox supports the actual EWMH moveresize request.
+        subprocess.run(["wmctrl","-r",app.title,"-b","remove,maximized_vert,maximized_horz"],check=True,timeout=5)
+        time.sleep(.3)
         subprocess.run(["wmctrl","-r",app.title,"-e",f"0,12,12,{width},{height}"],check=True,timeout=5)
 
 

@@ -177,6 +177,10 @@ jobs:
           set +e
           python scripts/native_app_ui.py --installed-dir "native-installed/$ARTIFACT" --built-dir "target/$TARGET/release" --out native-evidence/ui --commit "$(git rev-parse HEAD)"
           ui_status=$?
+          if [[ "$ui_status" -eq 0 ]]; then
+            python scripts/native_ui_contract.py native-evidence/ui/ui-report.json "$(git rev-parse HEAD)"
+            ui_status=$?
+          fi
           set -e
           python scripts/native_desktop_acceptance.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
