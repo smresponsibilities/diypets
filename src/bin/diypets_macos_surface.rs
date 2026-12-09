@@ -1,6 +1,8 @@
 //! Cocoa-only premultiplied ARGB presentation. No softbuffer/XRGB conversion.
 use objc2::{class, msg_send, runtime::{AnyObject, Bool}};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use objc2_foundation::NSRect;
+use winit::{monitor::MonitorHandle, platform::macos::MonitorHandleExtMacOS};
 use std::{ffi::c_void, num::NonZeroU32, ops::{Deref, DerefMut}, ptr, rc::Rc};
 use winit::window::Window;
 
@@ -12,6 +14,7 @@ unsafe extern "C" {
 }
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
+    fn CGDisplayBounds(display: u32) -> NSRect;
     fn CGDataProviderCreateWithCFData(data: CfRef) -> CfRef;
     fn CGColorSpaceCreateDeviceRGB() -> CfRef;
     fn CGImageCreate(width: usize, height: usize, bits_per_component: usize,
@@ -34,6 +37,31 @@ impl Cf {
 impl Drop for Cf {
     fn drop(&mut self) {
         unsafe { CFRelease(self.0) };
+    }
+}
+
+/// Global Cocoa/Quartz desktop coordinates in points, top-left origin.
+/// Never multiply a monitor's global origin by its backing scale.
+pub fn monitor_rect(monitor: &MonitorHandle, work_area: bool) -> (f32, f32, f32, f32) {
+    unsafe {
+        let bounds = CGDisplayBounds(monitor.native_id());
+        let x = bounds.origin.x;
+        let y = bounds.origin.y;
+        let w = bounds.size.width;
+        let h = bounds.size.height;
+        if work_area && let Some(screen) = monitor.ns_screen() {
+            let screen = screen.cast::<AnyObject>();
+            if !screen.is_null() {
+                let frame: NSRect = msg_send![screen, frame];
+                let visible: NSRect = msg_send![screen, visibleFrame];
+                let left = x + visible.origin.x - frame.origin.x;
+                let top = y + frame.origin.y + frame.size.height - visible.origin.y - visible.size.height;
+                if visible.size.width > 0.0 && visible.size.height > 0.0 {
+                    return (left as f32, top as f32, (left + visible.size.width) as f32, (top + visible.size.height) as f32);
+                }
+            }
+        }
+        (x as f32, y as f32, (x + w) as f32, (y + h) as f32)
     }
 }
 
