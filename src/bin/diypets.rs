@@ -823,10 +823,10 @@ impl SpeechBubbleOverlay {
         }
 
         #[cfg(not(windows))]
-        if let Some(surface) = &mut self.surface {
-            if !present_overlay(surface, &self.window, &self.pixels, self.width, self.height) {
-                self.last_pos = None;
-            }
+        if let Some(surface) = &mut self.surface
+            && !present_overlay(surface, &self.window, &self.pixels, self.width, self.height)
+        {
+            self.last_pos = None;
         }
     }
 }
@@ -951,10 +951,10 @@ impl ToyBallOverlay {
         }
 
         #[cfg(not(windows))]
-        if let Some(surface) = &mut self.surface {
-            if !present_overlay(surface, &self.window, &self.pixels, self.size, self.size) {
-                self.last_pos = None;
-            }
+        if let Some(surface) = &mut self.surface
+            && !present_overlay(surface, &self.window, &self.pixels, self.size, self.size)
+        {
+            self.last_pos = None;
         }
     }
 }
