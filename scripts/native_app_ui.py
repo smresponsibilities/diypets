@@ -21,7 +21,7 @@ import numpy as np
 from PIL import Image
 from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
-from native_file_dialog import exercise, native_close
+from native_file_dialog import exercise, native_close, paste_text
 from native_ui_layout import layout_case
 from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
@@ -93,7 +93,27 @@ class App:
     def widget(self,key):
         return self.wait(lambda s:s["widgets"].get(key,{}).get("enabled",False),
                          f"widget not visible/enabled: {key}")
+    def focus(self):
+        # Returning from a native modal can leave the app inactive. Activate
+        # the owned window before sending input; never repeat a widget click.
+        snap=self.wait(lambda s:True,"missing focus snapshot")
+        if snap.get("focused"):
+            return snap
+        x,y,w,h=native_window(self.proc.pid,self.title)
+        if sys.platform=="darwin":
+            from AppKit import NSRunningApplication, NSApplicationActivateIgnoringOtherApps
+            application=NSRunningApplication.runningApplicationWithProcessIdentifier_(self.proc.pid)
+            assert application is not None,"missing running Mac application"
+            application.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+        elif sys.platform=="win32":
+            from pywinauto import Desktop
+            Desktop(backend="uia").window(process=self.proc.pid,title=self.title).set_focus()
+        else:
+            # X11 window activation via EWMH, not a click on client content.
+            subprocess.run(["xdotool","search","--onlyvisible","--pid",str(self.proc.pid),"--name",self.title,"windowactivate","--sync"],check=True,timeout=5)
+        return self.wait(lambda s:s.get("focused"),"native application did not regain focus",timeout=8)
     def click(self,key,fx=.5,fy=.5):
+        self.focus()
         s=self.widget(key)
         native_window(self.proc.pid,self.title)
         x,y=self.coords(s,s["widgets"][key]["rect"],fx,fy)
@@ -103,6 +123,7 @@ class App:
         time.sleep(.08)
         gui.mouseUp()
     def drag(self,key,start,end):
+        self.focus()
         s=self.widget(key)
         native_window(self.proc.pid,self.title)
         rect=s["widgets"][key]["rect"]
@@ -116,17 +137,22 @@ class App:
             gui.mouseUp()
     def dialog(self,key,title,path=None,save=False):
         result=exercise(self,key,title,gui,path,save)
+        self.focus()
         self.capture(key.replace(":","-")+("-cancelled" if path is None else "-accepted"))
         return result
     def text(self,key,text):
         self.click(key)
-        self.wait(lambda s:s["widgets"].get(key,{}).get("focused",False),"text field did not acquire keyboard focus: "+key)
+        def focused(s):
+            return s.get("focused") and s["widgets"].get(key,{}).get("focused",False)
+        self.wait(focused,"text field did not acquire keyboard focus: "+key)
+        # One native clipboard paste avoids per-character key loss and the
+        # ambiguity of keyboard layouts. The caller still asserts exact text.
         gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
-        time.sleep(.12)
-        gui.press("backspace")
         if text:
-            gui.write(text,interval=.05)
-        time.sleep(.12)
+            paste_text(gui,text)
+        else:
+            gui.press("backspace")
+        self.wait(focused,"text field lost keyboard focus: "+key)
     def capture(self,label):
         s=self.wait(lambda x:True,"missing viewport")
         native_window(self.proc.pid,self.title)
@@ -402,26 +428,33 @@ def custom_playback(installed,built,out,report,suffix):
     assert sha(exe)==sha(built/("diypets"+suffix))
     tiles=sprite_tiles(installed/"assets"/"ci_native_pet"/"deskpet.xml")
     settings=installed/"settings.toml"
-    settings.write_text('pet_pack = "ci_native_pet"\npet_size = 128\nwalk_speed = 2\n'
-                        'climb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
+    settings.write_text('pet_pack = "ci_native_pet"\npet_size = 128\nwalk_speed = 14\n'
+                        'click_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
     root=tk.Tk()
     root.overrideredirect(True)
     sw,sh=gui.size()
     root.geometry(f"{sw}x{sh}+0+0")
-    root.configure(background="#e2b06a")
+    root.title("DIYPets custom acceptance background")
+    canvas=tk.Canvas(root,highlightthickness=0,background="#e2b06a")
+    canvas.pack(fill="both",expand=True)
     proc=None
     log=None
     try:
         root.update()
-        root.lower();root.update()
+        if sys.platform.startswith("linux"):
+            root.lower();root.update()
         time.sleep(.5)
         with mss.MSS() as screen:
             def shot():
                 im=screen.grab(screen.monitors[1])
                 return Image.frombytes("RGB",im.size,im.rgb)
             baseline=shot()
+            baseline.save(out/"custom-pet-baseline.png")
             log=(out/"custom-runner.log").open("wb")
             proc=subprocess.Popen([str(exe)],cwd=installed,stdout=log,stderr=subprocess.STDOUT)
+            if sys.platform.startswith("linux"):
+                root.lower();root.update()
+            time.sleep(.5)
             title="diypets - ci_native_pet"
             deadline=time.monotonic()+25
             samples=[]
@@ -441,6 +474,9 @@ def custom_playback(installed,built,out,report,suffix):
                     rect,stats,art=registered_capture(baseline,im,scaled(a),scaled(b),tiles)
                 except RegistrationError:
                     time.sleep(.1);continue
+                except AssertionError:
+                    im.save(out/"custom-pet-visual-failure.png")
+                    raise
                 samples.append({"rect":list(rect),"artwork":art,"stats":stats})
                 im.save(out/f"custom-pet-{len(samples):02}.png")
                 time.sleep(.18)
@@ -496,6 +532,8 @@ def main():
         # Keep custom playback dependent on real exported artwork, but report
         # explicitly if an earlier Creator failure prevented the prerequisite.
         try:
+            if not (installed/"assets"/"ci_native_pet"/"deskpet.xml").is_file():
+                raise AssertionError("custom playback blocked: Creator did not export the required pack")
             custom_playback(installed,args.built_dir.resolve(),out,report,suffix)
         except Exception as e:
             import traceback
