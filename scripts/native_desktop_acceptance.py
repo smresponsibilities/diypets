@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the installed runner against a real composited desktop, never an offscreen sprite preview."""
-import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, traceback, threading
+import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, traceback, threading, shutil
 from pathlib import Path
 from datetime import datetime, timezone
 from PIL import Image
@@ -66,7 +66,7 @@ class DesktopRecording:
     def run(self):
         try:
             import mss
-            with mss.mss() as screen:
+            with mss.MSS() as screen:
                 mon=screen.monitors[1]
                 while not self.stop.is_set():
                     t=time.monotonic()
@@ -109,7 +109,7 @@ def main():
     args=ap.parse_args()
     out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
     report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
-    proc=None; root=None; log=None; frames=[]; recorder=None
+    proc=None; root=None; log=None; frames=[]; recorder=None; screen=None; spawned_pids=[]
     def write():
         (out/"test-report.json").write_text(json.dumps(report,indent=2))
     try:
@@ -124,6 +124,11 @@ def main():
                 raise RuntimeError("macOS native screen capture or Accessibility permission absent")
         import pyautogui as gui
         gui.FAILSAFE=False
+        import mss
+        screen=mss.MSS()
+        def screenshot():
+            shot=screen.grab(screen.monitors[1])
+            return Image.frombytes("RGB",shot.size,shot.rgb)
         exe=args.installed.resolve()
         report["built_sha256"]=sha(args.built)
         report["installed_sha256"]=sha(exe)
@@ -156,9 +161,9 @@ def main():
             canvas.configure(background=color)
             root.update()
             time.sleep(.5)
-            return gui.screenshot().convert("RGB")
+            return screenshot()
         def capture(name):
-            img=gui.screenshot().convert("RGB")
+            img=screenshot()
             img.save(out/(name+".png"))
             frames.append(img.copy())
             return img
@@ -166,7 +171,7 @@ def main():
             until=time.monotonic()+timeout
             while time.monotonic()<until:
                 root.update()
-                if proc.poll() is not None: raise AssertionError("runner exited prematurely")
+                if proc.poll() is not None: raise AssertionError(f"runner exited prematurely: pid={proc.pid}, status={proc.returncode}")
                 try: return native_window(pid,title)
                 except AssertionError: time.sleep(.15)
             raise AssertionError(f"no visible native window: {title}")
@@ -184,19 +189,26 @@ def main():
             settings.write_text(f'pet_pack = "{pet}"\npet_size = 128\nwalk_speed = 14\nclick_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
             log=open(out/(pet+"-native-app.log"),"wb")
             proc=subprocess.Popen([str(exe)],cwd=exe.parent,stdout=log,stderr=subprocess.STDOUT)
+            spawned_pids.append(proc.pid)
             title="diypets - "+pet
             recorder.event(pet+": installed runner launched")
             find(proc.pid,title)
             time.sleep(.5)
             recorder.event(pet+": autonomous animation")
             trace=[]
-            for n in range(50):
+            deadline=time.monotonic()+25
+            n=0
+            rejected_registration=0
+            while time.monotonic()<deadline and len(trace)<24:
+                n+=1
                 # Bounds bracket the capture. A moving window may cross pixels between
                 # reads; reject badly misregistered samples instead of passing them.
                 r1=find(proc.pid,title,2)
-                im=gui.screenshot().convert("RGB")
+                im=screenshot()
                 r2=find(proc.pid,title,2)
-                if r1!=r2: continue
+                if r1!=r2:
+                    rejected_registration+=1
+                    continue
                 rect=scale(r2,im)
                 stats=compare_crop(baseline,im,rect)
                 artwork=match_artwork(baseline,im,rect,tiles)
@@ -206,6 +218,7 @@ def main():
                 if len(trace) in (1,8,16,24): frames.append(im.resize((640,round(im.height*640/im.width))))
                 if len(trace) in (1,8,16,24): im.save(out/(f"{pet}-motion-{n:02}.png"))
                 time.sleep(.12)
+            (out/(pet+"-motion-trace.json")).write_text(json.dumps({"samples":trace,"rejected_registration":rejected_registration},indent=2))
             motion_result=motion(trace)
             # Actual native mouse input (not a direct state-machine call).
             x,y,w,h=find(proc.pid,title)
@@ -231,7 +244,7 @@ def main():
                 raise AssertionError("controlled dark background not visible")
             for _ in range(30):
                 r=find(proc.pid,title)
-                dark=gui.screenshot().convert("RGB")
+                dark=screenshot()
                 if r==find(proc.pid,title): break
             else: raise AssertionError("unable to register dark-background capture")
             stats_dark=compare_crop(dark_base,dark,scale(r,dark))
@@ -267,6 +280,19 @@ def main():
             try: proc.wait(timeout=5)
             except subprocess.TimeoutExpired: proc.kill(); proc.wait(timeout=5)
         if log: log.close()
+        if screen: screen.close()
+        # Release Rust diagnostics are written to rotating files, not stderr.
+        if sys.platform=="win32":
+            logdir=Path(os.environ.get("APPDATA",str(Path.home())))/"diypets"/"logs"
+        elif sys.platform=="darwin":
+            logdir=Path.home()/"Library"/"Application Support"/"diypets"/"logs"
+        else:
+            logdir=Path.home()/".local"/"share"/"diypets"/"logs"
+        for pid in spawned_pids:
+            for source in logdir.glob(f"diypets-*-{pid}.log"):
+                shutil.copy2(source,out/source.name)
+                if report["status"]!="passed":
+                    print(source.name,source.read_text(errors="replace")[-12000:],file=sys.stderr)
         if root:
             try: root.destroy()
             except Exception: pass
