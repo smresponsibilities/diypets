@@ -97,7 +97,7 @@ jobs:
       - name: Install native capture dependencies
         shell: bash
         run: |
-          python -m pip install pillow numpy pyautogui
+          python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get install -y xvfb picom openbox xdotool x11-utils python3-tk scrot ffmpeg
             python -m pip install python-xlib
@@ -135,11 +135,20 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             export DISPLAY=:97
+            export XDG_SESSION_TYPE=x11
             Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 &
             xvfb_pid=$!
             trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true' EXIT
             for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
             xdpyinfo >native-evidence/xdpyinfo.txt
+            # Negative session control: the exact extracted executable must refuse
+            # to show opaque rectangles when no compositor is running.
+            set +e
+            timeout 8s "native-installed/$ARTIFACT/diypets" >native-evidence/no-compositor.log 2>&1
+            rejection=$?
+            set -e
+            test "$rejection" -eq 1
+            grep -qi "compositing manager" native-evidence/no-compositor.log
             openbox >native-evidence/openbox.log 2>&1 & wm_pid=$!
             picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
             sleep 2
