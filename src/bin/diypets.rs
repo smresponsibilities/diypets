@@ -85,6 +85,63 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SETTINGS_POLL_MS: u64 = 500;
 const WINDOW_SCAN_MS: u64 = 80;
 
+// All coordinates here are physical desktop pixels. Choose a real display, not
+// the bounding box of all displays (which can contain unreachable gaps).
+#[cfg(not(windows))]
+fn nearest_display(
+    displays: &[(f32, f32, f32, f32)],
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> Option<(f32, f32, f32, f32)> {
+    displays.iter().copied().min_by(|a, b| {
+        let distance = |&(l, t, r, d): &(f32, f32, f32, f32)| {
+            let cx = x.clamp(l, (r - width).max(l));
+            let cy = y.clamp(t, (d - height).max(t));
+            (cx - x).hypot(cy - y)
+        };
+        distance(a).total_cmp(&distance(b))
+    })
+}
+
+#[cfg(not(windows))]
+fn clamp_to_display(
+    rect: (f32, f32, f32, f32),
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> (f32, f32) {
+    let (l, t, r, b) = rect;
+    (x.clamp(l, (r - width).max(l)), y.clamp(t, (b - height).max(t)))
+}
+
+#[cfg(all(test, not(windows)))]
+mod desktop_bounds_tests {
+    use super::{clamp_to_display, nearest_display};
+
+    #[test]
+    fn gap_between_displays_is_not_a_valid_destination() {
+        let displays = [(-1600., 0., 0., 900.), (400., -200., 1600., 700.)];
+        let rect = nearest_display(&displays, 100., 300., 100., 80.).unwrap();
+        assert_eq!(rect, displays[0]);
+        assert_eq!(clamp_to_display(rect, 100., 300., 100., 80.), (-100., 300.));
+    }
+
+    #[test]
+    fn disconnected_display_recovers_to_remaining_screen() {
+        let displays = [(500., -900., 1500., -100.)];
+        let rect = nearest_display(&displays, -1200., 700., 200., 300.).unwrap();
+        assert_eq!(clamp_to_display(rect, -1200., 700., 200., 300.), (500., -400.));
+    }
+
+    #[test]
+    fn oversize_pet_keeps_top_left_reachable() {
+        assert_eq!(clamp_to_display((100., 200., 150., 250.), -300., 900., 80., 80.), (100., 200.));
+    }
+}
+
 fn scaled_height(tile_w: u32, tile_h: u32, pet_size: u32) -> u32 {
     if tile_w == 0 {
         return pet_size.max(1);
@@ -591,6 +648,37 @@ fn stamp_hearts_argb(buf: &mut [u32], w: u32, h: u32, progress: f32) {
     }
 }
 
+#[cfg(not(windows))]
+fn present_overlay(
+    surface: &mut Surface<Rc<Window>, Rc<Window>>,
+    window: &Window,
+    pixels: &[u32],
+    width: u32,
+    height: u32,
+) -> bool {
+    let size = window.inner_size();
+    let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+        return false;
+    };
+    if width == 0 || height == 0 || pixels.len() != width as usize * height as usize || surface.resize(w, h).is_err() {
+        return false;
+    }
+    let Ok(mut buf) = surface.buffer_mut() else {
+        return false;
+    };
+    if buf.len() != size.width as usize * size.height as usize {
+        return false;
+    }
+    for y in 0..size.height as usize {
+        let sy = y * height as usize / size.height as usize;
+        for x in 0..size.width as usize {
+            let sx = x * width as usize / size.width as usize;
+            buf[y * size.width as usize + x] = pixels[sy * width as usize + sx];
+        }
+    }
+    buf.present().is_ok()
+}
+
 struct SpeechBubbleOverlay {
     window: Rc<Window>,
     #[cfg(windows)]
@@ -663,12 +751,10 @@ impl SpeechBubbleOverlay {
         }
 
         #[cfg(not(windows))]
-        if let Some(surface) = &mut self.surface
-            && let Ok(mut buf) = surface.buffer_mut()
-        {
-            let n = buf.len().min(self.pixels.len());
-            buf[..n].copy_from_slice(&self.pixels[..n]);
-            let _ = buf.present();
+        if let Some(surface) = &mut self.surface {
+            if !present_overlay(surface, &self.window, &self.pixels, self.width, self.height) {
+                self.last_pos = None;
+            }
         }
     }
 }
@@ -789,12 +875,10 @@ impl ToyBallOverlay {
         }
 
         #[cfg(not(windows))]
-        if let Some(surface) = &mut self.surface
-            && let Ok(mut buf) = surface.buffer_mut()
-        {
-            let n = buf.len().min(self.pixels.len());
-            buf[..n].copy_from_slice(&self.pixels[..n]);
-            let _ = buf.present();
+        if let Some(surface) = &mut self.surface {
+            if !present_overlay(surface, &self.window, &self.pixels, self.size, self.size) {
+                self.last_pos = None;
+            }
         }
     }
 }
@@ -1394,11 +1478,17 @@ impl DeskpetApp {
                 pet.window.request_redraw();
             }
         }
-        if let Some(b) = &self.bubble {
+        if let Some(b) = &mut self.bubble {
             set_window_visible_safe(&b.window, should_show, true);
+            if should_show {
+                b.last_pos = None;
+            }
         }
-        if let Some(ball) = &self.ball {
+        if let Some(ball) = &mut self.ball {
             set_window_visible_safe(&ball.window, should_show, true);
+            if should_show {
+                ball.last_pos = None;
+            }
         }
     }
 
@@ -1824,6 +1914,19 @@ impl ApplicationHandler for DeskpetApp {
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(not(windows))]
+        if matches!(&event, WindowEvent::Occluded(false) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+            if let Some(bubble) = &mut self.bubble
+                && bubble.window.id() == window_id
+            {
+                bubble.last_pos = None;
+            }
+            if let Some(ball) = &mut self.ball
+                && ball.window.id() == window_id
+            {
+                ball.last_pos = None;
+            }
+        }
         let Some(pet_idx) = self.pets.iter().position(|p| p.window.id() == window_id) else {
             return;
         };
@@ -1972,7 +2075,22 @@ impl ApplicationHandler for DeskpetApp {
                 }
                 pet.window.request_redraw();
             }
+            #[cfg(not(windows))]
+            WindowEvent::Occluded(false) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                let pet = &mut self.pets[pet_idx];
+                pet.last_render = None;
+                pet.cached_floor_y = None;
+                pet.cached_wall_left = None;
+                pet.cached_wall_right = None;
+                if self.last_visible {
+                    pet.window.request_redraw();
+                }
+            }
             WindowEvent::RedrawRequested => {
+                #[cfg(not(windows))]
+                if !self.last_visible {
+                    return;
+                }
                 static FIRST_REDRAW: std::sync::atomic::AtomicBool =
                     std::sync::atomic::AtomicBool::new(false);
                 if !FIRST_REDRAW.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -2025,6 +2143,30 @@ impl ApplicationHandler for DeskpetApp {
                 let scaled_w = pet.state.pet_size;
                 let scaled_h =
                     scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, scaled_w);
+                #[cfg(not(windows))]
+                let display_rects: Vec<_> = event_loop
+                    .available_monitors()
+                    .map(|m| {
+                        let p = m.position();
+                        let s = m.size();
+                        (p.x as f32, p.y as f32, p.x as f32 + s.width as f32, p.y as f32 + s.height as f32)
+                    })
+                    .collect();
+                #[cfg(not(windows))]
+                let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
+                #[cfg(not(windows))]
+                if let Some(rect) = active_display {
+                    (min_x, min_y, max_x, max_y) = rect;
+                    if pet.cached_wall_left.is_some_and(|v| v < min_x)
+                        || pet.cached_wall_right.is_some_and(|v| v > max_x)
+                        || pet.cached_floor_y.is_some_and(|v| v < min_y || v > max_y)
+                    {
+                        pet.cached_floor_y = None;
+                        pet.cached_wall_left = None;
+                        pet.cached_wall_right = None;
+                        pet.standing_window = None;
+                    }
+                }
                 let ground_height = pet.state.ground_height();
 
                 #[allow(unused_mut)] // Updated from the Windows work area when available.
@@ -2236,6 +2378,12 @@ impl ApplicationHandler for DeskpetApp {
                     }
                     pet.was_airborne = now_airborne;
                 }
+                #[cfg(not(windows))]
+                if !pet.is_dragging
+                    && let Some(rect) = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32)
+                {
+                    (pet.state.x, pet.state.y) = clamp_to_display(rect, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
+                }
                 let is_idle_or_sleep =
                     matches!(pet.state.current_anim_id.as_str(), "2" | "12" | "13");
                 let (sq_x, sq_y) =
@@ -2265,7 +2413,10 @@ impl ApplicationHandler for DeskpetApp {
                 if pet.last_render == Some(render_key) {
                     return;
                 }
-                pet.last_render = Some(render_key);
+                #[cfg(windows)]
+                {
+                    pet.last_render = Some(render_key);
+                }
 
                 pet.window
                     .set_outer_position(PhysicalPosition::new(pos_x, pos_y));
@@ -2275,12 +2426,24 @@ impl ApplicationHandler for DeskpetApp {
 
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut pet.surface {
-                    let mut buffer = surface.buffer_mut().unwrap();
+                    let actual = pet.window.inner_size();
+                    let (Some(aw), Some(ah)) = (NonZeroU32::new(actual.width), NonZeroU32::new(actual.height)) else {
+                        pet.last_render = None;
+                        return;
+                    };
+                    if surface.resize(aw, ah).is_err() {
+                        pet.last_render = None;
+                        return;
+                    }
+                    let Ok(mut buffer) = surface.buffer_mut() else {
+                        pet.last_render = None;
+                        return;
+                    };
                     buffer.fill(0);
                     if frame_idx < pet.state.pack.frames.len() {
                         let frame_data = &pet.state.pack.frames[frame_idx];
-                        let dst_w = scaled_w as usize;
-                        let dst_h = scaled_h as usize;
+                        let dst_w = actual.width as usize;
+                        let dst_h = actual.height as usize;
                         for y in 0..dst_h {
                             let src_y = (y * h) / dst_h;
                             for x in 0..dst_w {
@@ -2317,9 +2480,10 @@ impl ApplicationHandler for DeskpetApp {
                     if now < pet.heart_until_ms {
                         let rem = pet.heart_until_ms.saturating_sub(now) as f32;
                         let prog = (1.0 - (rem / 2200.0)).clamp(0.0, 1.0);
-                        stamp_hearts_argb(&mut buffer, scaled_w, scaled_h, prog);
+                        stamp_hearts_argb(&mut buffer, actual.width, actual.height, prog);
                     }
-                    buffer.present().unwrap();
+                    // Do not cache a frame that was never presented.
+                    pet.last_render = if buffer.present().is_ok() { Some(render_key) } else { None };
                 }
 
                 #[cfg(windows)]
