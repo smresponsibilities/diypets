@@ -1,0 +1,157 @@
+//! Cocoa-only premultiplied ARGB presentation. No softbuffer/XRGB conversion.
+use objc2::{class, msg_send, runtime::{AnyObject, Bool}};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::{ffi::c_void, num::NonZeroU32, ops::{Deref, DerefMut}, ptr, rc::Rc};
+use winit::window::Window;
+
+type CfRef = *const c_void;
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFDataCreate(allocator: CfRef, bytes: *const u8, length: isize) -> CfRef;
+    fn CFRelease(value: CfRef);
+}
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGDataProviderCreateWithCFData(data: CfRef) -> CfRef;
+    fn CGColorSpaceCreateDeviceRGB() -> CfRef;
+    fn CGImageCreate(width: usize, height: usize, bits_per_component: usize,
+        bits_per_pixel: usize, bytes_per_row: usize, color_space: CfRef,
+        bitmap_info: u32, provider: CfRef, decode: *const f64,
+        interpolate: bool, intent: i32) -> CfRef;
+}
+#[link(name = "QuartzCore", kind = "framework")]
+unsafe extern "C" {
+    static kCAFilterNearest: *const AnyObject;
+}
+
+// Own a Core Foundation create-rule reference; release on every exit path.
+struct Cf(CfRef);
+impl Cf {
+    fn new(value: CfRef) -> Result<Self, ()> {
+        if value.is_null() { Err(()) } else { Ok(Self(value)) }
+    }
+}
+impl Drop for Cf {
+    fn drop(&mut self) {
+        unsafe { CFRelease(self.0) };
+    }
+}
+
+fn rgba_bytes(pixels: &[u32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(pixels.len() * 4);
+    for &p in pixels {
+        let a = (p >> 24) as u8;
+        // Inputs are already premultiplied ARGB. Do not multiply alpha twice.
+        bytes.extend_from_slice(&[
+            ((p >> 16) as u8).min(a), ((p >> 8) as u8).min(a), (p as u8).min(a), a,
+        ]);
+    }
+    bytes
+}
+
+pub struct MacSurface {
+    window: Rc<Window>,
+    pixels: Vec<u32>,
+    width: u32,
+    height: u32,
+}
+
+impl MacSurface {
+    pub fn new(window: Rc<Window>) -> Result<Self, ()> {
+        // Called only from winit's main-thread window/event callbacks; the
+        // retained Rc keeps the NSView alive for all subsequent presentations.
+        let handle = window.window_handle().map_err(|_| ())?;
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return Err(()); };
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        unsafe {
+            let native: *mut AnyObject = msg_send![view, window];
+            if native.is_null() { return Err(()); }
+            let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
+            let _: () = msg_send![native, setOpaque: Bool::NO];
+            let _: () = msg_send![native, setBackgroundColor: clear];
+            let _: () = msg_send![native, setHasShadow: Bool::NO];
+            let _: () = msg_send![native, setHidesOnDeactivate: Bool::NO];
+            // Join Spaces without activating the application. Stationary
+            // and ignores-cycle exclude this decorative overlay from cycling.
+            // Clear mutually exclusive move-to-active/managed/transient and
+            // fullscreen-primary/none behavior before setting auxiliary.
+            let old: usize = msg_send![native, collectionBehavior];
+            let behavior = (old & !((1 << 1) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 9)))
+                | (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+            let _: () = msg_send![native, setCollectionBehavior: behavior];
+            let _: () = msg_send![view, setWantsLayer: Bool::YES];
+            let layer: *mut AnyObject = msg_send![view, layer];
+            if layer.is_null() { return Err(()); }
+            let _: () = msg_send![layer, setOpaque: Bool::NO];
+            let _: () = msg_send![layer, setMagnificationFilter: kCAFilterNearest];
+            let _: () = msg_send![layer, setMinificationFilter: kCAFilterNearest];
+        }
+        Ok(Self { window, pixels: Vec::new(), width: 0, height: 0 })
+    }
+
+    pub fn resize(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<(), ()> {
+        let len = (width.get() as usize).checked_mul(height.get() as usize).ok_or(())?;
+        if len != self.pixels.len() {
+            if len > self.pixels.len() {
+                self.pixels.try_reserve(len - self.pixels.len()).map_err(|_| ())?;
+            }
+            self.pixels.resize(len, 0);
+        }
+        self.width = width.get();
+        self.height = height.get();
+        Ok(())
+    }
+
+    pub fn buffer_mut(&mut self) -> Result<MacBuffer<'_>, ()> {
+        if self.width == 0 || self.height == 0 { return Err(()); }
+        Ok(MacBuffer(self))
+    }
+}
+
+pub struct MacBuffer<'a>(&'a mut MacSurface);
+impl Deref for MacBuffer<'_> {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] { &self.0.pixels }
+}
+impl DerefMut for MacBuffer<'_> {
+    fn deref_mut(&mut self) -> &mut [u32] { &mut self.0.pixels }
+}
+impl MacBuffer<'_> {
+    pub fn present(self) -> Result<(), ()> {
+        let surface = self.0;
+        let handle = surface.window.window_handle().map_err(|_| ())?;
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return Err(()); };
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        let bytes = rgba_bytes(&surface.pixels);
+        let length = isize::try_from(bytes.len()).map_err(|_| ())?;
+        // CFData copies the bytes. CGImage retains its provider and CALayer
+        // retains the image, so no buffer outlives the allocation backing it.
+        unsafe {
+            let data = Cf::new(CFDataCreate(ptr::null(), bytes.as_ptr(), length))?;
+            let provider = Cf::new(CGDataProviderCreateWithCFData(data.0))?;
+            let colors = Cf::new(CGColorSpaceCreateDeviceRGB())?;
+            // kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast.
+            let image = Cf::new(CGImageCreate(surface.width as usize, surface.height as usize,
+                8, 32, surface.width as usize * 4, colors.0, (4 << 12) | 1,
+                provider.0, ptr::null(), false, 0))?;
+            let layer: *mut AnyObject = msg_send![view, layer];
+            if layer.is_null() { return Err(()); }
+            let _: () = msg_send![class!(CATransaction), begin];
+            let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+            let _: () = msg_send![layer, setContentsScale: surface.window.scale_factor()];
+            let _: () = msg_send![layer, setContents: image.0.cast::<AnyObject>()];
+            let _: () = msg_send![class!(CATransaction), commit];
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rgba_bytes;
+    #[test]
+    fn preserves_alpha_and_premultiplied_channels() {
+        assert_eq!(rgba_bytes(&[0, 0xffff8000, 0x80402010, 0x00ffffff]),
+            [0,0,0,0, 255,128,0,255, 64,32,16,128, 0,0,0,0]);
+    }
+}
