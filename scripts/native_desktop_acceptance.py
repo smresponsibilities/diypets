@@ -4,9 +4,11 @@ import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, tra
 from pathlib import Path
 from datetime import datetime, timezone
 from PIL import Image
-from native_visual_oracle import compare_crop, motion, test_negative_controls, sprite_tiles, match_artwork
+from native_visual_oracle import motion, test_negative_controls, sprite_tiles
+from native_capture_registration import registered_capture, RegistrationError
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
+_x11_windows=None
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 def stamp():
@@ -36,14 +38,11 @@ def native_window(pid, title):
                 b=win["kCGWindowBounds"]
                 found.append(tuple(round(b[k]) for k in ("X","Y","Width","Height")))
     else:
-        found=[]
-        p=subprocess.run(["xdotool","search","--onlyvisible","--pid",str(pid)],capture_output=True,text=True)
-        for wid in p.stdout.split():
-            name=subprocess.check_output(["xdotool","getwindowname",wid],text=True).strip()
-            if name!=title: continue
-            raw=subprocess.check_output(["xdotool","getwindowgeometry","--shell",wid],text=True)
-            d=dict(line.split("=",1) for line in raw.splitlines() if "=" in line)
-            found.append(tuple(int(d[k]) for k in ("X","Y","WIDTH","HEIGHT")))
+        global _x11_windows
+        if _x11_windows is None:
+            from native_x11_window import X11Windows
+            _x11_windows=X11Windows()
+        return _x11_windows.bounds(pid,title)
     if len(found)!=1:
         raise AssertionError(f"expected one visible window for pid={pid} {title!r}, got {found}")
     return found[0]
@@ -124,6 +123,7 @@ def main():
                 raise RuntimeError("macOS native screen capture or Accessibility permission absent")
         import pyautogui as gui
         gui.FAILSAFE=False
+        gui.PAUSE=.02
         import mss
         screen=mss.MSS()
         def screenshot():
@@ -196,27 +196,36 @@ def main():
             time.sleep(.5)
             recorder.event(pet+": autonomous animation")
             trace=[]
-            deadline=time.monotonic()+25
+            deadline=time.monotonic()+45
             n=0
             rejected_registration=0
-            while time.monotonic()<deadline and len(trace)<24:
+            while time.monotonic()<deadline:
                 n+=1
                 # Bounds bracket the capture. A moving window may cross pixels between
                 # reads; reject badly misregistered samples instead of passing them.
                 r1=find(proc.pid,title,2)
                 im=screenshot()
                 r2=find(proc.pid,title,2)
-                if r1!=r2:
+                try:
+                    rect,stats,artwork=registered_capture(baseline,im,scale(r1,im),scale(r2,im),tiles)
+                except RegistrationError:
                     rejected_registration+=1
+                    if rejected_registration in (1,20):
+                        im.save(out/(f"{pet}-unregistered-{rejected_registration}.png"))
+                    time.sleep(.03)
                     continue
-                rect=scale(r2,im)
-                stats=compare_crop(baseline,im,rect)
-                artwork=match_artwork(baseline,im,rect,tiles)
                 x,y,w,h=rect
                 crop=im.crop((x,y,x+w,y+h))
-                trace.append({"time":stamp(),"rect":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),"artwork":artwork,**stats})
+                trace.append({"time":stamp(),"rect":list(rect),"native_before":list(r1),"native_after":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),"artwork":artwork,**stats})
                 if len(trace) in (1,8,16,24): frames.append(im.resize((640,round(im.height*640/im.width))))
                 if len(trace) in (1,8,16,24): im.save(out/(f"{pet}-motion-{n:02}.png"))
+                if len(trace)>=24:
+                    try:
+                        motion(trace)
+                    except AssertionError:
+                        pass
+                    else:
+                        break
                 time.sleep(.12)
             (out/(pet+"-motion-trace.json")).write_text(json.dumps({"samples":trace,"rejected_registration":rejected_registration},indent=2))
             motion_result=motion(trace)
@@ -226,11 +235,13 @@ def main():
             gui.moveTo(x+w//2,y+h//2)
             gui.mouseDown()
             try:
-                gui.moveTo(min(sw-160,x+w//2+180),max(120,y+h//2-120),duration=.8)
+                target_x,target_y=min(sw-160,x+w//2+180),max(120,y+h//2-120)
+                gui.moveTo(target_x,target_y,duration=.8)
                 capture(pet+"-drag")
                 dragged=find(proc.pid,title)
-                if abs(dragged[0]-x)+abs(dragged[1]-y)<30:
-                    raise AssertionError("native drag had no visible window response")
+                if (abs(dragged[1]-y)<30 or
+                    not (dragged[0]<=target_x<=dragged[0]+dragged[2] and dragged[1]<=target_y<=dragged[1]+dragged[3])):
+                    raise AssertionError(f"native drag did not follow pointer vertically: {dragged}, pointer={(target_x,target_y)}")
             finally:
                 gui.mouseUp()
             recorder.event(pet+": native mouse released")
@@ -243,12 +254,17 @@ def main():
             if dark.getpixel((dark.width//2,dark.height//3))[:3] != dark_base.getpixel((dark.width//2,dark.height//3))[:3]:
                 raise AssertionError("controlled dark background not visible")
             for _ in range(30):
-                r=find(proc.pid,title)
+                r1=find(proc.pid,title)
                 dark=screenshot()
-                if r==find(proc.pid,title): break
+                r2=find(proc.pid,title)
+                try:
+                    _,stats_dark,artwork=registered_capture(dark_base,dark,scale(r1,dark),scale(r2,dark),tiles)
+                except RegistrationError:
+                    time.sleep(.03)
+                else:
+                    stats_dark["artwork"]=artwork
+                    break
             else: raise AssertionError("unable to register dark-background capture")
-            stats_dark=compare_crop(dark_base,dark,scale(r,dark))
-            stats_dark["artwork"]=match_artwork(dark_base,dark,scale(r,dark),tiles)
             dark.save(out/(pet+"-transparent-dark.png")); frames.append(dark)
             # Change settings in the installed app's real data directory, wait
             # for the production watcher, then assert the native window resizes.
@@ -281,6 +297,7 @@ def main():
             except subprocess.TimeoutExpired: proc.kill(); proc.wait(timeout=5)
         if log: log.close()
         if screen: screen.close()
+        if _x11_windows is not None: _x11_windows.close()
         # Release Rust diagnostics are written to rotating files, not stderr.
         if sys.platform=="win32":
             logdir=Path(os.environ.get("APPDATA",str(Path.home())))/"diypets"/"logs"

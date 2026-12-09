@@ -99,7 +99,8 @@ jobs:
         run: |
           python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
           if [[ "$RUNNER_OS" == Linux ]]; then
-            sudo apt-get install -y xvfb picom openbox xdotool x11-utils python3-tk scrot ffmpeg
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg libxkbcommon-x11-0
+            python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
             python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices
@@ -136,9 +137,11 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             export DISPLAY=:97
             export XDG_SESSION_TYPE=x11
-            Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 &
+            export XAUTHORITY="$(mktemp)"
+            xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+            Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 &
             xvfb_pid=$!
-            trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true' EXIT
+            trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
             for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
             xdpyinfo >native-evidence/xdpyinfo.txt
             # Negative session control: the exact extracted executable must refuse
@@ -153,8 +156,10 @@ jobs:
             picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
             sleep 2
             kill -0 "$picom_pid"
+            python scripts/test_native_x11_window.py
           fi
           python scripts/native_visual_oracle.py
+          python scripts/test_native_capture_registration.py
           python scripts/native_desktop_acceptance.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \
