@@ -65,6 +65,23 @@ pub fn monitor_rect(monitor: &MonitorHandle, work_area: bool) -> (f32, f32, f32,
     }
 }
 
+/// Winit 0.30.13's set_visible(true) invokes makeKeyAndOrderFront.
+/// Use a one-shot non-activating order only on intentional visibility changes.
+pub fn set_visible(window: &Window, visible: bool) {
+    let Ok(handle) = window.window_handle() else { return; };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
+    let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+    unsafe {
+        let native: *mut AnyObject = msg_send![view, window];
+        if native.is_null() { return; }
+        if visible {
+            let _: () = msg_send![native, orderFrontRegardless];
+        } else {
+            let _: () = msg_send![native, orderOut: ptr::null::<AnyObject>()];
+        }
+    }
+}
+
 fn rgba_bytes(pixels: &[u32]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(pixels.len() * 4);
     for &p in pixels {
