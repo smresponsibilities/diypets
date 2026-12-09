@@ -45,7 +45,34 @@ fn create_pet_surface(window: Rc<Window>) -> Option<PetSurface> {
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon as TrayIconImage, TrayIcon, TrayIconBuilder};
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalPosition;
+use winit::dpi::{Position, Size};
+
+fn desktop_position(x: i32, y: i32) -> Position {
+    #[cfg(target_os = "macos")]
+    { winit::dpi::LogicalPosition::new(x, y).into() }
+    #[cfg(not(target_os = "macos"))]
+    { winit::dpi::PhysicalPosition::new(x, y).into() }
+}
+
+fn desktop_size(w: u32, h: u32) -> Size {
+    #[cfg(target_os = "macos")]
+    { winit::dpi::LogicalSize::new(w, h).into() }
+    #[cfg(not(target_os = "macos"))]
+    { winit::dpi::PhysicalSize::new(w, h).into() }
+}
+
+#[cfg(not(windows))]
+fn desktop_monitor_rect(m: &winit::monitor::MonitorHandle, work_area: bool) -> (f32, f32, f32, f32) {
+    #[cfg(target_os = "macos")]
+    { macos_surface::monitor_rect(m, work_area) }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let p = m.position();
+        let s = m.size();
+        let rect = (p.x as f32, p.y as f32, p.x as f32 + s.width as f32, p.y as f32 + s.height as f32);
+        if work_area { x11_surface::intersect_work_area(rect) } else { rect }
+    }
+}
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId, WindowLevel};
@@ -98,7 +125,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const SETTINGS_POLL_MS: u64 = 500;
 const WINDOW_SCAN_MS: u64 = 80;
 
-// All coordinates here are physical desktop pixels. Choose a real display, not
+// Desktop coordinates are logical points on macOS and physical pixels on X11. Choose a real display, not
 // the bounding box of all displays (which can contain unreachable gaps).
 #[cfg(not(windows))]
 fn nearest_display(
@@ -710,7 +737,7 @@ impl SpeechBubbleOverlay {
         let (w, h, pixels) = render_speech_bubble_argb(text);
         let attr = Window::default_attributes()
             .with_title("diypets-bubble")
-            .with_inner_size(winit::dpi::PhysicalSize::new(w, h))
+            .with_inner_size(desktop_size(w, h))
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
@@ -753,13 +780,23 @@ impl SpeechBubbleOverlay {
 
     fn update_position(&mut self, pet_x: f32, pet_y: f32, pet_size: u32) {
         let bx = (pet_x + (pet_size as f32 * 0.5) - (self.width as f32 * 0.5)).round() as i32;
+        #[cfg(windows)]
         let by = (pet_y - self.height as f32 - 4.0).max(4.0).round() as i32;
+        #[cfg(not(windows))]
+        let (bx, by) = {
+            let y = pet_y - self.height as f32 - 4.0;
+            let rects: Vec<_> = self.window.available_monitors().map(|m| desktop_monitor_rect(&m, true)).collect();
+            let (x, y) = nearest_display(&rects, pet_x, pet_y, pet_size as f32, pet_size as f32)
+                .map(|rect| clamp_to_display(rect, bx as f32, y, self.width as f32, self.height as f32))
+                .unwrap_or((bx as f32, y));
+            (x.round() as i32, y.round() as i32)
+        };
         if self.last_pos == Some((bx, by)) {
             return;
         }
         self.last_pos = Some((bx, by));
         self.window
-            .set_outer_position(PhysicalPosition::new(bx, by));
+            .set_outer_position(desktop_position(bx, by));
 
         #[cfg(windows)]
         if let Some(layered) = &mut self.layered {
@@ -802,7 +839,7 @@ impl ToyBallOverlay {
         let (w, h, pixels) = render_pixel_ball_argb();
         let attr = Window::default_attributes()
             .with_title("diypets-ball")
-            .with_inner_size(winit::dpi::PhysicalSize::new(w, h))
+            .with_inner_size(desktop_size(w, h))
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
@@ -848,7 +885,7 @@ impl ToyBallOverlay {
         })
     }
 
-    fn step_and_present(&mut self, min_x: f32, max_x: f32, floor_y: f32) {
+    fn step_and_present(&mut self, min_x: f32, max_x: f32, min_y: f32, floor_y: f32) {
         self.vy += 0.65;
         self.x += self.vx;
         self.y += self.vy;
@@ -862,7 +899,7 @@ impl ToyBallOverlay {
             self.vx = -self.vx.abs() * 0.82;
         }
 
-        let max_ball_y = (floor_y - self.size as f32).max(4.0);
+        let max_ball_y = (floor_y - self.size as f32).max(min_y);
         if self.y >= max_ball_y {
             self.y = max_ball_y;
             if self.vy.abs() > 2.2 {
@@ -874,8 +911,8 @@ impl ToyBallOverlay {
             if self.vx.abs() < 0.08 {
                 self.vx = 0.0;
             }
-        } else if self.y < 4.0 {
-            self.y = 4.0;
+        } else if self.y < min_y {
+            self.y = min_y;
             self.vy = self.vy.abs() * 0.5;
         }
 
@@ -886,7 +923,7 @@ impl ToyBallOverlay {
         }
         self.last_pos = Some((px, py));
         self.window
-            .set_outer_position(PhysicalPosition::new(px, py));
+            .set_outer_position(desktop_position(px, py));
 
         #[cfg(windows)]
         if let Some(layered) = &mut self.layered {
@@ -1080,7 +1117,7 @@ impl DeskpetApp {
             .with_window_icon(icon_img.and_then(|img| {
                 winit::window::Icon::from_rgba(img.to_vec(), img.width(), img.height()).ok()
             }))
-            .with_inner_size(winit::dpi::PhysicalSize::new(scaled_w, scaled_h))
+            .with_inner_size(desktop_size(scaled_w, scaled_h))
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
@@ -1222,7 +1259,7 @@ impl DeskpetApp {
                 );
                 let _ = self.pets[i]
                     .window
-                    .request_inner_size(winit::dpi::PhysicalSize::new(scaled_w, scaled_h));
+                    .request_inner_size(desktop_size(scaled_w, scaled_h));
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut self.pets[i].surface
                     && let (Some(w), Some(h)) =
@@ -1323,7 +1360,7 @@ impl DeskpetApp {
                 let scaled_h = scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, sz);
                 let _ = pet
                     .window
-                    .request_inner_size(winit::dpi::PhysicalSize::new(sz, scaled_h));
+                    .request_inner_size(desktop_size(sz, scaled_h));
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut pet.surface
                     && let (Some(w), Some(h)) = (NonZeroU32::new(sz), NonZeroU32::new(scaled_h))
@@ -1652,7 +1689,15 @@ impl DeskpetApp {
             if now_ms >= ball.until_ms {
                 self.ball = None;
             } else {
-                ball.step_and_present(min_x, max_x, taskbar_y);
+                #[cfg(windows)]
+                ball.step_and_present(min_x, max_x, 4.0, taskbar_y);
+                #[cfg(not(windows))]
+                {
+                    let rects: Vec<_> = event_loop.available_monitors().map(|m| desktop_monitor_rect(&m, true)).collect();
+                    let (l, t, r, b) = nearest_display(&rects, ball.x, ball.y, ball.size as f32, ball.size as f32)
+                        .unwrap_or((min_x, 4.0, max_x, taskbar_y));
+                    ball.step_and_present(l, r, t, b);
+                }
                 let ball_cx = ball.x + ball.size as f32 * 0.5;
                 let ball_cy = ball.y + ball.size as f32 * 0.5;
 
@@ -1972,9 +2017,11 @@ impl ApplicationHandler for DeskpetApp {
             WindowEvent::CursorMoved { position, .. } => {
                 let now_ms = self.start_time.elapsed().as_millis() as u64;
                 let pet = &mut self.pets[pet_idx];
-                let px = position.x as f32;
-                let py = position.y as f32;
-                #[cfg(not(windows))]
+                #[cfg(target_os = "macos")]
+                let (px, py) = ((position.x / pet.window.scale_factor()) as f32, (position.y / pet.window.scale_factor()) as f32);
+                #[cfg(not(target_os = "macos"))]
+                let (px, py) = (position.x as f32, position.y as f32);
+                #[cfg(all(not(windows), not(target_os = "macos")))]
                 if pet.is_dragging
                     && let Ok(outer) = pet.window.outer_position()
                 {
@@ -2166,11 +2213,7 @@ impl ApplicationHandler for DeskpetApp {
                 #[cfg(not(windows))]
                 let display_rects: Vec<_> = event_loop
                     .available_monitors()
-                    .map(|m| {
-                        let p = m.position();
-                        let s = m.size();
-                        (p.x as f32, p.y as f32, p.x as f32 + s.width as f32, p.y as f32 + s.height as f32)
-                    })
+                    .map(|m| desktop_monitor_rect(&m, true))
                     .collect();
                 #[cfg(not(windows))]
                 let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
@@ -2327,9 +2370,8 @@ impl ApplicationHandler for DeskpetApp {
                         let mons: Vec<(i32, i32, i32, i32)> = event_loop
                             .available_monitors()
                             .map(|m| {
-                                let p = m.position();
-                                let s = m.size();
-                                (p.x, p.y, p.x + s.width as i32, p.y + s.height as i32)
+                                let (l, t, r, b) = desktop_monitor_rect(&m, false);
+                                (l as i32, t as i32, r as i32, b as i32)
                             })
                             .collect();
                         if let Some(wrect) =
@@ -2439,7 +2481,7 @@ impl ApplicationHandler for DeskpetApp {
                 }
 
                 pet.window
-                    .set_outer_position(PhysicalPosition::new(pos_x, pos_y));
+                    .set_outer_position(desktop_position(pos_x, pos_y));
 
                 let w = pet.state.pack.tile_w as usize;
                 let h = pet.state.pack.tile_h as usize;
