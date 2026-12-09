@@ -558,6 +558,9 @@ fn set_window_visible_safe(window: &Window, visible: bool, topmost: bool) {
 
 #[cfg(not(windows))]
 fn set_window_visible_safe(window: &Window, visible: bool, _topmost: bool) {
+    #[cfg(target_os = "macos")]
+    macos_surface::set_visible(window, visible);
+    #[cfg(not(target_os = "macos"))]
     window.set_visible(visible);
 }
 
@@ -757,6 +760,7 @@ impl SpeechBubbleOverlay {
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
             .with_visible(cfg!(windows))
+            .with_active(cfg!(windows))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
@@ -777,7 +781,7 @@ impl SpeechBubbleOverlay {
             Some(surf)
         };
         #[cfg(not(windows))]
-        window.set_visible(true);
+        set_window_visible_safe(&window, true, true);
 
         Some(Self {
             window,
@@ -859,6 +863,7 @@ impl ToyBallOverlay {
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
             .with_visible(cfg!(windows))
+            .with_active(cfg!(windows))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
@@ -879,7 +884,7 @@ impl ToyBallOverlay {
             Some(surf)
         };
         #[cfg(not(windows))]
-        window.set_visible(true);
+        set_window_visible_safe(&window, true, true);
 
         let vx = if now_ms.is_multiple_of(2) { 6.0 } else { -6.0 };
         Some(Self {
@@ -1139,6 +1144,7 @@ impl DeskpetApp {
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
             .with_visible(cfg!(windows))
+            .with_active(cfg!(windows))
             .with_window_level(if self.is_topmost {
                 WindowLevel::AlwaysOnTop
             } else {
@@ -1163,7 +1169,7 @@ impl DeskpetApp {
         window.set_visible(true);
         #[cfg(not(windows))]
         if surface.is_some() && self.last_visible {
-            window.set_visible(true);
+            set_window_visible_safe(&window, true, self.is_topmost);
         }
 
         #[cfg(windows)]
@@ -1826,6 +1832,15 @@ impl ApplicationHandler for DeskpetApp {
             ));
         }
 
+        #[cfg(not(windows))]
+        for pet in &mut self.pets {
+            pet.last_render = None;
+            pet.last_tick = now_ms;
+            if self.last_visible {
+                pet.window.request_redraw();
+            }
+        }
+
         if self.tray.is_none() {
             let primary_id = self
                 .desired_herd
@@ -1995,7 +2010,7 @@ impl ApplicationHandler for DeskpetApp {
                     pet.surface = create_pet_surface(pet.window.clone());
                     if pet.surface.is_some() {
                         pet.last_render = None;
-                        pet.window.set_visible(true);
+                        set_window_visible_safe(&pet.window, true, self.is_topmost);
                     }
                 }
                 pet.window.request_redraw();
@@ -3006,7 +3021,15 @@ fn main() {
         builder.with_x11();
         builder.build().unwrap()
     };
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
+    let event_loop = {
+        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+        let mut builder = EventLoop::builder();
+        builder.with_activation_policy(ActivationPolicy::Accessory);
+        builder.with_activate_ignoring_other_apps(false);
+        builder.build().unwrap()
+    };
+    #[cfg(windows)]
     let event_loop = EventLoop::new().unwrap();
     if let Err(e) = event_loop.run_app(&mut app) {
         logging::error(&format!("runner: event loop exited with error: {e}"));
