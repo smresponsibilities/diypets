@@ -27,8 +27,28 @@ use diypets::settings::{
 use diypets::squash::SquashSpring;
 #[cfg(windows)]
 use diypets::squash::apply_squash_nearest;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 use softbuffer::{Context, Surface};
+#[cfg(target_os = "macos")]
+#[path = "diypets_macos_surface.rs"]
+mod macos_surface;
+#[cfg(target_os = "macos")]
+use macos_surface::MacSurface as PetSurface;
+#[cfg(all(not(windows), not(target_os = "macos")))]
+type PetSurface = Surface<Rc<Window>, Rc<Window>>;
+
+#[cfg(not(windows))]
+fn create_pet_surface(window: Rc<Window>) -> Option<PetSurface> {
+    #[cfg(target_os = "macos")]
+    {
+        PetSurface::new(window).ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let context = Context::new(window.clone()).ok()?;
+        Surface::new(&context, window).ok()
+    }
+}
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon as TrayIconImage, TrayIcon, TrayIconBuilder};
 use winit::application::ApplicationHandler;
@@ -650,7 +670,7 @@ fn stamp_hearts_argb(buf: &mut [u32], w: u32, h: u32, progress: f32) {
 
 #[cfg(not(windows))]
 fn present_overlay(
-    surface: &mut Surface<Rc<Window>, Rc<Window>>,
+    surface: &mut PetSurface,
     window: &Window,
     pixels: &[u32],
     width: u32,
@@ -684,7 +704,7 @@ struct SpeechBubbleOverlay {
     #[cfg(windows)]
     layered: Option<LayeredSurface>,
     #[cfg(not(windows))]
-    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    surface: Option<PetSurface>,
     pixels: Vec<u32>,
     width: u32,
     height: u32,
@@ -701,9 +721,11 @@ impl SpeechBubbleOverlay {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
+            .with_visible(!cfg!(target_os = "macos"))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
+        #[cfg(not(target_os = "macos"))]
         window.set_visible(true);
 
         #[cfg(windows)]
@@ -715,11 +737,12 @@ impl SpeechBubbleOverlay {
 
         #[cfg(not(windows))]
         let surface = {
-            let ctx = Context::new(window.clone()).ok()?;
-            let mut surf = Surface::new(&ctx, window.clone()).ok()?;
-            let _ = surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?);
+            let mut surf = create_pet_surface(window.clone())?;
+            surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?).ok()?;
             Some(surf)
         };
+        #[cfg(target_os = "macos")]
+        window.set_visible(true);
 
         Some(Self {
             window,
@@ -764,7 +787,7 @@ struct ToyBallOverlay {
     #[cfg(windows)]
     layered: Option<LayeredSurface>,
     #[cfg(not(windows))]
-    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    surface: Option<PetSurface>,
     pixels: Vec<u32>,
     size: u32,
     x: f32,
@@ -790,9 +813,11 @@ impl ToyBallOverlay {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
+            .with_visible(!cfg!(target_os = "macos"))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
+        #[cfg(not(target_os = "macos"))]
         window.set_visible(true);
 
         #[cfg(windows)]
@@ -804,11 +829,12 @@ impl ToyBallOverlay {
 
         #[cfg(not(windows))]
         let surface = {
-            let ctx = Context::new(window.clone()).ok()?;
-            let mut surf = Surface::new(&ctx, window.clone()).ok()?;
-            let _ = surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?);
+            let mut surf = create_pet_surface(window.clone())?;
+            surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?).ok()?;
             Some(surf)
         };
+        #[cfg(target_os = "macos")]
+        window.set_visible(true);
 
         let vx = if now_ms.is_multiple_of(2) { 6.0 } else { -6.0 };
         Some(Self {
@@ -901,7 +927,7 @@ struct PetInstance {
     pack_id: String,
     window: Rc<Window>,
     #[cfg(not(windows))]
-    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    surface: Option<PetSurface>,
     #[cfg(windows)]
     layered: Option<LayeredSurface>,
     #[cfg(windows)]
@@ -1065,6 +1091,7 @@ impl DeskpetApp {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
+            .with_visible(!cfg!(target_os = "macos"))
             .with_window_level(if self.is_topmost {
                 WindowLevel::AlwaysOnTop
             } else {
@@ -1075,15 +1102,10 @@ impl DeskpetApp {
 
         #[cfg(not(windows))]
         let surface = {
-            let context = Context::new(window.clone()).unwrap();
-            let mut surface = Surface::new(&context, window.clone()).unwrap();
-            surface
-                .resize(
-                    NonZeroU32::new(scaled_w).unwrap(),
-                    NonZeroU32::new(scaled_h).unwrap(),
-                )
-                .unwrap();
-            Some(surface)
+            create_pet_surface(window.clone()).and_then(|mut surface| {
+                surface.resize(NonZeroU32::new(scaled_w)?, NonZeroU32::new(scaled_h)?).ok()?;
+                Some(surface)
+            })
         };
 
         #[cfg(not(windows))]
@@ -2424,6 +2446,10 @@ impl ApplicationHandler for DeskpetApp {
                 let w = pet.state.pack.tile_w as usize;
                 let h = pet.state.pack.tile_h as usize;
 
+                #[cfg(not(windows))]
+                if pet.surface.is_none() {
+                    pet.surface = create_pet_surface(pet.window.clone());
+                }
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut pet.surface {
                     let actual = pet.window.inner_size();
