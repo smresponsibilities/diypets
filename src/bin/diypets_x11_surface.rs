@@ -5,7 +5,7 @@ use std::{num::NonZeroU32, ops::{Deref, DerefMut}, rc::Rc};
 use winit::window::Window;
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{ConnectionExt, CreateGCAux, ImageFormat, ImageOrder},
+    protocol::xproto::{AtomEnum, ConnectionExt, CreateGCAux, ImageFormat, ImageOrder},
     rust_connection::RustConnection,
 };
 
@@ -25,6 +25,45 @@ pub fn check_session() -> Result<(), &'static str> {
         return Err("No X11 compositing manager detected; refusing to draw opaque pet rectangles. Use a composited X11 session.");
     }
     Ok(())
+}
+
+type DesktopRect = (f32, f32, f32, f32);
+thread_local! {
+    static WORK_AREA: std::cell::RefCell<Option<(std::time::Instant, Option<DesktopRect>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn query_work_area() -> Option<DesktopRect> {
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let atom = |name: &[u8]| conn.intern_atom(true, name).ok()?.reply().ok().map(|r| r.atom);
+    let current = conn.get_property(false, root, atom(b"_NET_CURRENT_DESKTOP")?, AtomEnum::CARDINAL, 0, 1)
+        .ok()?.reply().ok()?.value32()?.next()?;
+    let offset = current.checked_mul(4)?;
+    let reply = conn.get_property(false, root, atom(b"_NET_WORKAREA")?, AtomEnum::CARDINAL, offset, 4)
+        .ok()?.reply().ok()?;
+    let values: Vec<_> = reply.value32()?.collect();
+    if values.len() != 4 || values[2] == 0 || values[3] == 0 { return None; }
+    let left = values[0] as i32 as f32;
+    let top = values[1] as i32 as f32;
+    Some((left, top, left + values[2] as f32, top + values[3] as f32))
+}
+
+/// EWMH advertises one work area per virtual desktop, not per monitor.
+/// Intersect it with the real monitor and fall back if the WM has no useful hint.
+pub fn intersect_work_area(rect: DesktopRect) -> DesktopRect {
+    let area = WORK_AREA.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.as_ref().is_none_or(|(at, _)| at.elapsed() >= std::time::Duration::from_secs(1)) {
+            *cache = Some((std::time::Instant::now(), query_work_area()));
+        }
+        cache.as_ref().and_then(|(_, area)| *area)
+    });
+    if let Some((l, t, r, b)) = area {
+        let clipped = (rect.0.max(l), rect.1.max(t), rect.2.min(r), rect.3.min(b));
+        if clipped.0 < clipped.2 && clipped.1 < clipped.3 { return clipped; }
+    }
+    rect
 }
 
 fn encode_pixels(pixels: &[u32], little_endian: bool) -> Vec<u8> {
