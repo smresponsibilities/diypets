@@ -30,13 +30,13 @@ jobs:
           ref: 9afc2804f4369e3f66339ef5959bb69dd2d536aa
       - uses: actions/checkout@v4
         with:
-          ref: c2e08b8b5b325286c58ed6401487424b874f485f
+          ref: 7e6ab95fcd62b165685106085d25b7b687b05934
           path: _acceptance
       - name: Verify exact baseline and independent harness revisions
         shell: bash
         run: |
           test "$(git rev-parse HEAD)" = 9afc2804f4369e3f66339ef5959bb69dd2d536aa
-          test "$(git -C _acceptance rev-parse HEAD)" = c2e08b8b5b325286c58ed6401487424b874f485f
+          test "$(git -C _acceptance rev-parse HEAD)" = 7e6ab95fcd62b165685106085d25b7b687b05934
           git diff --exit-code HEAD -- src Cargo.toml Cargo.lock assets
           echo "Baseline: $(git rev-parse HEAD); harness: $(git -C _acceptance rev-parse HEAD)"
       - uses: dtolnay/rust-toolchain@stable
