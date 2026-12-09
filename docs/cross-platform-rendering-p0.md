@@ -42,3 +42,26 @@ Native acceptance matrix: all five embedded pets (Highland Cow, Dog, Polar Bear,
 
 ## Existing work / branch safety
 PRs 77 and 79 are stacked Windows-runtime/Ubuntu packaging work and overlap Cargo manifests, runner and release files. Reconcile after review; do not overwrite. PR 78 WinGet and 80 backlog have no runner overlap; 75 converter is separate. 15–18 are experimental. 72 closed unmerged, preserve its unique work. All ten existing non-main branches had unique commits versus audited main. None qualify for ancestry-safe deletion. Do not merge, release, or delete anything as part of this audit.
+
+## Follow-up: CI defect-escape postmortem
+
+The production CI before this repair had five workflow files:
+- .github/workflows/ci.yml: three-platform cargo test and Clippy, syntax/fixture installer tests, headless MCP test, optional size benchmark. The format check used "|| true". These are not visual acceptance. The existing test job can succeed even if no real pet ever appears.
+- .github/workflows/visual-validation.yml: runs scripts/validate_sprites.py on asset changes. It decodes XML, inspects corners/foot baselines and generates sprite-sheet GIFs; it never launches a native runner. Source-only renderer edits do not trigger it.
+- .github/workflows/release.yml: each matrix job built, archived, checksummed and uploaded directly to a release, without requiring the other platforms to pass or launching installed executables.
+- .github/workflows/packages.yml: package manifest syntax/validation, not installed graphical behavior.
+- .github/workflows/update-readme.yml: unrelated README update.
+
+Prior CI run 48105585155 had successful Windows and Linux Build & Test jobs and cancelled macOS build and installer jobs; none establish visual acceptance. Latest release tag remains v0.4.3. No evidence of a native graphical acceptance gate on main.
+
+### Repaired gates
+- Release workflow now also runs on renderer/asset changes in pull requests, checks out exact candidate SHA, packages the real binaries, checks archive hashes, extracts them, verifies the installed executable hash against the built executable, and launches that extracted executable.
+- X11 test configures Xvfb **and** picom/Openbox, verifies the compositor selection owner, and locates the actual runner by PID/window title.
+- Windows uses native window enumeration; Cocoa uses Quartz window bounds and requires screen recording/accessibility permission. Missing graphical permissions fail the gate.
+- Native screenshot comparisons check corners, foreground coverage, matching decoded source frames (including mirrored frames), color blending and physical window movement. Native mouse drag and live size setting reload are asserted. All five shipped packs are enumerated. Video is captured from the real desktop while the harness runs. No generated sprite GIF counts as native evidence.
+- New oracle has ten isolated negative controls, executed locally on exact Git blob 8da533aa8849e99a7bdcd82ef93635d89a5db0b7: absent sprite, black/white rectangle, offscreen bounds, clipped corner, stationary window, frozen sprite, missing extremities, wrong artwork and incorrect alpha all rejected.
+- Upload test evidence even on failure; archives only eligible if native acceptance succeeds. Draft creation occurs in a separate tag-only job requiring every platform build/acceptance job and checking all three archived checksums. No automatic publication. This does not bypass the remaining physical gesture acceptance requirements.
+- Follow-up runtime changes: aspect-preserving fitted width for oversized non-Windows sprites; constrain dragging; native macOS visibility uses orderFrontRegardless/orderOut only on intentional transitions, not makeKeyAndOrderFront (verified in winit 0.30.13 source); accessory activation policy; invalidate on resume; X11 global pointer query for drag/follow-cursor.
+
+### Explicitly not certified
+This workflow implements a native graphical smoke gate, not the entire physical interaction matrix. Real trackpad gestures, Stage Manager, monitor removal/rotation/mixed DPI, actual native Wayland, all individual animation states, community/custom artwork, overlay alpha tests, tray quit, and performance comparison remain required before publication. Source changes have not been compiled locally because there is no Rust toolchain/network. The candidate CI run is the first compilation and native test opportunity; do not label it passed until results arrive. Existing Windows packaging and Ubuntu candidate branches overlap and must be reconciled before release. No release or tag was created.
