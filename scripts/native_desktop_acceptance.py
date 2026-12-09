@@ -8,6 +8,7 @@ from native_visual_oracle import motion, test_negative_controls, sprite_tiles
 from native_capture_registration import registered_capture, RegistrationError
 from native_drag_target import interior_grab
 from native_transition_checks import linux_compositor_cycle, macos_transitions
+from native_opaque_artwork import opaque_artwork
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
 _x11_windows=None
@@ -109,7 +110,7 @@ def main():
     ap.add_argument("--commit",required=True)
     args=ap.parse_args()
     out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
-    report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","physical mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
+    report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad and Stage Manager","native Wayland","physical mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
     proc=None; root=None; log=None; frames=[]; recorder=None; screen=None; spawned_pids=[]
     def write():
         (out/"test-report.json").write_text(json.dumps(report,indent=2))
@@ -332,7 +333,27 @@ def main():
                     raise AssertionError("no registered visible artwork after "+label)
                 recorder.event(pet+": native system transitions")
                 if sys.platform=="darwin":
-                    report["system_transitions"]=macos_transitions(root,gui,proc,capture,screenshot,verify_visible,out)
+                    def verify_onscreen(label):
+                        deadline=time.monotonic()+4
+                        last=None
+                        while time.monotonic()<deadline:
+                            try:
+                                r1=native_window(proc.pid,title)
+                                im=screenshot()
+                                r2=native_window(proc.pid,title)
+                                for candidate in (r1,r2):
+                                    try:
+                                        art=opaque_artwork(im,scale(candidate,im),tiles)
+                                    except AssertionError as exc:
+                                        last=exc
+                                        continue
+                                    im.save(out/(label+".png"))
+                                    return art
+                            except AssertionError as exc:
+                                last=exc
+                            time.sleep(.1)
+                        raise AssertionError(f"{label}: pet not visibly present: {last}")
+                    report["system_transitions"]=macos_transitions(root,gui,proc,capture,screenshot,verify_visible,verify_onscreen,out)
                 else:
                     report["system_transitions"]=linux_compositor_cycle(proc,native_window,title,capture,verify_visible,out)
             # Terminate only the process started by this harness; clean tray quit

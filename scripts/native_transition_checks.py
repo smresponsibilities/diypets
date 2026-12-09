@@ -58,11 +58,14 @@ def linux_compositor_cycle(proc, native_bounds, title, capture, verify_visible, 
         if log:log.close()
 
 
-def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, out):
+def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, verify_onscreen, out):
     """Use actual WindowServer transitions; do not call simulated gestures hardware tests."""
     import tkinter as tk
     from AppKit import NSWorkspace, NSRunningApplication, NSApplicationActivateIgnoringOtherApps
     import numpy as np
+    import ApplicationServices as AX
+    from AppKit import NSRunningApplication
+    driver=os.environ.get("DIYPETS_TEST_DOCKSWIPE")
     witness=tk.Toplevel(root)
     witness.title("DIYPets transition witness")
     witness.geometry("300x180+100+100")
@@ -74,6 +77,8 @@ def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, out)
         return int(app.processIdentifier()) if app is not None else -1
     # Activate a known real app, then require it to retain focus while the pet runs.
     app=NSRunningApplication.runningApplicationWithProcessIdentifier_(os.getpid())
+    witness.focus_force()
+    root.update()
     app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
     wait_for(lambda:frontmost()==os.getpid(),"test witness could not take macOS foreground")
     for _ in range(15):
@@ -88,6 +93,49 @@ def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, out)
         y=round((witness.winfo_rooty()+witness.winfo_height()/2)*sy)
         crop=np.asarray(im.crop((x-8,y-8,x+8,y+8)).convert("RGB"),dtype=np.int16)
         return float((np.max(np.abs(crop-[237,18,104]),axis=2)<35).mean())>.85
+    def swipe(preset):
+        if not driver:
+            raise AssertionError("test-only dock-swipe driver not provisioned")
+        subprocess.run([driver,preset,"--duration","500","--end-resends","2"],
+                       check=True,timeout=15)
+
+    def add_desktop():
+        # Direct Accessibility inspection avoids Apple Events automation prompts.
+        apps=NSRunningApplication.runningApplicationsWithBundleIdentifier_("com.apple.dock")
+        if not apps:
+            raise AssertionError("Dock unavailable for Spaces setup")
+        dock=AX.AXUIElementCreateApplication(int(apps[0].processIdentifier()))
+        def attr(element,name):
+            error,value=AX.AXUIElementCopyAttributeValue(element,name,None)
+            return value if error==0 else None
+        def find_add():
+            queue=[(dock,0)]
+            visited=0
+            while queue and visited<500:
+                element,depth=queue.pop(0)
+                visited+=1
+                ident=attr(element,"AXIdentifier")
+                desc=attr(element,"AXDescription")
+                if ident=="mc.spaces.add" or (isinstance(desc,str) and desc.casefold()=="add desktop"):
+                    return element
+                if depth<8:
+                    queue.extend((child,depth+1) for child in (attr(element,"AXChildren") or []))
+            return None
+        subprocess.run(["open","-a","Mission Control"],check=True,timeout=10)
+        try:
+            gui.moveTo(gui.size()[0]//2,5)
+            deadline=time.monotonic()+8
+            while time.monotonic()<deadline:
+                button=find_add()
+                if button is not None:
+                    assert AX.AXUIElementPerformAction(button,"AXPress")==0,"cannot add test Space"
+                    time.sleep(.5)
+                    return
+                time.sleep(.25)
+            raise AssertionError("Mission Control Add Desktop AX element not found")
+        finally:
+            gui.press("escape")
+
     try:
         root.update()
         wait_for(witness_visible,"controlled witness not visible before Mission Control")
@@ -98,21 +146,61 @@ def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, out)
         try:
             wait_for(lambda:not witness_visible(),"Mission Control transition not observed")
             capture("macos-mission-control")
+            verify_onscreen("macos-mission-control-artwork")
         finally:
             gui.press("escape")
         wait_for(witness_visible,"desktop witness did not return from Mission Control")
         capture("macos-after-mission-control")
         results["mission_control"]="passed"
-        # F11 is only accepted as Show Desktop if the real witness disappears
-        # and returns. Runner shortcuts can be disabled; report that as blocked.
-        gui.press("f11")
+        verify_visible("macos-mission-control-recovered")
+        # A separate synthetic Dock gesture tests the OS gesture route (not physical hardware).
+        swipe("mission-control")
+        try:
+            wait_for(lambda:not witness_visible(),"synthetic Mission Control gesture not observed")
+            verify_onscreen("macos-synthetic-mission-control")
+        finally:
+            gui.press("escape")
+        wait_for(witness_visible,"witness did not return after synthetic Mission Control")
+        verify_visible("macos-synthetic-mission-control-recovered")
+        results["synthetic_mission_control"]="passed"
+
+        # New Space provisioning is confined to this disposable hosted desktop.
+        add_desktop()
+        wait_for(witness_visible,"witness did not return from Space provisioning")
+        direction=None
+        for candidate in ("space-right","space-left"):
+            swipe(candidate)
+            deadline=time.monotonic()+4
+            while time.monotonic()<deadline:
+                if not witness_visible():
+                    direction=candidate
+                    break
+                time.sleep(.2)
+            if direction:
+                break
+        if direction is None:
+            raise AssertionError("no actual Spaces transition after synthetic swipe")
+        try:
+            verify_onscreen("macos-synthetic-space-away")
+        finally:
+            swipe("space-left" if direction=="space-right" else "space-right")
+        wait_for(witness_visible,"witness did not return to original Space")
+        verify_visible("macos-synthetic-space-recovered")
+        results["synthetic_spaces_switch"]="passed"
+
+        # Confirm the real witness moves out of the way and the pet stays visible.
+        swipe("show-desktop")
         try:
             wait_for(lambda:not witness_visible(),"Show Desktop transition not observed")
             capture("macos-show-desktop")
+            verify_onscreen("macos-synthetic-show-desktop")
         finally:
             gui.press("f11")
+            time.sleep(.4)
+            if not witness_visible():
+                gui.press("escape")
         wait_for(witness_visible,"desktop witness did not return from Show Desktop")
-        results["show_desktop"]="passed"
+        results["synthetic_show_desktop"]="passed"
     finally:
         witness.destroy()
         root.update()

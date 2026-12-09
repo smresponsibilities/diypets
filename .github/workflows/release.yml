@@ -106,6 +106,13 @@ jobs:
             python -m pip install python-xlib
           elif [[ "$RUNNER_OS" == macOS ]]; then
             python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa
+            mkdir -p native-tools
+            # Test-only private-API injector, source pinned and Git-blob verified.
+            # Its own docs limit the field-based path to macOS <=26.
+            curl --fail --silent --show-error --location https://raw.githubusercontent.com/oomol-lab/dockswipe/1a761f6f47bdb3259bdbac5d207fefd82fe364d8/dockswipe.m -o native-tools/dockswipe.m
+            test "$(git hash-object native-tools/dockswipe.m)" = a71b45511d7aa45fa52e5746a86fe3859e22914d
+            clang -O2 -Wall -framework CoreGraphics -framework ApplicationServices -o native-tools/dockswipe native-tools/dockswipe.m
+            native-tools/dockswipe mission-control --dry-run
           fi
       - name: Verify and extract exact distributable archive
         shell: bash
@@ -136,6 +143,7 @@ jobs:
           mkdir -p native-evidence
           suffix=""
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then export DIYPETS_TEST_DOCKSWIPE="$PWD/native-tools/dockswipe"; fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             export DISPLAY=:97
             export XDG_SESSION_TYPE=x11
@@ -164,6 +172,7 @@ jobs:
           python scripts/native_visual_oracle.py
           python scripts/test_native_capture_registration.py
           python scripts/test_native_drag_target.py
+          python scripts/native_opaque_artwork.py
           python scripts/native_desktop_acceptance.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \
