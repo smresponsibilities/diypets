@@ -19,7 +19,7 @@ REQUIRED={
    "sandbox-ball","sandbox-reset","tab-Export","export-library","overwrite-modal","unsaved-modal",
    "dialog-png-cancelled","dialog-png-accepted","dialog-save-accepted","dialog-open-accepted",
    "dialog-sheet-accepted","dialog-xml-accepted","dialog-gif-accepted","dialog-card-gif-accepted","close-discard",
-   "dialog-save-cancelled","dialog-svg-accepted","svg-import","reject-corrupt-png","reject-corrupt-project",
+   "dialog-save-cancelled","save-cancel-preserves-file","dialog-svg-accepted","svg-import","reject-corrupt-png","reject-corrupt-project",
    "reject-reserved-pack-id","overwrite-accepted","draw-op-fill","draw-op-erase","draw-op-shade","draw-op-pick",
    "draw-op-recolor","draw-op-line","draw-op-rect","draw-op-oval","draw-op-select-copy-delete-paste",
  }|{"tool-"+x for x in ("erase","fill","shade","recolor","pick","line","rect","oval","select","brush")},

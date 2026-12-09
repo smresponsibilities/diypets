@@ -89,54 +89,82 @@ def wait(predicate,description,timeout=20):
     raise AssertionError(description)
 
 
+def mac_controls(pid):
+    """Read the focused native panel and its accessibility descendants."""
+    import ApplicationServices as AX
+    element=AX.AXUIElementCreateApplication(pid)
+    def value(obj,name):
+        error,v=AX.AXUIElementCopyAttributeValue(obj,name,None)
+        return v if error==0 else None
+    focused=value(element,"AXFocusedWindow")
+    if focused is None:
+        return AX,value,[]
+    queue=[(focused,0)]
+    controls=[]
+    for _ in range(600):
+        if not queue:break
+        item,depth=queue.pop(0)
+        controls.append(item)
+        if depth<12:
+            queue.extend((x,depth+1) for x in (value(item,"AXChildren") or []))
+    return AX,value,controls
+
+
+def mac_field(pid,text,kind):
+    """Set and read back the actual AX text field, not the file picker result."""
+    def find():
+        AX,value,items=mac_controls(pid)
+        found=[]
+        for item in items:
+            if value(item,"AXRole") not in ("AXTextField","AXComboBox"):
+                continue
+            if value(item,"AXEnabled") is False:
+                continue
+            label=" ".join(str(value(item,k) or "") for k in ("AXTitle","AXDescription","AXIdentifier","AXPlaceholderValue")).casefold()
+            focused=value(item,"AXFocused")
+            if kind=="folder":
+                eligible="go to folder" in label or bool(focused)
+            else:
+                eligible=("save as" in label or "filename" in label or "file name" in label or bool(focused)) and "search" not in label
+            if eligible:
+                error,settable=AX.AXUIElementIsAttributeSettable(item,"AXValue",None)
+                if error==0 and settable:
+                    found.append((item,AX,value))
+        return found[0] if len(found)==1 else None
+    item,AX,value=wait(find,"native Mac "+kind+" text field not uniquely available",timeout=8)
+    assert AX.AXUIElementSetAttributeValue(item,"AXValue",text)==0,"native Mac field rejected text"
+    wait(lambda:value(item,"AXValue")==text,"native Mac field value differs",timeout=4)
+
+
 def native_button(pid,title,labels,gui):
-    """Act on a visible native dialog button, not a guessed keystroke."""
+    """Invoke the actual native button, with readiness and visible/enabled checks."""
     if sys.platform=="win32":
         from ctypes import wintypes as W
+        from pywinauto import Desktop
         u=ctypes.windll.user32
         u.GetForegroundWindow.restype=W.HWND
-        hwnd=u.GetForegroundWindow()
-        assert active_dialog(pid,title),"native Windows dialog lost focus"
-        candidates=[]
-        @ctypes.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
-        def visit(child,_):
-            label=ctypes.create_unicode_buffer(256)
-            cls=ctypes.create_unicode_buffer(64)
-            u.GetWindowTextW(child,label,len(label))
-            u.GetClassNameW(child,cls,len(cls))
-            if cls.value=="Button" and label.value.replace("&","").strip().casefold() in labels and u.IsWindowVisible(child) and u.IsWindowEnabled(child):
-                r=W.RECT()
-                if u.GetWindowRect(child,ctypes.byref(r)):
-                    candidates.append(((r.left+r.right)//2,(r.top+r.bottom)//2))
-            return True
-        u.EnumChildWindows(hwnd,visit,0)
-        assert len(candidates)==1,f"expected one native button {labels}: {candidates}"
-        gui.moveTo(*candidates[0])
-        time.sleep(.12)
-        gui.mouseDown()
-        time.sleep(.10)
-        gui.mouseUp()
+        def find():
+            if not active_dialog(pid,title):return None
+            hwnd=u.GetForegroundWindow()
+            buttons=Desktop(backend="uia").window(handle=hwnd).descendants(control_type="Button")
+            candidates=[x for x in buttons if x.window_text().replace("&","").strip().casefold() in labels and x.is_visible() and x.is_enabled()]
+            return candidates[0] if len(candidates)==1 else None
+        button=wait(find,f"native Windows UIA button not uniquely available: {labels}",timeout=10)
+        # UI Automation's Invoke pattern acts on the actual system control.
+        button.invoke()
         return
     if sys.platform=="darwin":
-        import ApplicationServices as AX
-        element=AX.AXUIElementCreateApplication(pid)
-        def value(obj,name):
-            error,v=AX.AXUIElementCopyAttributeValue(obj,name,None)
-            return v if error==0 else None
-        focused=value(element,"AXFocusedWindow")
-        assert focused is not None and active_dialog(pid,title),"native Mac dialog lost focus"
-        queue=[(focused,0)]
-        for _ in range(320):
-            if not queue:break
-            item,depth=queue.pop(0)
-            role=value(item,"AXRole")
-            label=value(item,"AXTitle")
-            if role=="AXButton" and isinstance(label,str) and label.casefold() in labels and value(item,"AXEnabled"):
-                assert AX.AXUIElementPerformAction(item,"AXPress")==0,"native Mac button failed"
-                return
-            if depth<8:
-                queue.extend((x,depth+1) for x in (value(item,"AXChildren") or []))
-        raise AssertionError(f"native Mac button not found: {labels}")
+        def find():
+            if not active_dialog(pid,title):return None
+            AX,value,items=mac_controls(pid)
+            for item in items:
+                label=value(item,"AXTitle")
+                if value(item,"AXRole")=="AXButton" and isinstance(label,str) and label.casefold() in labels and value(item,"AXEnabled"):
+                    return AX,item
+            return None
+        AX,item=wait(find,f"native Mac button not ready: {labels}",timeout=10)
+        assert AX.AXUIElementPerformAction(item,"AXPress")==0,"native Mac button failed"
+        return
     raise AssertionError("native_button is only for Windows and macOS")
 
 
@@ -182,21 +210,17 @@ def exercise(app,key,title,gui,path=None,save=False):
         path=Path(path).resolve()
         if sys.platform=="darwin":
             if save:
-                gui.hotkey("command","shift","g")
-                time.sleep(.6)
-                gui.hotkey("command","a")
-                paste_text(gui,str(path.parent))
-                gui.press("enter");time.sleep(.8)
-                gui.hotkey("command","a")
-                gui.press("backspace")
-                paste_text(gui,path.name)
+                # The real picker is initialized to the fixture directory by
+                # RFD. Edit Save As directly; no nested Go to Folder overlay.
+                assert path.parent==app.fixtures.resolve(),"save outside fixture directory"
+                mac_field(app.proc.pid,path.name,"save")
                 native_button(app.proc.pid,title,{"save"},gui)
             else:
+                # Go to Folder is itself a native sheet. Wait for its field,
+                # set and verify it, then let the panel resolve the path.
                 gui.hotkey("command","shift","g")
-                time.sleep(.6)
-                gui.hotkey("command","a")
-                paste_text(gui,str(path))
-                gui.press("enter");time.sleep(.8)
+                mac_field(app.proc.pid,str(path),"folder")
+                gui.press("enter")
                 native_button(app.proc.pid,title,{"open"},gui)
         elif sys.platform=="win32":
             gui.hotkey("alt","n")

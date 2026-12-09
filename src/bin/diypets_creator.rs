@@ -2583,11 +2583,31 @@ impl eframe::App for StudioApp {
         if self.tab == StudioTab::Animate {
             self.sync_keyframe_thumbs(&ctx);
         }
-        if self.tab == StudioTab::Draw {
-            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::C)) {
+        if self.tab == StudioTab::Draw
+            && !ctx.egui_wants_keyboard_input()
+            && !self.show_shortcuts_modal
+            && !self.confirm_close_modal
+        {
+            // egui-winit translates platform clipboard chords into semantic
+            // events rather than raw C/V key presses. Handle both paths,
+            // once per frame, and never steal a focused text field's input.
+            let (copy, paste) = ctx.input(|i| {
+                studio_clipboard_actions(
+                    &i.events,
+                    i.modifiers.command && i.key_pressed(egui::Key::C),
+                    i.modifiers.command && i.key_pressed(egui::Key::V),
+                )
+            });
+            if copy {
                 self.copy_selection();
+                // The integration emits Paste(text) only when the system
+                // clipboard contains text. Publish an explicit description;
+                // pixel data stays in the studio's own clipboard.
+                if let Some((w, h, _)) = &self.clipboard_pixels {
+                    ctx.copy_text(format!("DIYPets pixel selection {w}x{h}"));
+                }
             }
-            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V)) {
+            if paste {
                 self.paste_clipboard();
             }
             if self.sel_rect.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
@@ -4135,6 +4155,40 @@ fn flood_fill_rgba_image(
         }
     }
     changed
+}
+
+// Both native semantic clipboard events and integrations that preserve key
+// chords are supported. Duplicate events in one frame must not duplicate edits.
+fn studio_clipboard_actions(events: &[egui::Event], copy_key: bool, paste_key: bool) -> (bool, bool) {
+    (
+        copy_key || events.iter().any(|e| matches!(e, egui::Event::Copy)),
+        paste_key || events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
+    )
+}
+
+#[cfg(test)]
+mod clipboard_regressions {
+    use super::*;
+
+    #[test]
+    fn native_semantic_copy_and_paste_are_recognized() {
+        assert_eq!(studio_clipboard_actions(&[egui::Event::Copy], false, false), (true, false));
+        assert_eq!(studio_clipboard_actions(&[egui::Event::Paste("DIYPets pixel selection".into())], false, false), (false, true));
+    }
+
+    #[test]
+    fn legacy_and_duplicate_events_produce_one_action_per_kind() {
+        assert_eq!(studio_clipboard_actions(&[], true, false), (true, false));
+        assert_eq!(studio_clipboard_actions(&[], false, true), (false, true));
+        let events = [egui::Event::Copy, egui::Event::Copy, egui::Event::Paste("pixels".into())];
+        assert_eq!(studio_clipboard_actions(&events, true, true), (true, true));
+    }
+
+    #[test]
+    fn text_and_cut_do_not_trigger_the_pixel_clipboard() {
+        let events = [egui::Event::Text("c".into()), egui::Event::Cut];
+        assert_eq!(studio_clipboard_actions(&events, false, false), (false, false));
+    }
 }
 
 fn main() -> eframe::Result<()> {

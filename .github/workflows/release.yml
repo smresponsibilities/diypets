@@ -96,6 +96,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
+          if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install pywinauto==0.6.9; fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity xclip wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils
             python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'

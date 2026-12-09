@@ -268,19 +268,24 @@ def studio_flow(app,installed):
     app.dialog("dialog:png","Import PNG")
     app.wait(lambda s:s["state"]["body_hash"]==original,"cancelled PNG import changed artwork")
     # Save and reopen the same project using OS dialogs, with exact pixel recovery.
-    project=app.fixtures/"native-project.diypet.json"
+    project=app.fixtures/"native project with spaces.diypet.json"
     app.dialog("dialog:save","Save DIYPets project",project,save=True)
     assert project.is_file() and project.stat().st_size>100,"save project missing"
     app.wait(lambda s:not s["state"]["unsaved"],"successful save left project dirty")
     app.dialog("dialog:save","Save DIYPets project",save=True)
     app.wait(lambda s:not s["state"]["unsaved"],"cancelled save changed dirty flag")
+    # A cancelled save must not overwrite the previous successful project.
+    saved_digest=sha(project)
+    app.dialog("dialog:save","Save DIYPets project",save=True)
+    assert sha(project)==saved_digest,"repeated cancelled save changed project bytes"
+    app.capture("save-cancel-preserves-file")
     app.click("clear")
     app.wait(lambda s:s["state"]["body_pixels"]==0,"clear before reopen failed")
     app.dialog("dialog:open","Open DIYPets project",project)
     app.wait(lambda s:s["state"]["body_hash"]==original and not s["state"]["unsaved"],"reopened project does not restore original clean art")
     drawing_edges(app,gui,project)
     # A real PNG import changes pixels. Reopen the project to recover the master.
-    fixture=app.fixtures/"native-import.png"
+    fixture=app.fixtures/"native import with spaces.png"
     png=Image.new("RGBA",(128,128),(0,0,0,0))
     png.paste((211,44,98,255),(30,35,90,95));png.save(fixture)
     app.dialog("dialog:png","Import PNG",fixture)
