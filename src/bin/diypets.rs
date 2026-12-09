@@ -1841,6 +1841,15 @@ impl ApplicationHandler for DeskpetApp {
             }
         }
 
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if !gtk::is_initialized_main_thread()
+            && let Err(e) = gtk::init()
+        {
+            logging::error(&format!("Linux tray initialization failed: {e}"));
+            self.next_frame = Instant::now();
+            return;
+        }
+
         if self.tray.is_none() {
             let primary_id = self
                 .desired_herd
@@ -1956,6 +1965,17 @@ impl ApplicationHandler for DeskpetApp {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if gtk::is_initialized_main_thread() {
+            // tray-icon 0.19 requires a GTK event loop on its owning thread.
+            // Bound the work per tick so tray traffic cannot starve rendering.
+            for _ in 0..32 {
+                if !gtk::events_pending() {
+                    break;
+                }
+                gtk::main_iteration_do(false);
+            }
+        }
         let reactive_out = self.reactive.update(
             std::time::Instant::now(),
             self.typing_reflex,
