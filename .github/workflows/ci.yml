@@ -31,6 +31,7 @@ jobs:
           python scripts/test_native_capture_registration.py
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
+          python scripts/native_squash_oracle.py
 
   lint:
     name: Format & Clippy

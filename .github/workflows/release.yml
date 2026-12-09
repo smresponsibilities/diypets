@@ -195,6 +195,7 @@ jobs:
           python scripts/test_native_capture_registration.py
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
+          python scripts/native_squash_oracle.py
           python -m compileall -q scripts/native_*.py scripts/test_native_*.py
           set +e
           python scripts/native_app_ui.py --installed-dir "native-installed/$ARTIFACT" --built-dir "target/$TARGET/release" --out native-evidence/ui --commit "$(git rev-parse HEAD)"
