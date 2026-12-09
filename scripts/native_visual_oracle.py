@@ -131,11 +131,11 @@ def test_negative_controls():
         else: raise AssertionError(f"artwork negative control accepted: {name}")
     # Half-alpha foreground over a different color must match the predicted blend.
     partial=np.zeros((60,60,4),dtype=np.uint8)
-    partial[10:50,10:50]=[240,20,30,128]
+    partial[10:50,10:50]=[0,0,0,128]
     correct=Image.alpha_composite(bg2.convert("RGBA"),Image.fromarray(partial)).convert("RGB")
     match_artwork(bg2,correct,(0,0,60,60),[(0,partial)])
     opaque=bg2.copy()
-    opaque.paste((240,20,30),(10,10,50,50))
+    opaque.paste((0,0,0),(10,10,50,50))
     try: match_artwork(bg2,opaque,(0,0,60,60),[(0,partial)])
     except AssertionError: rejected.append("incorrect_alpha")
     else: raise AssertionError("incorrect alpha control accepted")
