@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the installed runner against a real composited desktop, never an offscreen sprite preview."""
-import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, traceback
+import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, traceback, threading
 from pathlib import Path
 from datetime import datetime, timezone
 from PIL import Image
@@ -48,6 +48,58 @@ def native_window(pid, title):
         raise AssertionError(f"expected one visible window for pid={pid} {title!r}, got {found}")
     return found[0]
 
+class DesktopRecording:
+    """Sample the actual primary desktop continuously while the real input runs."""
+    def __init__(self,out):
+        self.out=out
+        self.stop=threading.Event()
+        self.timestamps=[]
+        self.events=[]
+        self.error=None
+        self.thread=threading.Thread(target=self.run,daemon=True)
+        self.folder=out/"recording-frames"
+        self.folder.mkdir(exist_ok=True)
+        self.start=time.monotonic()
+        self.thread.start()
+    def event(self,name):
+        self.events.append({"time_seconds":time.monotonic()-self.start,"event":name})
+    def run(self):
+        try:
+            import mss
+            with mss.mss() as screen:
+                mon=screen.monitors[1]
+                while not self.stop.is_set():
+                    t=time.monotonic()
+                    shot=screen.grab(mon)
+                    im=Image.frombytes("RGB",shot.size,shot.rgb)
+                    im.thumbnail((960,720),Image.Resampling.LANCZOS)
+                    im.save(self.folder/f"{len(self.timestamps):06}.jpg",quality=85)
+                    self.timestamps.append(time.monotonic()-self.start)
+                    self.stop.wait(max(0,.125-(time.monotonic()-t)))
+        except Exception as e:
+            self.error=str(e)
+    def finish(self):
+        self.stop.set()
+        self.thread.join(timeout=10)
+        (self.out/"visual-timeline.json").write_text(json.dumps({"frames":self.timestamps,"events":self.events,"error":self.error},indent=2))
+        if self.thread.is_alive() or self.error or len(self.timestamps)<8:
+            raise RuntimeError(f"desktop recording unavailable: {self.error}")
+        import imageio_ffmpeg
+        ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+        concat=self.folder/"frames.txt"
+        with concat.open("w",encoding="utf-8") as fp:
+            for i,t in enumerate(self.timestamps):
+                fp.write(f"file '{i:06}.jpg'\n")
+                if i+1<len(self.timestamps):
+                    fp.write(f"duration {max(.001,self.timestamps[i+1]-t):.6f}\n")
+            fp.write(f"file '{len(self.timestamps)-1:06}.jpg'\n")
+        movie=self.out/"full-interaction-run.mp4"
+        subprocess.run([ffmpeg,"-y","-loglevel","error","-f","concat","-safe","0","-i",str(concat),
+                        "-vf","fps=12,scale=trunc(iw/2)*2:trunc(ih/2)*2","-c:v","libx264","-pix_fmt","yuv420p",
+                        str(movie)],check=True,timeout=90)
+        subprocess.run([ffmpeg,"-y","-loglevel","error","-i",str(movie),"-vf","fps=6,scale=480:-1",
+                        "-t","25",str(self.out/"desktop-recording-preview.gif")],check=True,timeout=90)
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("--installed",type=Path,required=True)
@@ -57,7 +109,7 @@ def main():
     args=ap.parse_args()
     out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
     report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
-    proc=None; root=None; log=None; frames=[]
+    proc=None; root=None; log=None; frames=[]; recorder=None
     def write():
         (out/"test-report.json").write_text(json.dumps(report,indent=2))
     try:
@@ -97,6 +149,7 @@ def main():
         canvas=tk.Canvas(root,highlightthickness=0)
         canvas.pack(fill="both",expand=True)
         root.update()
+        recorder=DesktopRecording(out)
         def paint(color):
             canvas.delete("all")
             canvas.configure(background=color)
@@ -131,8 +184,10 @@ def main():
             log=open(out/(pet+"-native-app.log"),"wb")
             proc=subprocess.Popen([str(exe)],cwd=exe.parent,stdout=log,stderr=subprocess.STDOUT)
             title="diypets - "+pet
+            recorder.event(pet+": installed runner launched")
             find(proc.pid,title)
             time.sleep(.5)
+            recorder.event(pet+": autonomous animation")
             trace=[]
             for n in range(50):
                 # Bounds bracket the capture. A moving window may cross pixels between
@@ -147,12 +202,13 @@ def main():
                 x,y,w,h=rect
                 crop=im.crop((x,y,x+w,y+h))
                 trace.append({"time":stamp(),"rect":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),"artwork":artwork,**stats})
-                frames.append(im)
+                if len(trace) in (1,8,16,24): frames.append(im.resize((640,round(im.height*640/im.width))))
                 if len(trace) in (1,8,16,24): im.save(out/(f"{pet}-motion-{n:02}.png"))
                 time.sleep(.12)
             motion_result=motion(trace)
             # Actual native mouse input (not a direct state-machine call).
             x,y,w,h=find(proc.pid,title)
+            recorder.event(pet+": native mouse drag begins")
             gui.moveTo(x+w//2,y+h//2)
             gui.mouseDown()
             try:
@@ -163,9 +219,11 @@ def main():
                     raise AssertionError("native drag had no visible window response")
             finally:
                 gui.mouseUp()
+            recorder.event(pet+": native mouse released")
             capture(pet+"-release")
             # Record the actual app over a second background. The test window
             # stays behind the always-on-top pet; do not capture its private surface.
+            recorder.event(pet+": dark background")
             dark=paint("#182d49")
             # Use the actual pre-launch capture, not a synthesized backdrop.
             if dark.getpixel((dark.width//2,dark.height//3))[:3] != dark_base.getpixel((dark.width//2,dark.height//3))[:3]:
@@ -180,8 +238,9 @@ def main():
             dark.save(out/(pet+"-transparent-dark.png")); frames.append(dark)
             # Change settings in the installed app's real data directory, wait
             # for the production watcher, then assert the native window resizes.
-            settings.write_text(settings.read_text().replace("pet_size = 128","pet_size = 160"))
             before_resize=find(proc.pid,title)
+            recorder.event(pet+": settings resize requested")
+            settings.write_text(settings.read_text().replace("pet_size = 128","pet_size = 160"))
             until=time.monotonic()+8
             while time.monotonic()<until:
                 resized=find(proc.pid,title,2)
@@ -214,8 +273,15 @@ def main():
             # Recorded full-desktop screenshot samples, not exported sprite frames.
             small=[im.resize((640,round(im.height*640/im.width))) for im in frames]
             small[0].save(out/"actual-desktop-samples.gif",save_all=True,append_images=small[1:],duration=150,loop=0)
+        if recorder:
+            try: recorder.finish()
+            except Exception as e:
+                report["recording_error"]=str(e)
+                if report["status"]=="passed": report["status"]="failed"
         report["finished"]=stamp()
         write()
         (out/"checksums.sha256").write_text("".join(f"{sha(p)}  {p.name}\n" for p in sorted(out.iterdir()) if p.is_file() and p.name!="checksums.sha256"))
+        if report["status"]!="passed" and not report.get("traceback"):
+            raise RuntimeError("desktop acceptance or recording failed")
 if __name__=="__main__":
     main()
