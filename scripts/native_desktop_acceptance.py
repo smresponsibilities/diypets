@@ -4,7 +4,7 @@ import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, tra
 from pathlib import Path
 from datetime import datetime, timezone
 from PIL import Image
-from native_visual_oracle import compare_crop, motion, test_negative_controls
+from native_visual_oracle import compare_crop, motion, test_negative_controls, sprite_tiles, match_artwork
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
 def sha(p):
@@ -121,7 +121,10 @@ def main():
             x,y,w,h=rect
             return tuple(round(v*f) for v,f in zip(rect,(sx,sy,sx,sy)))
         for pet in PETS:
+            dark_base=paint("#182d49")
+            dark_base.save(out/(pet+"-baseline-dark.png"))
             baseline=paint("#e2b06a")
+            tiles=sprite_tiles(exe.parent/"assets"/pet/"deskpet.xml")
             baseline.save(out/(pet+"-baseline-light.png"))
             settings=exe.parent/"settings.toml"
             settings.write_text(f'pet_pack = "{pet}"\npet_size = 128\nwalk_speed = 14\nclick_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
@@ -131,20 +134,21 @@ def main():
             find(proc.pid,title)
             time.sleep(.5)
             trace=[]
-            for n in range(18):
+            for n in range(50):
                 # Bounds bracket the capture. A moving window may cross pixels between
                 # reads; reject badly misregistered samples instead of passing them.
                 r1=find(proc.pid,title,2)
                 im=gui.screenshot().convert("RGB")
                 r2=find(proc.pid,title,2)
-                if max(abs(a-b) for a,b in zip(r1,r2))>6: continue
+                if r1!=r2: continue
                 rect=scale(r2,im)
                 stats=compare_crop(baseline,im,rect)
+                artwork=match_artwork(baseline,im,rect,tiles)
                 x,y,w,h=rect
                 crop=im.crop((x,y,x+w,y+h))
-                trace.append({"time":stamp(),"rect":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),**stats})
+                trace.append({"time":stamp(),"rect":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),"artwork":artwork,**stats})
                 frames.append(im)
-                if n in (0,8,17): im.save(out/(f"{pet}-motion-{n:02}.png"))
+                if len(trace) in (1,8,16,24): im.save(out/(f"{pet}-motion-{n:02}.png"))
                 time.sleep(.12)
             motion_result=motion(trace)
             # Actual native mouse input (not a direct state-machine call).
@@ -163,15 +167,29 @@ def main():
             # Record the actual app over a second background. The test window
             # stays behind the always-on-top pet; do not capture its private surface.
             dark=paint("#182d49")
-            # The full screenshot contains the pet, so construct the expected
-            # solid background only after verifying unobstructed desktop pixels.
-            if dark.getpixel((dark.width//2,dark.height//3))[:3] != (24,45,73):
+            # Use the actual pre-launch capture, not a synthesized backdrop.
+            if dark.getpixel((dark.width//2,dark.height//3))[:3] != dark_base.getpixel((dark.width//2,dark.height//3))[:3]:
                 raise AssertionError("controlled dark background not visible")
-            dark_base=Image.new("RGB",dark.size,(24,45,73))
-            r=find(proc.pid,title)
+            for _ in range(30):
+                r=find(proc.pid,title)
+                dark=gui.screenshot().convert("RGB")
+                if r==find(proc.pid,title): break
+            else: raise AssertionError("unable to register dark-background capture")
             stats_dark=compare_crop(dark_base,dark,scale(r,dark))
+            stats_dark["artwork"]=match_artwork(dark_base,dark,scale(r,dark),tiles)
             dark.save(out/(pet+"-transparent-dark.png")); frames.append(dark)
-            report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged)},"dark":stats_dark})
+            # Change settings in the installed app's real data directory, wait
+            # for the production watcher, then assert the native window resizes.
+            settings.write_text(settings.read_text().replace("pet_size = 128","pet_size = 160"))
+            before_resize=find(proc.pid,title)
+            until=time.monotonic()+8
+            while time.monotonic()<until:
+                resized=find(proc.pid,title,2)
+                if resized[2]>=before_resize[2]+20: break
+                time.sleep(.2)
+            else: raise AssertionError("settings reload did not resize the native window")
+            capture(pet+"-resized")
+            report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged)},"dark":stats_dark,"resized":list(resized)})
             # Terminate only the process started by this harness; clean tray quit
             # is deliberately not claimed by this test.
             proc.terminate()
