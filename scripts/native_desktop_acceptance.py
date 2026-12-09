@@ -108,6 +108,7 @@ def main():
     ap.add_argument("--built",type=Path,required=True)
     ap.add_argument("--out",type=Path,required=True)
     ap.add_argument("--commit",required=True)
+    ap.add_argument("--pet",choices=PETS,help="Isolate one mascot for baseline/diagnostic evidence")
     args=ap.parse_args()
     out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
     report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad and Stage Manager","native Wayland","physical mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
@@ -185,7 +186,7 @@ def main():
             sx=img.width/sw; sy=img.height/sh
             x,y,w,h=rect
             return tuple(round(v*f) for v,f in zip(rect,(sx,sy,sx,sy)))
-        for pet in PETS:
+        for pet in ((args.pet,) if args.pet else PETS):
             dark_base=paint("#182d49")
             dark_base.save(out/(pet+"-baseline-dark.png"))
             baseline=paint("#e2b06a")

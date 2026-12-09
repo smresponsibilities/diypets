@@ -15,6 +15,23 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  native-harness-preflight:
+    name: Native harness preflight (no GUI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q scripts/native_*.py scripts/test_native_*.py
+      - run: python scripts/test_native_ui_contract.py
+      - run: python -m pip install pillow numpy
+      - run: |
+          python scripts/native_visual_oracle.py
+          python scripts/test_native_capture_registration.py
+          python scripts/test_native_drag_target.py
+          python scripts/native_opaque_artwork.py
+
   lint:
     name: Format & Clippy
     runs-on: ubuntu-latest
