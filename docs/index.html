@@ -385,13 +385,16 @@
     font-family: var(--font-body); font-size: 11px; cursor: pointer;
   }
   .itab.active { opacity: 1; color: var(--time-accent); background: var(--panel); }
+  .itab:focus-visible, #copy-btn:focus-visible { outline: 2px solid var(--time-accent); outline-offset: -2px; }
+  .install-box a { color: var(--time-accent); overflow-wrap: anywhere; }
+  @media (max-width: 480px) { .install-code-row { flex-wrap: wrap; } .install-code-row pre { flex-basis: 100%; } }
   .install-code-row {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 12px 14px;
   }
   .install-code-row pre {
     margin: 0; font-family: var(--font-body); font-size: 12px; color: var(--time-soft);
-    white-space: pre-wrap; word-break: break-all; flex: 1;
+    white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; min-width: 0;
   }
 
   footer {
@@ -478,7 +481,8 @@
           </div>
         </div>
         <div class="paper-links">
-          <a class="paper-btn solid" href="https://github.com/smresponsibilities/diypets/releases/latest">DOWNLOAD <span class="diypets-ver">v0.4.3</span></a>
+          <a class="paper-btn solid" href="#install">INSTALL</a>
+          <a class="paper-btn" href="https://github.com/smresponsibilities/diypets/releases/latest">DOWNLOAD <span class="diypets-ver">v0.4.3</span></a>
           <a class="paper-btn" href="#playground">TRY PETS</a>
           <a class="paper-btn" href="#gif-maker">MAKE A GIF</a>
           <a class="paper-btn" href="https://github.com/smresponsibilities/diypets">SOURCE CODE</a>
@@ -651,11 +655,12 @@
 
   <section class="dex-panel" aria-labelledby="more-uses">
     <div class="dex-head"><h2 id="more-uses" style="font:inherit;margin:0">Get started</h2></div>
-    <div class="dex-body"><p><a href="make-your-own-desktop-pet/">Make your own desktop pet</a> — create a mascot from an image or SVG and export a GIF or XML pack.</p><p><a href="desktop-pets-for-windows/">Desktop pets for Windows</a> — choose the x64 download and start your first pet.</p><p><a href="claude-code-desktop-pet/">Claude Code desktop pet</a> — connect the native MCP server and enable agent hooks.</p><p><a href="#gif-maker">Animated mascot GIF maker</a> — try the existing browser editor, preview a sprite and export locally.</p></div>
+    <div class="dex-body"><p><a href="make-your-own-desktop-pet/">Make your own desktop pet</a> — create a mascot from an image or SVG and export a GIF or XML pack.</p><p><a href="desktop-pets-for-windows/">Desktop pets for Windows</a> — install with WinGet or download the x64 ZIP and start your first pet.</p><p><a href="claude-code-desktop-pet/">Claude Code desktop pet</a> — connect the native MCP server and enable agent hooks.</p><p><a href="#gif-maker">Animated mascot GIF maker</a> — try the existing browser editor, preview a sprite and export locally.</p></div>
   </section>
 
   <!-- Install & MCP Commands -->
-  <section class="install-box" id="install">
+  <section class="install-box" id="install" aria-labelledby="install-heading">
+    <h2 id="install-heading" style="font-size:14px;margin:0;padding:12px 14px">Install DIYPets</h2>
     <div class="install-tabs">
       <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINGET</button>
       <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE (WIN)</button>
@@ -667,11 +672,14 @@
       <button type="button" class="itab" aria-pressed="false" onclick="setTab('mcp', this)">CLAUDE / CURSOR MCP</button>
     </div>
     <div class="install-code-row">
-      <pre id="install-code">winget install --id smresponsibilities.diypets --exact</pre>
+      <pre id="install-code" tabindex="0">winget install --id smresponsibilities.diypets --exact</pre>
       <button type="button" class="chip-btn" id="copy-btn" onclick="copyCode()" aria-label="Copy displayed command">COPY</button>
     </div>
+    <p id="copy-status" role="status" style="padding:0 14px;margin:0;font-size:12px"></p>
     <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Install from the Microsoft community catalog. Package versions may lag behind GitHub Releases.</p>
     <p style="padding:0 14px 12px;margin:0;font-size:12px"><a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets">WinGet catalog</a> · <a href="https://github.com/smresponsibilities/diypets-bucket">Scoop bucket</a> · <a href="https://github.com/smresponsibilities/homebrew-diypets">Homebrew tap</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest">Latest release &amp; checksums</a></p>
+    <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">After installing, run <code>diypets</code> to start a pet, <code>diypets-settings</code> to change it, or <code>diypets doctor</code> to locate settings and logs. <a href="https://github.com/smresponsibilities/diypets#troubleshooting">Troubleshooting</a> · <a href="claude-code-desktop-pet/">Agent setup</a></p>
+    <noscript><p style="padding:0 14px 12px">JavaScript is disabled. The WinGet command above still works; see <a href="https://github.com/smresponsibilities/diypets#install">all installation instructions</a>.</p></noscript>
   </section>
 
   <footer>
@@ -727,16 +735,27 @@ function setTab(k, btn) {
   });
   document.getElementById("install-code").textContent = SNIPPETS[k];
   document.getElementById("install-note").textContent = INSTALL_NOTES[k];
+  document.getElementById("copy-status").textContent = "";
 }
 async function copyCode() {
-  const b = document.getElementById("copy-btn");
+  const code = document.getElementById("install-code");
+  const status = document.getElementById("copy-status");
+  const command = code.textContent;
   try {
-    await navigator.clipboard.writeText(document.getElementById("install-code").textContent);
-    b.textContent = "COPIED";
+    await navigator.clipboard.writeText(command);
+    if (code.textContent === command) status.textContent = "Command copied.";
   } catch {
-    b.textContent = "SELECT TO COPY";
+    if (code.textContent !== command) return;
+    code.focus();
+    const selection = window.getSelection();
+    if (selection) {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    status.textContent = "Clipboard unavailable. Copy the selected command manually.";
   }
-  setTimeout(() => { b.textContent = "COPY"; }, 1200);
 }
 
 const PACKS = [

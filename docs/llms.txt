@@ -21,6 +21,8 @@ Scoop: `scoop bucket add diypets https://github.com/smresponsibilities/diypets-b
 Homebrew (project-maintained tap, Apple Silicon macOS / Linux x64): `brew install smresponsibilities/diypets/diypets`.
 WinGet (Windows x64): `winget install --id smresponsibilities.diypets --exact`. Close running DIYPets executables before `winget upgrade --id smresponsibilities.diypets --exact`. [Official community manifest](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets).
 
+After installing, run `diypets` to launch, `diypets-settings` for configuration, or `diypets doctor` to locate settings and logs. [Troubleshooting](https://github.com/smresponsibilities/diypets#troubleshooting).
+
 ## MCP
 
 Run `diypets mcp` for stdio. Tools documented in the repository: `launch_app`, `say`, `react_pet`, `create_pet_from_svg`, `spawn_pet`, `drop_ball`, `set_follow_cursor`, `list_herd`. Desktop reactions require a running desktop app. Install Claude Code hooks with `diypets hooks install claude-code`.
