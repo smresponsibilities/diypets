@@ -2,7 +2,9 @@
 
 [![smresponsibilities/diypets MCP server](https://glama.ai/mcp/servers/smresponsibilities/diypets/badges/score.svg)](https://glama.ai/mcp/servers/smresponsibilities/diypets)
 
-Cross-platform desktop mascot engine written in Rust, with multi-pet herds, a built-in 2D/SVG sprite studio, and an MCP server for coding agents.
+Free animated pets that walk around your desktop. Choose one of five built-in animals, keep up to eight pets on screen, or create your own sprite. You can also connect Claude Code or Cursor to make your pets react while you work.
+
+DIYPets is open source, written in Rust, and works without an AI agent.
 
 Live sandbox: [shivammahajan.com/diypets](https://shivammahajan.com/diypets/) · Package: [crates.io/crates/diypets](https://crates.io/crates/diypets)
 
@@ -10,15 +12,27 @@ Live sandbox: [shivammahajan.com/diypets](https://shivammahajan.com/diypets/) ·
 
 ## Install
 
+Choose **one** method for your computer. If you only want to try the pets, the [browser playground](https://shivammahajan.com/diypets/#playground) needs no installation.
+
+| Computer | Recommended method |
+| :--- | :--- |
+| Windows x64 | [WinGet](#windows-x64) |
+| Apple Silicon Mac or x86-64 Linux | [Release installer](#linux-x86-64--macos-apple-silicon) |
+| Already use Scoop or Homebrew? | [Other package managers](#other-package-managers) |
+
+Native rendering and interactions vary by platform and display server. The browser playground is independent of native desktop support.
+
 ### Windows (x64)
 
-Install from the Microsoft WinGet community catalog using the exact package identifier:
+Open PowerShell or Windows Terminal and install from the Microsoft WinGet community catalog:
 
 ```powershell
 winget install --id smresponsibilities.diypets --exact
 ```
 
-To update the installed package, close running DIYPets executables and run:
+Once installation finishes, open a new terminal and run `diypets` to start your first pet.
+
+To update later, quit the pet and close Settings and Creator, then run:
 
 ```powershell
 winget upgrade --id smresponsibilities.diypets --exact
@@ -29,29 +43,50 @@ Alternatively, download and review the PowerShell installer before running it:
 ```powershell
 $installer = Join-Path $env:TEMP "diypets-install.ps1"
 Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1 -OutFile $installer
+```
+
+Review the downloaded script, then run:
+
+```powershell
 & $installer
 ```
 
 ### Linux (x86-64) / macOS (Apple Silicon)
 
+In a terminal, download the installer:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.sh -o diypets-install.sh
+```
+
+Review it, then run:
+
+```bash
 bash diypets-install.sh
 ```
+
+Follow the PATH instructions printed by the installer before running `diypets`.
 
 Both installation scripts verify the published SHA-256 checksum and retain bundled assets. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
 
 ### Other package managers
 
-```bash
-# Scoop (own bucket, Windows)
+**Scoop (Windows x64)** — requires Scoop already installed:
+
+```powershell
 scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket
 scoop install diypets
+```
 
-# Homebrew (own tap, macOS arm64 / Linux x64)
+**Homebrew (Apple Silicon macOS / Linux x64)** — requires Homebrew already installed:
+
+```bash
 brew install smresponsibilities/diypets/diypets
+```
 
-# From source via Cargo
+**Cargo (build from source)** — requires Rust and platform development dependencies:
+
+```bash
 cargo install diypets --locked
 ```
 
@@ -59,27 +94,29 @@ Published on [crates.io](https://crates.io/crates/diypets) and the [WinGet commu
 
 The WinGet manifest declares the Microsoft Visual C++ v14 x64 runtime. For manual ZIP or Scoop installation, install the current [Microsoft x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if required. Run `diypets --version` and `diypets doctor` to check your installation.
 
-Native rendering and desktop interaction behavior varies by platform/display server. Browser demos work without native installation.
+## Start using DIYPets
 
-## Usage
+Run `diypets` in a terminal. A pet should appear on your desktop. Open Settings or Creator from a second terminal if the first is still running.
 
-```bash
-diypets                         # start desktop pet runner
-diypets say "Build passed"      # display a speech bubble on the active pet
-diypets mcp                     # run the stdio MCP server
-diypets hooks install all       # install Claude Code and Cursor lifecycle hooks
-diypets export-gif pet.xml      # export a transparent looping GIF
-diypets doctor                  # print config path, logs, herd state and build info
-diypets --version               # print version, git commit and target triple
-diypets-settings                # open herd and behavior settings
-diypets-creator                 # open the 2D/SVG pet studio
-```
+| Command (run one at a time) | What it does |
+| :--- | :--- |
+| `diypets` | Start your desktop pet |
+| `diypets-settings` | Choose a pet, change its size or behavior |
+| `diypets-creator` | Create or edit a sprite |
+| `diypets say "Build passed"` | Show a speech bubble on a running pet |
+| `diypets export-gif pet.xml` | Export a GIF from your own XML pack (replace `pet.xml` with its path) |
+| `diypets --version` | Check your installed version and build |
+| `diypets doctor` | Find settings and logs |
 
-Launch `diypets` first; use `diypets-settings` to select a pet or change its behavior. On Windows, the pet context menu also provides interactions. Tray and window interactions vary by platform.
+To stop the pet, choose **Quit** from the DIYPets tray/menu-bar icon where available. On Windows, the pet context menu also provides interactions. If no pet appears, follow the troubleshooting steps below.
 
 ### Troubleshooting
 
-If a command is not found, open a new terminal and check PATH. If a pet does not appear, run `diypets doctor` and inspect the reported log directory. The settings file can be located beside a complete extracted app/asset tree, or in the user data directory:
+- **Command not found:** Open a new terminal and check PATH. For a manually extracted Windows ZIP, run `.\diypets.exe` from its folder.
+- **No pet visible:** Check whether Quiet Mode or fullscreen auto-hide is enabled, where available. Open Settings, then run `diypets doctor` and inspect the reported log directory.
+- **Different version from the website:** Package-manager versions may lag behind the latest GitHub release. Run `diypets --version` to check what is installed.
+
+The settings file can be located beside a complete extracted app/asset tree, or in the user data directory:
 
 | Platform | Default user data directory |
 | :--- | :--- |
