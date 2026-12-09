@@ -657,18 +657,21 @@
   <!-- Install & MCP Commands -->
   <section class="install-box" id="install">
     <div class="install-tabs">
-      <button class="itab active" onclick="setTab('win', this)">WINDOWS (PS)</button>
-      <button class="itab" onclick="setTab('unix', this)">MACOS / LINUX</button>
-      <button class="itab" onclick="setTab('cargo', this)">CARGO</button>
-      <button class="itab" onclick="setTab('mcp', this)">CLAUDE / CURSOR MCP</button>
+      <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINGET</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE (WIN)</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('win', this)">WINDOWS (PS)</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('unix', this)">MACOS / LINUX</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('scoop', this)">SCOOP</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('brew', this)">HOMEBREW</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('cargo', this)">CARGO</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('mcp', this)">CLAUDE / CURSOR MCP</button>
     </div>
     <div class="install-code-row">
-      <pre id="install-code">$installer = Join-Path $env:TEMP "diypets-install.ps1"
-Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1 -OutFile $installer
-# Review the downloaded script before running it.
-&amp; $installer</pre>
-      <button class="chip-btn" id="copy-btn" onclick="copyCode()">COPY</button>
+      <pre id="install-code">winget install --id smresponsibilities.diypets --exact</pre>
+      <button type="button" class="chip-btn" id="copy-btn" onclick="copyCode()" aria-label="Copy displayed command">COPY</button>
     </div>
+    <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Install from the Microsoft community catalog. Package versions may lag behind GitHub Releases.</p>
+    <p style="padding:0 14px 12px;margin:0;font-size:12px"><a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets">WinGet catalog</a> · <a href="https://github.com/smresponsibilities/diypets-bucket">Scoop bucket</a> · <a href="https://github.com/smresponsibilities/homebrew-diypets">Homebrew tap</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest">Latest release &amp; checksums</a></p>
   </section>
 
   <footer>
@@ -697,20 +700,42 @@ function cycleTime() { applyTime(timeIdx + 1); }
 applyTime(timeIdx);
 
 const SNIPPETS = {
+  winget: "winget install --id smresponsibilities.diypets --exact",
+  wingetUpgrade: "winget upgrade --id smresponsibilities.diypets --exact",
+  scoop: "scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket\nscoop install diypets",
+  brew: "brew install smresponsibilities/diypets/diypets",
   win: "$installer = Join-Path $env:TEMP \"diypets-install.ps1\"\nInvoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1 -OutFile $installer\n# Review the downloaded script before running it.\n& $installer",
   unix: "curl -fsSL https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.sh -o diypets-install.sh\n# Review the downloaded script before running it.\nbash diypets-install.sh",
-  cargo: "cargo install diypets && diypets",
+  cargo: "cargo install diypets --locked\ndiypets",
   mcp: '{\n  "mcpServers": {\n    "diypets": { "command": "diypets", "args": ["mcp"] }\n  }\n}'
 };
+const INSTALL_NOTES = {
+  winget: "Windows x64 · Install from the Microsoft community catalog. Package versions may lag behind GitHub Releases.",
+  wingetUpgrade: "Close DIYPets, Settings and Creator before updating. WinGet may not have the latest GitHub release yet.",
+  win: "Windows x64 · Review the downloaded script before running it; it verifies the release checksum.",
+  unix: "Linux x86-64 / Apple Silicon macOS · Review the script before running it. Native desktop compatibility varies by display server and OS.",
+  scoop: "Windows x64 · Project-maintained bucket. If needed, install the Microsoft Visual C++ v14 x64 runtime. Use scoop update diypets to upgrade.",
+  brew: "Apple Silicon macOS / Linux x64 · Project-maintained tap; use the complete release archive if bundled assets are needed.",
+  cargo: "Requires Rust and platform development dependencies. The crates.io release may lag behind GitHub Releases.",
+  mcp: "Add this to your MCP client configuration. Run the native app for visible reactions; see the Claude Code setup guide for hooks."
+};
 function setTab(k, btn) {
-  document.querySelectorAll(".itab").forEach(b => b.classList.remove("active"));
-  btn.classList.add("active");
+  if (!Object.hasOwn(SNIPPETS, k)) return;
+  document.querySelectorAll(".itab").forEach(b => {
+    b.classList.toggle("active", b === btn);
+    b.setAttribute("aria-pressed", String(b === btn));
+  });
   document.getElementById("install-code").textContent = SNIPPETS[k];
+  document.getElementById("install-note").textContent = INSTALL_NOTES[k];
 }
-function copyCode() {
-  navigator.clipboard.writeText(document.getElementById("install-code").textContent);
+async function copyCode() {
   const b = document.getElementById("copy-btn");
-  b.textContent = "COPIED";
+  try {
+    await navigator.clipboard.writeText(document.getElementById("install-code").textContent);
+    b.textContent = "COPIED";
+  } catch {
+    b.textContent = "SELECT TO COPY";
+  }
   setTimeout(() => { b.textContent = "COPY"; }, 1200);
 }
 

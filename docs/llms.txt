@@ -15,11 +15,11 @@
 
 Download the appropriate release archive for Windows x64, Linux x86-64 or macOS Apple Silicon. Extract the complete archive. Other architectures may require a source build.
 
-From source: `cargo install diypets`.
+From source: `cargo install diypets --locked` (requires Rust and platform build dependencies). Package managers can lag behind the latest GitHub release; use the full verified release archive for bundled assets. Native desktop rendering and interaction compatibility varies by operating system and display server.
 
 Scoop: `scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket`, then `scoop install diypets`.
-Homebrew: `brew tap smresponsibilities/diypets`, then `brew install diypets`.
-WinGet submission is pending upstream approval; do not advertise it as available.
+Homebrew (project-maintained tap, Apple Silicon macOS / Linux x64): `brew install smresponsibilities/diypets/diypets`.
+WinGet (Windows x64): `winget install --id smresponsibilities.diypets --exact`. Close running DIYPets executables before `winget upgrade --id smresponsibilities.diypets --exact`. [Official community manifest](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets).
 
 ## MCP
 
