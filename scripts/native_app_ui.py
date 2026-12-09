@@ -110,7 +110,14 @@ class App:
             Desktop(backend="uia").window(process=self.proc.pid,title=self.title).set_focus()
         else:
             # X11 window activation via EWMH, not a click on client content.
-            subprocess.run(["xdotool","search","--onlyvisible","--pid",str(self.proc.pid),"--name",self.title,"windowactivate","--sync"],check=True,timeout=5)
+            listing=subprocess.check_output(["wmctrl","-lp"],text=True,timeout=5)
+            candidates=[]
+            for line in listing.splitlines():
+                parts=line.split(None,4)
+                if len(parts)==5 and parts[2]==str(self.proc.pid) and parts[4]==self.title:
+                    candidates.append(parts[0])
+            assert len(candidates)==1,"owned X11 window not uniquely available for activation"
+            subprocess.run(["wmctrl","-ia",candidates[0]],check=True,timeout=5)
         return self.wait(lambda s:s.get("focused"),"native application did not regain focus",timeout=8)
     def click(self,key,fx=.5,fy=.5):
         self.focus()
