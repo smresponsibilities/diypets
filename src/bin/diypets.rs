@@ -146,6 +146,14 @@ fn nearest_display(
 }
 
 #[cfg(not(windows))]
+fn fitted_width(rect: (f32, f32, f32, f32), requested: u32, tile_w: u32, tile_h: u32) -> u32 {
+    let available_w = (rect.2 - rect.0).floor().max(1.0);
+    let available_h = (rect.3 - rect.1).floor().max(1.0);
+    let by_height = available_h * tile_w.max(1) as f32 / tile_h.max(1) as f32;
+    requested.min(available_w.min(by_height).floor().max(1.0) as u32).max(1)
+}
+
+#[cfg(not(windows))]
 fn clamp_to_display(
     rect: (f32, f32, f32, f32),
     x: f32,
@@ -159,7 +167,7 @@ fn clamp_to_display(
 
 #[cfg(all(test, not(windows)))]
 mod desktop_bounds_tests {
-    use super::{clamp_to_display, nearest_display};
+    use super::{clamp_to_display, fitted_width, nearest_display};
 
     #[test]
     fn gap_between_displays_is_not_a_valid_destination() {
@@ -174,6 +182,13 @@ mod desktop_bounds_tests {
         let displays = [(500., -900., 1500., -100.)];
         let rect = nearest_display(&displays, -1200., 700., 200., 300.).unwrap();
         assert_eq!(clamp_to_display(rect, -1200., 700., 200., 300.), (500., -400.));
+    }
+
+    #[test]
+    fn oversize_rectangular_pet_fits_without_clipping() {
+        assert_eq!(fitted_width((0., 0., 500., 300.), 800, 100, 200), 150);
+        assert_eq!(fitted_width((0., 0., 200., 500.), 800, 100, 50), 200);
+        assert_eq!(fitted_width((0., 0., 200., 500.), 96, 100, 50), 96);
     }
 
     #[test]
@@ -2218,21 +2233,39 @@ impl ApplicationHandler for DeskpetApp {
                 };
 
                 let climb_windows = self.climb_windows;
+                #[cfg(not(windows))]
+                let requested_size = self.slot_size(pet_idx);
                 let pet = &mut self.pets[pet_idx];
 
                 let delta = now.saturating_sub(pet.last_tick);
                 pet.last_tick = now;
 
-                let scaled_w = pet.state.pet_size;
-                let scaled_h =
-                    scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, scaled_w);
                 #[cfg(not(windows))]
                 let display_rects: Vec<_> = event_loop
                     .available_monitors()
                     .map(|m| desktop_monitor_rect(&m, true))
+                    .filter(|r| r.2 > r.0 && r.3 > r.1)
                     .collect();
                 #[cfg(not(windows))]
-                let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
+                let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, pet.state.pet_size as f32,
+                    scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, pet.state.pet_size) as f32);
+                #[cfg(not(windows))]
+                if let Some(rect) = active_display {
+                    let fit = fitted_width(rect, requested_size, pet.state.pack.tile_w, pet.state.pack.tile_h);
+                    if fit != pet.state.pet_size {
+                        pet.state.pet_size = fit;
+                        let h = scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, fit);
+                        let _ = pet.window.request_inner_size(desktop_size(fit, h));
+                        pet.last_render = None;
+                        pet.cached_floor_y = None;
+                        pet.cached_wall_left = None;
+                        pet.cached_wall_right = None;
+                        pet.standing_window = None;
+                    }
+                }
+                let scaled_w = pet.state.pet_size;
+                let scaled_h =
+                    scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, scaled_w);
                 #[cfg(not(windows))]
                 if let Some(rect) = active_display {
                     (min_x, min_y, max_x, max_y) = rect;
@@ -2435,8 +2468,10 @@ impl ApplicationHandler for DeskpetApp {
 
                 if pet.is_dragging {
                     if let Some((gx, gy)) = platform::global_cursor_pos() {
-                        let new_x = gx - (scaled_w as f32 / 2.0);
-                        let new_y = gy - 10.0;
+                        #[cfg(windows)]
+                        let (new_x, new_y) = (gx - (scaled_w as f32 / 2.0), gy - 10.0);
+                        #[cfg(not(windows))]
+                        let (new_x, new_y) = (gx - pet.drag_grab_offset.0, gy - pet.drag_grab_offset.1);
                         pet.cursor_velocity = (new_x - pet.state.x, new_y - pet.state.y);
                         pet.drag_sample_ms = delta.max(1);
                         pet.state.x = new_x;
@@ -2457,8 +2492,7 @@ impl ApplicationHandler for DeskpetApp {
                     pet.was_airborne = now_airborne;
                 }
                 #[cfg(not(windows))]
-                if !pet.is_dragging
-                    && let Some(rect) = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32)
+                if let Some(rect) = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32)
                 {
                     (pet.state.x, pet.state.y) = clamp_to_display(rect, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
                 }
