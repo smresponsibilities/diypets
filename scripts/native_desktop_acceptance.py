@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Run the installed runner against a real composited desktop, never an offscreen sprite preview."""
+import argparse, ctypes, hashlib, json, os, platform, subprocess, sys, time, traceback
+from pathlib import Path
+from datetime import datetime, timezone
+from PIL import Image
+from native_visual_oracle import compare_crop, motion, test_negative_controls
+
+PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
+def sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+def stamp():
+    return datetime.now(timezone.utc).isoformat()
+def native_window(pid, title):
+    if sys.platform=="win32":
+        from ctypes import wintypes as W
+        u=ctypes.windll.user32
+        found=[]
+        @ctypes.WINFUNCTYPE(W.BOOL,W.HWND,W.LPARAM)
+        def visit(hwnd,_):
+            owner=W.DWORD()
+            u.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
+            buf=ctypes.create_unicode_buffer(512)
+            u.GetWindowTextW(hwnd,buf,len(buf))
+            if owner.value==pid and u.IsWindowVisible(hwnd) and buf.value==title:
+                rect=W.RECT()
+                if u.GetWindowRect(hwnd,ctypes.byref(rect)):
+                    found.append((rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top))
+            return True
+        u.EnumWindows(visit,0)
+    elif sys.platform=="darwin":
+        import Quartz as Q
+        found=[]
+        for win in Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly,Q.kCGNullWindowID) or []:
+            if win.get("kCGWindowOwnerPID")==pid and win.get("kCGWindowName")==title:
+                b=win["kCGWindowBounds"]
+                found.append(tuple(round(b[k]) for k in ("X","Y","Width","Height")))
+    else:
+        found=[]
+        p=subprocess.run(["xdotool","search","--onlyvisible","--pid",str(pid)],capture_output=True,text=True)
+        for wid in p.stdout.split():
+            name=subprocess.check_output(["xdotool","getwindowname",wid],text=True).strip()
+            if name!=title: continue
+            raw=subprocess.check_output(["xdotool","getwindowgeometry","--shell",wid],text=True)
+            d=dict(line.split("=",1) for line in raw.splitlines() if "=" in line)
+            found.append(tuple(int(d[k]) for k in ("X","Y","WIDTH","HEIGHT")))
+    if len(found)!=1:
+        raise AssertionError(f"expected one visible window for pid={pid} {title!r}, got {found}")
+    return found[0]
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--installed",type=Path,required=True)
+    ap.add_argument("--built",type=Path,required=True)
+    ap.add_argument("--out",type=Path,required=True)
+    ap.add_argument("--commit",required=True)
+    args=ap.parse_args()
+    out=args.out.resolve(); out.mkdir(parents=True,exist_ok=True)
+    report={"commit":args.commit,"os":platform.platform(),"arch":platform.machine(),"started":stamp(),"status":"failed","cases":[],"unverified":["physical trackpad/Spaces/Stage Manager","native Wayland","mixed-DPI and monitor hotplug","all animation states and partial alpha","clean tray quit","baseline performance"]}
+    proc=None; root=None; log=None; frames=[]
+    def write():
+        (out/"test-report.json").write_text(json.dumps(report,indent=2))
+    try:
+        import tkinter as tk
+        if sys.platform=="win32":
+            ctypes.windll.user32.SetProcessDPIAware()
+        if sys.platform=="darwin":
+            import Quartz as Q
+            if not Q.CGPreflightScreenCaptureAccess() or not Q.AXIsProcessTrusted():
+                report["status"]="blocked"
+                raise RuntimeError("macOS native screen capture or Accessibility permission absent")
+        import pyautogui as gui
+        gui.FAILSAFE=False
+        exe=args.installed.resolve()
+        report["built_sha256"]=sha(args.built)
+        report["installed_sha256"]=sha(exe)
+        if report["built_sha256"]!=report["installed_sha256"]:
+            raise AssertionError("installed binary differs from built binary")
+        report["version"]=subprocess.check_output([str(exe),"--version"],cwd=exe.parent,text=True,timeout=10).strip()
+        report["negative_controls"]=test_negative_controls()
+        report["display"]=list(gui.size())
+        report["backend"]="Cocoa" if sys.platform=="darwin" else ("Win32" if sys.platform=="win32" else "X11")
+        if sys.platform.startswith("linux"):
+            report["x11_info"]=subprocess.check_output(["xdpyinfo"],text=True,timeout=10)[:12000]
+            # Probe actual compositing selection; Xvfb alone is insufficient.
+            import Xlib.display
+            display=Xlib.display.Display()
+            atom=display.intern_atom("_NET_WM_CM_S"+str(display.get_default_screen()))
+            if not display.get_selection_owner(atom):
+                report["status"]="blocked"
+                raise RuntimeError("no X11 compositing manager")
+        root=tk.Tk()
+        root.title("DIYPets acceptance background")
+        root.overrideredirect(True)
+        sw,sh=gui.size()
+        root.geometry(f"{sw}x{sh}+0+0")
+        canvas=tk.Canvas(root,highlightthickness=0)
+        canvas.pack(fill="both",expand=True)
+        root.update()
+        def paint(color):
+            canvas.delete("all")
+            canvas.configure(background=color)
+            root.update()
+            time.sleep(.5)
+            return gui.screenshot().convert("RGB")
+        def capture(name):
+            img=gui.screenshot().convert("RGB")
+            img.save(out/(name+".png"))
+            frames.append(img.copy())
+            return img
+        def find(pid,title,timeout=12):
+            until=time.monotonic()+timeout
+            while time.monotonic()<until:
+                root.update()
+                if proc.poll() is not None: raise AssertionError("runner exited prematurely")
+                try: return native_window(pid,title)
+                except AssertionError: time.sleep(.15)
+            raise AssertionError(f"no visible native window: {title}")
+        def scale(rect,img):
+            sx=img.width/sw; sy=img.height/sh
+            x,y,w,h=rect
+            return tuple(round(v*f) for v,f in zip(rect,(sx,sy,sx,sy)))
+        for pet in PETS:
+            baseline=paint("#e2b06a")
+            baseline.save(out/(pet+"-baseline-light.png"))
+            settings=exe.parent/"settings.toml"
+            settings.write_text(f'pet_pack = "{pet}"\npet_size = 128\nwalk_speed = 14\nclick_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
+            log=open(out/(pet+"-native-app.log"),"wb")
+            proc=subprocess.Popen([str(exe)],cwd=exe.parent,stdout=log,stderr=subprocess.STDOUT)
+            title="diypets - "+pet
+            find(proc.pid,title)
+            time.sleep(.5)
+            trace=[]
+            for n in range(18):
+                # Bounds bracket the capture. A moving window may cross pixels between
+                # reads; reject badly misregistered samples instead of passing them.
+                r1=find(proc.pid,title,2)
+                im=gui.screenshot().convert("RGB")
+                r2=find(proc.pid,title,2)
+                if max(abs(a-b) for a,b in zip(r1,r2))>6: continue
+                rect=scale(r2,im)
+                stats=compare_crop(baseline,im,rect)
+                x,y,w,h=rect
+                crop=im.crop((x,y,x+w,y+h))
+                trace.append({"time":stamp(),"rect":list(r2),"crop_hash":hashlib.sha256(crop.tobytes()).hexdigest(),**stats})
+                frames.append(im)
+                if n in (0,8,17): im.save(out/(f"{pet}-motion-{n:02}.png"))
+                time.sleep(.12)
+            motion_result=motion(trace)
+            # Actual native mouse input (not a direct state-machine call).
+            x,y,w,h=find(proc.pid,title)
+            gui.moveTo(x+w//2,y+h//2)
+            gui.mouseDown()
+            try:
+                gui.moveTo(min(sw-160,x+w//2+180),max(120,y+h//2-120),duration=.8)
+                capture(pet+"-drag")
+                dragged=find(proc.pid,title)
+                if abs(dragged[0]-x)+abs(dragged[1]-y)<30:
+                    raise AssertionError("native drag had no visible window response")
+            finally:
+                gui.mouseUp()
+            capture(pet+"-release")
+            # Record the actual app over a second background. The test window
+            # stays behind the always-on-top pet; do not capture its private surface.
+            dark=paint("#182d49")
+            # The full screenshot contains the pet, so construct the expected
+            # solid background only after verifying unobstructed desktop pixels.
+            if dark.getpixel((dark.width//2,dark.height//3))[:3] != (24,45,73):
+                raise AssertionError("controlled dark background not visible")
+            dark_base=Image.new("RGB",dark.size,(24,45,73))
+            r=find(proc.pid,title)
+            stats_dark=compare_crop(dark_base,dark,scale(r,dark))
+            dark.save(out/(pet+"-transparent-dark.png")); frames.append(dark)
+            report["cases"].append({"pet":pet,"status":"passed","motion":motion_result,"trace":trace,"drag":{"before":[x,y,w,h],"during":list(dragged)},"dark":stats_dark})
+            # Terminate only the process started by this harness; clean tray quit
+            # is deliberately not claimed by this test.
+            proc.terminate()
+            proc.wait(timeout=10)
+            proc=None; log.close(); log=None
+            write()
+        report["status"]="passed"
+    except Exception as e:
+        report["error"]=str(e)
+        report["traceback"]=traceback.format_exc()
+        raise
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try: proc.wait(timeout=5)
+            except subprocess.TimeoutExpired: proc.kill(); proc.wait(timeout=5)
+        if log: log.close()
+        if root:
+            try: root.destroy()
+            except Exception: pass
+        if frames:
+            # Recorded full-desktop screenshot samples, not exported sprite frames.
+            small=[im.resize((640,round(im.height*640/im.width))) for im in frames]
+            small[0].save(out/"actual-desktop-samples.gif",save_all=True,append_images=small[1:],duration=150,loop=0)
+        report["finished"]=stamp()
+        write()
+        (out/"checksums.sha256").write_text("".join(f"{sha(p)}  {p.name}\n" for p in sorted(out.iterdir()) if p.is_file() and p.name!="checksums.sha256"))
+if __name__=="__main__":
+    main()
