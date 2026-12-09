@@ -64,6 +64,22 @@ class App:
                 return last
             time.sleep(.12)
         raise AssertionError(f"{self.title}: {desc}; last state {str(last)[:1600]}")
+    def ready(self):
+        # egui can produce its first state snapshot before the window manager
+        # maps the native window. Wait for both signals, not just the probe file.
+        deadline=time.monotonic()+30
+        last=None
+        while time.monotonic()<deadline:
+            snap=self.snapshot()
+            if snap:
+                try:
+                    native_window(self.proc.pid,self.title)
+                    if snap.get("focused"):
+                        return snap
+                except AssertionError as e:
+                    last=str(e)
+            time.sleep(.15)
+        raise AssertionError(f"{self.title}: native mapped/focused window not ready: {last}")
     def coords(self,snap,rect,fx=.5,fy=.5):
         sw,sh=gui.size()
         mw,mh=snap["monitor"]
@@ -396,6 +412,7 @@ def main():
         settings.write_text('pet_pack = "highland_cow"\nextra_pets = []\npet_size = 96\nwalk_speed = 14\nstart_on_login = false\n',encoding="utf-8")
         for stem,title,flow in (("diypets-settings","DIYPets Settings",lambda a:settings_flow(a,settings)),("diypets-creator","DIYPets Studio V3",lambda a:studio_flow(a,installed))):
             app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)
+            app.ready()
             flow(app)
             app.close();app=None
         custom_playback(installed,args.built_dir.resolve(),out,report,suffix)

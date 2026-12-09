@@ -22,3 +22,7 @@ Until every required scope is automated and green on the exact candidate, this i
 Compact and normal viewport tests request OS-managed window resizing and require every tracked navigation rectangle to remain visible and nonoverlapping. They are not yet golden-image comparisons. Settings header now uses two wrapping rows; saving/reopening a Studio project clears its dirty flag only on success. These are candidate changes pending CI.
 
 A machine-readable hosted checkpoint contract now rejects a nominally successful report that lacks any currently required case, uses a different commit, or references missing screenshots. This contract does not silently count the outstanding inventory as completed. The exact layout oracle passed a local positive test and five negative controls (missing, disabled, clipped, offscreen, overlap). An independent Openbox window exposed an initial maximization issue; clearing the EWMH maximized flags before resize produced three exact requested sizes. Full app execution is still pending.
+
+## When the full suite runs
+
+See [CI execution policy](ci-execution-policy.md). Full native acceptance is intentionally one-shot on the `full-native-ui` label, manual dispatch, or mandatory release tags. Normal CI is unchanged. Current runner evidence exposed initial unmapped/unfocused windows and Windows OpenGL 1.1; the candidate now waits for mapped/focused windows and provisions a digest-verified app-local Mesa driver on Windows. No new complete app acceptance is claimed.

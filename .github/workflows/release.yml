@@ -5,22 +5,18 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+  # One-shot, explicit expensive acceptance. A label left on a PR does
+  # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
     branches: [main]
-    paths:
-      - "src/**"
-      - "Cargo.*"
-      - "assets/**"
-      - "scripts/native_*.py"
-      - "scripts/test_native_*.py"
-      - "scripts/native-xorg-dummy.conf"
-      - ".github/workflows/release.yml"
+    types: [labeled]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui'
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +129,32 @@ jobs:
           else:
               with tarfile.open(archive) as t: t.extractall(dst,filter="data")
           PY
+      - name: Provision pinned CI-only Windows software OpenGL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d-26.2.2-release-msvc.7z'
+          $expected = '0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'diypets-mesa-ci'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          & 7z x $archive "-o$root" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
+          $gl = Get-ChildItem $root -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' }
+          if (@($gl).Count -ne 1) { throw 'Expected a single Mesa x64 OpenGL driver' }
+          $dest = Join-Path $PWD "native-installed/$env:ARTIFACT"
+          # Never modify the built binaries or the archived release. DLLs are
+          # added only to this extracted CI desktop, not stage/ or the zip.
+          Get-ChildItem $gl.Directory.FullName -File -Filter '*.dll' | Copy-Item -Destination $dest
+          if (!(Test-Path (Join-Path $dest 'opengl32.dll'))) { throw 'Missing app-local OpenGL' }
+          "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBGL_ALWAYS_SOFTWARE=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force native-evidence | Out-Null
+          Get-ChildItem $dest -File -Filter '*.dll' | Get-FileHash -Algorithm SHA256 | ConvertTo-Json | Out-File native-evidence/windows-software-gl.json
       - name: Run actual installed desktop application and native interaction assertions
         shell: bash
         env:
