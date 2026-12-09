@@ -173,10 +173,15 @@ jobs:
           python scripts/test_native_capture_registration.py
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
+          set +e
+          python scripts/native_app_ui.py --installed-dir "native-installed/$ARTIFACT" --built-dir "target/$TARGET/release" --out native-evidence/ui --commit "$(git rev-parse HEAD)"
+          ui_status=$?
+          set -e
           python scripts/native_desktop_acceptance.py \
             --installed "native-installed/$ARTIFACT/diypets$suffix" \
             --built "target/$TARGET/release/diypets$suffix" \
             --out native-evidence --commit "$(git rev-parse HEAD)"
+          test "$ui_status" -eq 0
       - name: Exercise real virtual RandR monitor attach, cross-display drag and removal
         if: runner.os == 'Linux' && !cancelled()
         shell: bash
@@ -214,6 +219,10 @@ jobs:
               f.write(str(r.get("error",""))+"\n\n")
               f.write("Unverified: "+", ".join(r.get("unverified",[]))+"\n")
               f.write("System transitions: "+json.dumps(r.get("system_transitions",{}))+"\n")
+              ui=pathlib.Path("native-evidence/ui/ui-report.json")
+              if ui.exists():
+                  u=json.loads(ui.read_text())
+                  f.write("Settings/Creator UI: **"+u["status"]+"** ("+str(len(u.get("cases",[])))+" recorded checkpoints)\n")
               topology=pathlib.Path("native-evidence/topology-report.json")
               if topology.exists():
                   t=json.loads(topology.read_text())
