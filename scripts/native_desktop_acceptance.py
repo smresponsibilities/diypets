@@ -118,7 +118,8 @@ def main():
             ctypes.windll.user32.SetProcessDPIAware()
         if sys.platform=="darwin":
             import Quartz as Q
-            if not Q.CGPreflightScreenCaptureAccess() or not Q.AXIsProcessTrusted():
+            import ApplicationServices as AX
+            if not Q.CGPreflightScreenCaptureAccess() or not AX.AXIsProcessTrusted():
                 report["status"]="blocked"
                 raise RuntimeError("macOS native screen capture or Accessibility permission absent")
         import pyautogui as gui
