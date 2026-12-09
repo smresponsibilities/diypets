@@ -970,6 +970,8 @@ struct PetInstance {
     frame_cache: HashMap<(usize, bool, u32, u32), Vec<u32>>,
     state: DeskpetState,
     last_tick: u64,
+    #[cfg(not(windows))]
+    next_surface_retry_ms: u64,
     last_window_scan: u64,
     cached_floor_y: Option<f32>,
     cached_wall_left: Option<f32>,
@@ -1185,6 +1187,8 @@ impl DeskpetApp {
             frame_cache: HashMap::new(),
             state,
             last_tick: now_ms,
+            #[cfg(not(windows))]
+            next_surface_retry_ms: now_ms + 1000,
             last_window_scan: 0,
             cached_floor_y: None,
             cached_wall_left: None,
@@ -1529,7 +1533,10 @@ impl DeskpetApp {
         self.last_visible = should_show;
         let topmost = self.is_topmost;
         for pet in &mut self.pets {
+            #[cfg(windows)]
             set_window_visible_safe(&pet.window, should_show, topmost);
+            #[cfg(not(windows))]
+            set_window_visible_safe(&pet.window, should_show && pet.surface.is_some(), topmost);
             if should_show {
                 pet.last_render = None;
                 pet.window.request_redraw();
@@ -1966,7 +1973,16 @@ impl ApplicationHandler for DeskpetApp {
                     b.update_position(primary.state.x, primary.state.y, primary.state.pet_size);
                 }
             }
-            for pet in &self.pets {
+            for pet in &mut self.pets {
+                #[cfg(not(windows))]
+                if pet.surface.is_none() && now_ms >= pet.next_surface_retry_ms {
+                    pet.next_surface_retry_ms = now_ms.saturating_add(1000);
+                    pet.surface = create_pet_surface(pet.window.clone());
+                    if pet.surface.is_some() {
+                        pet.last_render = None;
+                        pet.window.set_visible(true);
+                    }
+                }
                 pet.window.request_redraw();
             }
         }
@@ -2486,13 +2502,6 @@ impl ApplicationHandler for DeskpetApp {
                 let w = pet.state.pack.tile_w as usize;
                 let h = pet.state.pack.tile_h as usize;
 
-                #[cfg(not(windows))]
-                if pet.surface.is_none() {
-                    pet.surface = create_pet_surface(pet.window.clone());
-                    if pet.surface.is_some() {
-                        pet.window.set_visible(true);
-                    }
-                }
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut pet.surface {
                     let actual = pet.window.inner_size();
