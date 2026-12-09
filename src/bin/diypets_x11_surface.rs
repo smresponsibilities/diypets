@@ -41,7 +41,6 @@ pub struct X11Surface {
     conn: RustConnection,
     xid: u32,
     gc: u32,
-    screen: usize,
     little_endian: bool,
     pixels: Vec<u32>,
     width: u32,
@@ -73,7 +72,7 @@ impl X11Surface {
         let little_endian = conn.setup().image_byte_order == ImageOrder::LSB_FIRST;
         let gc = conn.generate_id().map_err(|_| ())?;
         conn.create_gc(gc, xid, &CreateGCAux::new()).map_err(|_| ())?.check().map_err(|_| ())?;
-        Ok(Self { _window: window, conn, xid, gc, screen, little_endian, pixels: Vec::new(), width: 0, height: 0 })
+        Ok(Self { _window: window, conn, xid, gc, little_endian, pixels: Vec::new(), width: 0, height: 0 })
     }
 
     pub fn resize(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<(), ()> {
