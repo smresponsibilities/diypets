@@ -27,27 +27,20 @@ use diypets::settings::{
 use diypets::squash::SquashSpring;
 #[cfg(windows)]
 use diypets::squash::apply_squash_nearest;
-#[cfg(all(not(windows), not(target_os = "macos")))]
-use softbuffer::{Context, Surface};
+#[cfg(all(unix, not(target_os = "macos")))]
+#[path = "diypets_x11_surface.rs"]
+mod x11_surface;
 #[cfg(target_os = "macos")]
 #[path = "diypets_macos_surface.rs"]
 mod macos_surface;
 #[cfg(target_os = "macos")]
 use macos_surface::MacSurface as PetSurface;
-#[cfg(all(not(windows), not(target_os = "macos")))]
-type PetSurface = Surface<Rc<Window>, Rc<Window>>;
+#[cfg(all(unix, not(target_os = "macos")))]
+use x11_surface::X11Surface as PetSurface;
 
 #[cfg(not(windows))]
 fn create_pet_surface(window: Rc<Window>) -> Option<PetSurface> {
-    #[cfg(target_os = "macos")]
-    {
-        PetSurface::new(window).ok()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let context = Context::new(window.clone()).ok()?;
-        Surface::new(&context, window).ok()
-    }
+    PetSurface::new(window).ok()
 }
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon as TrayIconImage, TrayIcon, TrayIconBuilder};
@@ -721,11 +714,11 @@ impl SpeechBubbleOverlay {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
-            .with_visible(!cfg!(target_os = "macos"))
+            .with_visible(cfg!(windows))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         window.set_visible(true);
 
         #[cfg(windows)]
@@ -741,7 +734,7 @@ impl SpeechBubbleOverlay {
             surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?).ok()?;
             Some(surf)
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         window.set_visible(true);
 
         Some(Self {
@@ -813,11 +806,11 @@ impl ToyBallOverlay {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
-            .with_visible(!cfg!(target_os = "macos"))
+            .with_visible(cfg!(windows))
             .with_window_level(WindowLevel::AlwaysOnTop);
         let window = Rc::new(event_loop.create_window(attr).ok()?);
         let _ = window.set_cursor_hittest(false);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
         window.set_visible(true);
 
         #[cfg(windows)]
@@ -833,7 +826,7 @@ impl ToyBallOverlay {
             surf.resize(NonZeroU32::new(w)?, NonZeroU32::new(h)?).ok()?;
             Some(surf)
         };
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         window.set_visible(true);
 
         let vx = if now_ms.is_multiple_of(2) { 6.0 } else { -6.0 };
@@ -1091,7 +1084,7 @@ impl DeskpetApp {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
-            .with_visible(!cfg!(target_os = "macos"))
+            .with_visible(cfg!(windows))
             .with_window_level(if self.is_topmost {
                 WindowLevel::AlwaysOnTop
             } else {
@@ -1112,7 +1105,12 @@ impl DeskpetApp {
         window.set_cursor_hittest(!self.click_through).unwrap_or(());
         #[cfg(windows)]
         let _ = window.set_cursor_hittest(true);
+        #[cfg(windows)]
         window.set_visible(true);
+        #[cfg(not(windows))]
+        if surface.is_some() && self.last_visible {
+            window.set_visible(true);
+        }
 
         #[cfg(windows)]
         let (layered, buffer, scaled_buf) = {
@@ -2449,6 +2447,9 @@ impl ApplicationHandler for DeskpetApp {
                 #[cfg(not(windows))]
                 if pet.surface.is_none() {
                     pet.surface = create_pet_surface(pet.window.clone());
+                    if pet.surface.is_some() {
+                        pet.window.set_visible(true);
+                    }
                 }
                 #[cfg(not(windows))]
                 if let Some(surface) = &mut pet.surface {
@@ -2907,6 +2908,20 @@ fn main() {
         ball: None,
     };
 
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let event_loop = {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        if let Err(message) = x11_surface::check_session() {
+            eprintln!("diypets: {message}");
+            logging::error(message);
+            std::process::exit(1);
+        }
+        logging::info("Linux runner: using composited X11/XWayland; native Wayland positioning is unsupported");
+        let mut builder = EventLoop::builder();
+        builder.with_x11();
+        builder.build().unwrap()
+    };
+    #[cfg(any(windows, target_os = "macos"))]
     let event_loop = EventLoop::new().unwrap();
     if let Err(e) = event_loop.run_app(&mut app) {
         logging::error(&format!("runner: event loop exited with error: {e}"));
