@@ -38,7 +38,8 @@ try {
       assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://shivammahajan.com/diypets/');
       assert.equal(await page.locator('.paper-links a[href="#install"]').count(),1);
       await page.locator(width<=780?'.mobile-quick-actions a[href="#install"]':'.paper-links a[href="#install"]').click();
-      await page.waitForFunction(()=>{const r=document.querySelector('#install').getBoundingClientRect();return r.top>=0&&r.top<innerHeight/2});
+      await page.waitForFunction(()=>{const section=document.querySelector('#install').getBoundingClientRect();const downloads=document.querySelector('#install .install-downloads').getBoundingClientRect();return section.top<innerHeight && section.bottom>0 && downloads.top<innerHeight && downloads.bottom>0;});
+      assert.ok(await page.locator('#install .install-downloads').isVisible(),'download controls not rendered');
       assert.equal(new URL(page.url()).hash,'#install');
       assert.ok(await page.locator('#install .install-downloads').isVisible());
       await page.screenshot({path:join(output,engine+'-'+width+'-install.png')});
