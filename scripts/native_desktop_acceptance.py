@@ -357,6 +357,17 @@ def main():
                             except AssertionError as exc:
                                 last=exc
                             time.sleep(.1)
+                        # Preserve the failing desktop before the transition's
+                        # finally block closes Mission Control or switches Space.
+                        # Metadata is diagnostic only; it cannot certify artwork.
+                        try:
+                            screenshot().save(out/(label+"-failure.png"))
+                            import Quartz as Q
+                            windows=Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly,Q.kCGNullWindowID) or []
+                            evidence=[{k:w.get(k) for k in ("kCGWindowNumber","kCGWindowOwnerPID","kCGWindowOwnerName","kCGWindowName","kCGWindowLayer","kCGWindowAlpha","kCGWindowBounds")} for w in windows]
+                            (out/(label+"-windows.json")).write_text(json.dumps(evidence,indent=2,default=str))
+                        except Exception as exc:
+                            print(f"{label}: diagnostic capture unavailable: {exc}",flush=True)
                         raise AssertionError(f"{label}: pet not visibly present: {last}")
                     report["system_transitions"]=macos_transitions(root,gui,proc,capture,screenshot,verify_visible,verify_onscreen,out)
                 else:

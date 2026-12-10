@@ -166,7 +166,7 @@ jobs:
           mkdir -p native-evidence
           suffix=""
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
-          if [[ "$RUNNER_OS" == macOS ]]; then export DIYPETS_TEST_DOCKSWIPE="$PWD/native-tools/dockswipe"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then export DIYPETS_TEST_DOCKSWIPE="$PWD/native-tools/dockswipe"; export DIYPETS_TEST_SPACE_REPEATS=3; fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             export DISPLAY=:97
             export XDG_SESSION_TYPE=x11

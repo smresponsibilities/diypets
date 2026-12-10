@@ -15,6 +15,7 @@ unsafe extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGDisplayBounds(display: u32) -> NSRect;
+    fn CGWindowLevelForKey(key: i32) -> i32;
     fn CGDataProviderCreateWithCFData(data: CfRef) -> CfRef;
     fn CGColorSpaceCreateDeviceRGB() -> CfRef;
     fn CGImageCreate(width: usize, height: usize, bits_per_component: usize,
@@ -62,6 +63,33 @@ pub fn monitor_rect(monitor: &MonitorHandle, work_area: bool) -> (f32, f32, f32,
             }
         }
         (x as f32, y as f32, (x + w) as f32, (y + h) as f32)
+    }
+}
+
+// Public CoreGraphics window-level keys (CGWindowLevel.h). The status
+// level is an overlay level, not the screen-saver or shielding level.
+const NORMAL_WINDOW_LEVEL_KEY: i32 = 4;
+const STATUS_WINDOW_LEVEL_KEY: i32 = 9;
+// These borderless decorative windows have no normal window-cycle or
+// managed Mission Control role. Use an explicit, non-conflicting policy.
+const PET_COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+
+/// Apply the user-selected level without ordering or activating the window.
+/// Keep normal windows normal; only the explicit always-on-top mode uses
+/// the overlay level. Never raise above the lock screen or screen saver.
+pub fn set_topmost(window: &Window, topmost: bool) {
+    let Ok(handle) = window.window_handle() else { return; };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
+    let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+    unsafe {
+        let native: *mut AnyObject = msg_send![view, window];
+        if native.is_null() { return; }
+        let key = if topmost { STATUS_WINDOW_LEVEL_KEY } else { NORMAL_WINDOW_LEVEL_KEY };
+        let level = CGWindowLevelForKey(key) as isize;
+        let current: isize = msg_send![native, level];
+        if current != level {
+            let _: () = msg_send![native, setLevel: level];
+        }
     }
 }
 
@@ -122,10 +150,7 @@ impl MacSurface {
             // and ignores-cycle exclude this decorative overlay from cycling.
             // Clear mutually exclusive move-to-active/managed/transient and
             // fullscreen-primary/none behavior before setting auxiliary.
-            let old: usize = msg_send![native, collectionBehavior];
-            let behavior = (old & !((1 << 1) | (1 << 2) | (1 << 3) | (1 << 7) | (1 << 9)))
-                | (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
-            let _: () = msg_send![native, setCollectionBehavior: behavior];
+            let _: () = msg_send![native, setCollectionBehavior: PET_COLLECTION_BEHAVIOR];
             let _: () = msg_send![view, setWantsLayer: Bool::YES];
             let layer: *mut AnyObject = msg_send![view, layer];
             if layer.is_null() { return Err(()); }
@@ -195,7 +220,13 @@ impl MacBuffer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::rgba_bytes;
+    use super::{rgba_bytes, PET_COLLECTION_BEHAVIOR, NORMAL_WINDOW_LEVEL_KEY, STATUS_WINDOW_LEVEL_KEY};
+    #[test]
+    fn overlay_policy_excludes_conflicting_roles() {
+        assert_eq!(PET_COLLECTION_BEHAVIOR, 0x151);
+        assert_eq!(PET_COLLECTION_BEHAVIOR & ((1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 9)), 0);
+        assert_ne!(NORMAL_WINDOW_LEVEL_KEY, STATUS_WINDOW_LEVEL_KEY);
+    }
     #[test]
     fn preserves_alpha_and_premultiplied_channels() {
         assert_eq!(rgba_bytes(&[0, 0xffff8000, 0x80402010, 0x00ffffff]),

@@ -143,15 +143,60 @@ def native_button(pid,title,labels,gui):
         from pywinauto import Desktop
         u=ctypes.windll.user32
         u.GetForegroundWindow.restype=W.HWND
+        from native_dialog_select import action_id, normalized_label, select_action
+        u.GetDlgItem.argtypes=[W.HWND,ctypes.c_int]
+        u.GetDlgItem.restype=W.HWND
+        u.IsWindowVisible.argtypes=[W.HWND]
+        u.IsWindowVisible.restype=W.BOOL
+        u.IsWindowEnabled.argtypes=[W.HWND]
+        u.IsWindowEnabled.restype=W.BOOL
+        u.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
+        u.GetClassNameW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
+        u.PostMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]
+        u.PostMessageW.restype=W.BOOL
+        observed=[]
         def find():
             if not active_dialog(pid,title):return None
             hwnd=u.GetForegroundWindow()
-            buttons=Desktop(backend="uia").window(handle=hwnd).descendants(control_type="Button")
-            candidates=[x for x in buttons if x.window_text().replace("&","").strip().casefold() in labels and x.is_visible() and x.is_enabled()]
-            return candidates[0] if len(candidates)==1 else None
-        button=wait(find,f"native Windows UIA button not uniquely available: {labels}",timeout=10)
-        # UI Automation's Invoke pattern acts on the actual system control.
-        button.invoke()
+            # Common-dialog IDOK/IDCANCEL are preferred when the actual
+            # native child exists and its visible enabled label agrees.
+            child=u.GetDlgItem(hwnd,int(action_id(labels)))
+            if child and u.IsWindowVisible(child) and u.IsWindowEnabled(child):
+                name=ctypes.create_unicode_buffer(512)
+                cls=ctypes.create_unicode_buffer(128)
+                u.GetWindowTextW(child,name,len(name))
+                u.GetClassNameW(child,cls,len(cls))
+                if cls.value.casefold()=="button" and normalized_label(name.value) in labels:
+                    return ("win32",hwnd,child)
+            # Explorer-style Open can be exposed as SplitButton rather than
+            # Button; duplicate labels are disambiguated by AutomationId.
+            buttons=[]
+            for element in Desktop(backend="uia").window(handle=hwnd).descendants():
+                info=element.element_info
+                if info.control_type not in ("Button","SplitButton"):
+                    continue
+                buttons.append((element,{"name":element.window_text(),"id":str(info.automation_id or ""),
+                    "type":info.control_type,"visible":element.is_visible(),"enabled":element.is_enabled()}))
+            observed[:]=[record for _,record in buttons]
+            index=select_action(observed,labels)
+            return ("uia",hwnd,buttons[index][0]) if index is not None else None
+        try:
+            kind,hwnd,button=wait(find,f"native Windows dialog action not uniquely available: {labels}",timeout=10)
+        except AssertionError as exc:
+            raise AssertionError(f"{exc}; observed controls: {observed}") from exc
+        assert active_dialog(pid,title) and u.GetForegroundWindow()==hwnd,"dialog changed before action"
+        print(f"Native Windows {labels} action via {kind}; controls={observed}",flush=True)
+        if kind=="win32":
+            # BM_CLICK is the actual native button action; never send a
+            # second action after an ambiguous or unsuccessful result.
+            assert u.PostMessageW(button,0x00F5,0,0),"native dialog button click failed"
+        elif button.element_info.control_type=="SplitButton":
+            # Use the main half, not the drop-down arrow.
+            rect=button.rectangle()
+            assert rect.width()>0 and rect.height()>0,"empty split button"
+            gui.click(rect.left+rect.width()//3,rect.top+rect.height()//2)
+        else:
+            button.invoke()
         return
     if sys.platform=="darwin":
         def find():

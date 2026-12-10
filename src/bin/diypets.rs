@@ -559,7 +559,10 @@ fn set_window_visible_safe(window: &Window, visible: bool, topmost: bool) {
 #[cfg(not(windows))]
 fn set_window_visible_safe(window: &Window, visible: bool, _topmost: bool) {
     #[cfg(target_os = "macos")]
-    macos_surface::set_visible(window, visible);
+    {
+        if visible { macos_surface::set_topmost(window, _topmost); }
+        macos_surface::set_visible(window, visible);
+    }
     #[cfg(not(target_os = "macos"))]
     window.set_visible(visible);
 }
@@ -1374,6 +1377,9 @@ impl DeskpetApp {
             }
 
             if topmost_changed {
+                #[cfg(target_os = "macos")]
+                macos_surface::set_topmost(&pet.window, self.is_topmost);
+                #[cfg(not(target_os = "macos"))]
                 pet.window.set_window_level(if self.is_topmost {
                     WindowLevel::AlwaysOnTop
                 } else {
@@ -1528,6 +1534,9 @@ impl DeskpetApp {
                 "topmost" => {
                     self.is_topmost = !self.is_topmost;
                     for pet in &self.pets {
+                        #[cfg(target_os = "macos")]
+                        macos_surface::set_topmost(&pet.window, self.is_topmost);
+                        #[cfg(not(target_os = "macos"))]
                         pet.window.set_window_level(if self.is_topmost {
                             WindowLevel::AlwaysOnTop
                         } else {

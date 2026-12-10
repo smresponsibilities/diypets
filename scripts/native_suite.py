@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -33,6 +34,15 @@ def validate_pet(report,pet,commit,binary_sha,out,exit_code,os_name):
         if os_name=="darwin":
             for key in ("focus_retention","mission_control","synthetic_mission_control","synthetic_spaces_switch","synthetic_show_desktop","post_transition_artwork"):
                 assert transition.get(key)=="passed","missing Mac transition: "+key
+            repeats=int(os.environ.get("DIYPETS_TEST_SPACE_REPEATS","1"))
+            cycles=transition.get("space_cycles",[])
+            assert len(cycles)==repeats,"missing Space cycle evidence"
+            for i,cycle in enumerate(cycles,1):
+                assert cycle["trial"]==i and cycle["status"]=="passed","bad Space trial"
+                suffix="" if i==1 else f"-{i:02}"
+                for state,label in (("away","macos-synthetic-space-away"),("home","macos-synthetic-space-recovered")):
+                    assert cycle[state]==label+suffix+".png","wrong Space screenshot"
+                    validate_image(out,cycle[state])
         elif os_name.startswith("linux"):
             assert transition.get("status")=="passed" and transition.get("hidden_without_compositor") and transition.get("visible_after_restart"),"missing compositor cycle"
     return case
