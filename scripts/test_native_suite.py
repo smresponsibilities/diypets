@@ -37,6 +37,26 @@ def main():
         reject(lambda r:r["cases"][0].update(trace=[{}]))
         reject(lambda r:r["cases"][0]["motion"].update(distinct_positions=1))
         reject(lambda r:r["system_transitions"].update(visible_after_restart=False))
+        # Mac evidence must describe exactly the expected transition count.
+        mac=copy.deepcopy(report)
+        labels=("focus_retention","mission_control","synthetic_mission_control","synthetic_spaces_switch","synthetic_show_desktop","post_transition_artwork")
+        mac["system_transitions"]={key:"passed" for key in labels}
+        cycle={"trial":1,"direction":"space-right","status":"passed",
+               "away":"macos-synthetic-space-away.png","home":"macos-synthetic-space-recovered.png"}
+        mac["system_transitions"]["space_cycles"]=[cycle]
+        for key in ("away","home"):
+            Image.new("RGB",(32,32)).save(out/cycle[key])
+        def check_mac(r):
+            return validate_pet(r,pet,"a"*40,sha,out,0,"darwin")
+        check_mac(mac)
+        for change in (lambda r:r["system_transitions"].update(space_cycles=[]),
+                       lambda r:r["system_transitions"]["space_cycles"][0].update(status="failed"),
+                       lambda r:r["system_transitions"]["space_cycles"][0].update(away="wrong.png")):
+            invalid=copy.deepcopy(mac)
+            change(invalid)
+            try:check_mac(invalid)
+            except (AssertionError,KeyError):pass
+            else:raise AssertionError("invalid Mac cycle evidence accepted")
         (out/"full-interaction-run.mp4").unlink()
         reject(lambda r:None)
         print("Native suite aggregate: positive and nine negative controls passed")

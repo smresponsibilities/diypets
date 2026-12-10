@@ -173,12 +173,12 @@ def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, veri
         wait_for(witness_visible,"witness did not return from Space provisioning")
         # Capture the witness identity and original screen position once.
         # A transient pixel miss during a cancelled swipe is not a Space change.
-        def window_ids(options):
+        def window_ids(options, identify=False):
             windows=Q.CGWindowListCopyWindowInfo(options,Q.kCGNullWindowID)
             assert windows is not None,"WindowServer window list unavailable"
             return {int(w["kCGWindowNumber"]) for w in windows if w.get("kCGWindowOwnerPID")==os.getpid()
-                    and w.get("kCGWindowName")=="DIYPets transition witness"}
-        ids=window_ids(Q.kCGWindowListOptionOnScreenOnly)
+                    and (not identify or w.get("kCGWindowName")=="DIYPets transition witness")}
+        ids=window_ids(Q.kCGWindowListOptionOnScreenOnly, identify=True)
         assert len(ids)==1,"cannot identify unique original Space witness"
         witness_id=next(iter(ids))
         im=screenshot()

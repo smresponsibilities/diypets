@@ -146,6 +146,12 @@ def native_button(pid,title,labels,gui):
         from native_dialog_select import action_id, normalized_label, select_action
         u.GetDlgItem.argtypes=[W.HWND,ctypes.c_int]
         u.GetDlgItem.restype=W.HWND
+        u.IsWindowVisible.argtypes=[W.HWND]
+        u.IsWindowVisible.restype=W.BOOL
+        u.IsWindowEnabled.argtypes=[W.HWND]
+        u.IsWindowEnabled.restype=W.BOOL
+        u.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
+        u.GetClassNameW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
         u.PostMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]
         u.PostMessageW.restype=W.BOOL
         observed=[]
