@@ -24,13 +24,21 @@ async function open(options = {}) {
 }
 try {
   for (const [width,height] of [[320,720],[390,844],[430,932],[768,1024],[1440,900],[1920,1080]]) {
-    const {page,errors,missing} = await open({viewport:{width,height},hasTouch:width<500});
+    const {page,errors,missing} = await open({viewport:{width,height},hasTouch:width<500,reducedMotion:'reduce'});
     try {
       await page.waitForFunction(() => document.querySelectorAll('#roster-grid .pet-entry').length === 5);
+      if(width<=780){
+        const quick=page.locator('.mobile-quick-actions a[href="#install"]');
+        assert.ok(await quick.isVisible(),'mobile download action hidden');
+        const rect=await quick.boundingBox();
+        assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=height,'mobile download action below fold');
+        assert.ok(await page.evaluate(()=>Number(getComputedStyle(document.querySelector('.printed-project')).zIndex)>Number(getComputedStyle(document.querySelector('#pet-stage')).zIndex)),'pets can overlap the mobile hero');
+      }
       await page.screenshot({path:join(output,engine+'-'+width+'-hero.png')});
       assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://shivammahajan.com/diypets/');
       assert.equal(await page.locator('.paper-links a[href="#install"]').count(),1);
-      await page.locator('.paper-links a[href="#install"]').click();
+      await page.locator(width<=780?'.mobile-quick-actions a[href="#install"]':'.paper-links a[href="#install"]').click();
+      await page.waitForFunction(()=>{const r=document.querySelector('#install').getBoundingClientRect();return r.top>=0&&r.top<innerHeight/2});
       assert.equal(new URL(page.url()).hash,'#install');
       assert.ok(await page.locator('#install .install-downloads').isVisible());
       await page.screenshot({path:join(output,engine+'-'+width+'-install.png')});
