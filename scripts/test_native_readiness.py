@@ -1,5 +1,5 @@
 import unittest
-from pathlib import Path
+from pathlib import PurePosixPath
 from PIL import Image
 from native_readiness import stable_ready, selected_exact, StartupPaint
 
@@ -35,7 +35,7 @@ class Tests(unittest.TestCase):
             stable_ready(read, timeout=3, clock=c.now, sleep=c.sleep)
 
     def test_selection(self):
-        p = Path('/tmp/native import with spaces.png')
+        p = PurePosixPath('/tmp/native import with spaces.png')
         cases = [([], False), ([{'names':[p.name]}], True), ([{'names':['native import...png']}], False), ([{'names':[p.name]}, {'names':['other.png']}], False), ([{'url':'file:///tmp/native%20import%20with%20spaces.png'}], True), ([{'url':'file:///wrong/native%20import%20with%20spaces.png','names':[p.name]}], False), ([{'url':'https://example.com/native%20import%20with%20spaces.png'}], False), ([{'names':['search']}], False)]
         for records, expected in cases:
             self.assertEqual(selected_exact(records, p), expected, records)
