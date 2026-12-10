@@ -61,7 +61,6 @@ fn desktop_size(w: u32, h: u32) -> Size {
     { winit::dpi::PhysicalSize::new(w, h).into() }
 }
 
-#[cfg(not(windows))]
 fn desktop_monitor_rect(m: &winit::monitor::MonitorHandle, work_area: bool) -> (f32, f32, f32, f32) {
     #[cfg(target_os = "macos")]
     { macos_surface::monitor_rect(m, work_area) }
@@ -70,7 +69,17 @@ fn desktop_monitor_rect(m: &winit::monitor::MonitorHandle, work_area: bool) -> (
         let p = m.position();
         let s = m.size();
         let rect = (p.x as f32, p.y as f32, p.x as f32 + s.width as f32, p.y as f32 + s.height as f32);
-        if work_area { x11_surface::intersect_work_area(rect) } else { rect }
+        #[cfg(windows)]
+        {
+            // The final Win32 clamp uses the physical monitor, not a union
+            // of monitors or the primary taskbar rectangle on every screen.
+            let _ = work_area;
+            rect
+        }
+        #[cfg(not(windows))]
+        {
+            if work_area { x11_surface::intersect_work_area(rect) } else { rect }
+        }
     }
 }
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -127,7 +136,6 @@ const WINDOW_SCAN_MS: u64 = 80;
 
 // Desktop coordinates are logical points on macOS and physical pixels on X11. Choose a real display, not
 // the bounding box of all displays (which can contain unreachable gaps).
-#[cfg(not(windows))]
 fn nearest_display(
     displays: &[(f32, f32, f32, f32)],
     x: f32,
@@ -135,17 +143,20 @@ fn nearest_display(
     width: f32,
     height: f32,
 ) -> Option<(f32, f32, f32, f32)> {
-    displays.iter().copied().min_by(|a, b| {
-        let distance = |&(l, t, r, d): &(f32, f32, f32, f32)| {
-            let cx = x.clamp(l, (r - width).max(l));
-            let cy = y.clamp(t, (d - height).max(t));
-            (cx - x).hypot(cy - y)
-        };
-        distance(a).total_cmp(&distance(b))
-    })
+    let x = if x.is_finite() { x } else { 0.0 };
+    let y = if y.is_finite() { y } else { 0.0 };
+    displays.iter().copied()
+        .filter(|r| r.0.is_finite() && r.1.is_finite() && r.2.is_finite() && r.3.is_finite()
+            && r.2 > r.0 && r.3 > r.1)
+        .min_by(|a, b| {
+            let distance = |rect: &(f32, f32, f32, f32)| {
+                let (cx, cy) = clamp_to_display(*rect, x, y, width, height);
+                (cx - x).hypot(cy - y)
+            };
+            distance(a).total_cmp(&distance(b))
+        })
 }
 
-#[cfg(not(windows))]
 fn fitted_width(rect: (f32, f32, f32, f32), requested: u32, tile_w: u32, tile_h: u32) -> u32 {
     let available_w = (rect.2 - rect.0).floor().max(1.0);
     let available_h = (rect.3 - rect.1).floor().max(1.0);
@@ -153,7 +164,6 @@ fn fitted_width(rect: (f32, f32, f32, f32), requested: u32, tile_w: u32, tile_h:
     requested.min(available_w.min(by_height).floor().max(1.0) as u32).max(1)
 }
 
-#[cfg(not(windows))]
 fn clamp_to_display(
     rect: (f32, f32, f32, f32),
     x: f32,
@@ -162,12 +172,25 @@ fn clamp_to_display(
     height: f32,
 ) -> (f32, f32) {
     let (l, t, r, b) = rect;
+    let x = if x.is_finite() { x } else { l };
+    let y = if y.is_finite() { y } else { t };
     (x.clamp(l, (r - width).max(l)), y.clamp(t, (b - height).max(t)))
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(test)]
 mod desktop_bounds_tests {
     use super::{clamp_to_display, fitted_width, nearest_display};
+
+    #[test]
+    fn custom_spawn_and_drag_are_clamped_before_win32_presentation() {
+        let display = (0., 0., 1024., 768.);
+        assert_eq!(clamp_to_display(display, 960., 0., 128., 128.), (896., 0.));
+        assert_eq!(clamp_to_display(display, 1023., 767., 160., 160.), (864., 608.));
+        assert_eq!(clamp_to_display(display, f32::NAN, f32::INFINITY, 128., 128.), (0., 0.));
+        let displays = [(0., 0., 0., 0.), display];
+        assert_eq!(nearest_display(&displays, 960., 0., 128., 128.), Some(display));
+        assert_eq!(nearest_display(&displays[..1], 0., 0., 128., 128.), None);
+    }
 
     #[test]
     fn gap_between_displays_is_not_a_valid_destination() {
@@ -381,15 +404,15 @@ impl LayeredSurface {
         }
     }
 
-    fn present(&mut self, window: &Window, buffer: &[u32], x: i32, y: i32) {
+    fn present(&mut self, window: &Window, buffer: &[u32], x: i32, y: i32) -> bool {
         use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
         use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
         use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
-        let Some(hwnd) = hwnd_of(window) else { return };
+        let Some(hwnd) = hwnd_of(window) else { return false; };
         let pixel_count = (self.width * self.height) as usize;
         if buffer.len() < pixel_count {
-            return;
+            return false;
         }
         unsafe {
             std::ptr::copy_nonoverlapping(buffer.as_ptr(), self.bits, pixel_count);
@@ -432,6 +455,7 @@ impl LayeredSurface {
                             hwnd.0, self.width, self.height
                         ));
                     }
+                    true
                 }
                 Err(e) => {
                     // Self-heal if WS_EX_LAYERED was cleared or conflicted with SetLayeredWindowAttributes
@@ -457,12 +481,15 @@ impl LayeredSurface {
                             "UpdateLayeredWindow recovered after resetting WS_EX_LAYERED on hwnd={:?}",
                             hwnd.0
                         ));
-                    } else if ULW_ERR_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 10
-                    {
-                        logging::error(&format!(
-                            "UpdateLayeredWindow FAILED (after retry): hwnd={:?} pos=({x},{y}) size={}x{} err={e:?}",
-                            hwnd.0, self.width, self.height
-                        ));
+                        true
+                    } else {
+                        if ULW_ERR_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 10 {
+                            logging::error(&format!(
+                                "UpdateLayeredWindow FAILED (after retry): hwnd={:?} pos=({x},{y}) size={}x{} err={e:?}",
+                                hwnd.0, self.width, self.height
+                            ));
+                        }
+                        false
                     }
                 }
             }
@@ -817,12 +844,13 @@ impl SpeechBubbleOverlay {
             return;
         }
         self.last_pos = Some((bx, by));
+        #[cfg(not(windows))]
         self.window
             .set_outer_position(desktop_position(bx, by));
 
         #[cfg(windows)]
-        if let Some(layered) = &mut self.layered {
-            layered.present(&self.window, &self.pixels, bx, by);
+        if !self.layered.as_mut().is_some_and(|layered| layered.present(&self.window, &self.pixels, bx, by)) {
+            self.last_pos = None;
         }
 
         #[cfg(not(windows))]
@@ -945,12 +973,13 @@ impl ToyBallOverlay {
             return;
         }
         self.last_pos = Some((px, py));
+        #[cfg(not(windows))]
         self.window
             .set_outer_position(desktop_position(px, py));
 
         #[cfg(windows)]
-        if let Some(layered) = &mut self.layered {
-            layered.present(&self.window, &self.pixels, px, py);
+        if !self.layered.as_mut().is_some_and(|layered| layered.present(&self.window, &self.pixels, px, py)) {
+            self.last_pos = None;
         }
 
         #[cfg(not(windows))]
@@ -1133,8 +1162,15 @@ impl DeskpetApp {
         let pack = load_pack(pack_id);
         let icon_img = pet_icon(pack_id, &pack);
 
-        let mut state = DeskpetState::new(pack);
-        state.pet_size = self.slot_size(slot_index);
+        let initial_rect = event_loop.primary_monitor()
+            .or_else(|| event_loop.available_monitors().next())
+            .map(|m| desktop_monitor_rect(&m, true))
+            .filter(|r| r.2 > r.0 && r.3 > r.1)
+            .unwrap_or((0.0, 0.0, 1920.0, 1080.0));
+        let mut state = DeskpetState::new_for_screen(
+            pack, initial_rect.2 - initial_rect.0, initial_rect.3 - initial_rect.1,
+        );
+        state.pet_size = fitted_width(initial_rect, self.slot_size(slot_index), state.pack.tile_w, state.pack.tile_h);
         state.walk_speed = self.slot_speed(slot_index);
         if slot_index > 0 {
             state.x = 180.0 + ((slot_index as f32 * 190.0) % 980.0);
@@ -1144,9 +1180,14 @@ impl DeskpetApp {
 
         let scaled_w = state.pet_size;
         let scaled_h = scaled_height(state.pack.tile_w, state.pack.tile_h, scaled_w);
+        // Clamp before the HWND/NSWindow is created or shown. An authored
+        // custom spawn can otherwise expose an offscreen first frame.
+        (state.x, state.y) = clamp_to_display(initial_rect, state.x + initial_rect.0,
+            state.y + initial_rect.1, scaled_w as f32, scaled_h as f32);
 
         let attr = Window::default_attributes()
             .with_title(format!("diypets - {pack_id}"))
+            .with_position(desktop_position(state.x.round() as i32, state.y.round() as i32))
             .with_window_icon(icon_img.and_then(|img| {
                 winit::window::Icon::from_rgba(img.to_vec(), img.width(), img.height()).ok()
             }))
@@ -1154,8 +1195,8 @@ impl DeskpetApp {
             .with_resizable(false)
             .with_decorations(false)
             .with_transparent(cfg!(not(windows)))
-            .with_visible(cfg!(windows))
-            .with_active(cfg!(windows))
+            .with_visible(false)
+            .with_active(false)
             .with_window_level(if self.is_topmost {
                 WindowLevel::AlwaysOnTop
             } else {
@@ -1176,8 +1217,6 @@ impl DeskpetApp {
         window.set_cursor_hittest(!self.click_through).unwrap_or(());
         #[cfg(windows)]
         let _ = window.set_cursor_hittest(true);
-        #[cfg(windows)]
-        window.set_visible(true);
         #[cfg(not(windows))]
         if surface.is_some() && self.last_visible {
             set_window_visible_safe(&window, true, self.is_topmost);
@@ -1185,7 +1224,12 @@ impl DeskpetApp {
 
         #[cfg(windows)]
         let (layered, buffer, scaled_buf) = {
-            prevent_focus_stealing(&window, self.is_topmost);
+            // Establish the layered style and full, bounded transparent
+            // surface while hidden; no visible 1x1 priming window.
+            if let Some(hwnd) = hwnd_of(&window) {
+                enforce_layered_styles(hwnd, self.is_topmost);
+                apply_topmost(&window, self.is_topmost);
+            }
             let buffer = vec![0; (state.pack.tile_w * state.pack.tile_h) as usize];
             let scaled_buf = vec![0; (scaled_w * scaled_h) as usize];
             let mut layered = LayeredSurface::new(scaled_w, scaled_h);
@@ -1196,6 +1240,9 @@ impl DeskpetApp {
                     state.x.round() as i32,
                     state.y.round() as i32,
                 );
+            }
+            if self.last_visible {
+                set_window_visible_safe(&window, true, self.is_topmost);
             }
             (layered, buffer, scaled_buf)
         };
@@ -1395,6 +1442,7 @@ impl DeskpetApp {
             #[cfg(windows)]
             let _ = pet.window.set_cursor_hittest(true);
 
+            #[cfg(not(windows))]
             if size_changed {
                 let scaled_h = scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, sz);
                 let _ = pet
@@ -2265,7 +2313,6 @@ impl ApplicationHandler for DeskpetApp {
                 }
             }
             WindowEvent::RedrawRequested => {
-                #[cfg(not(windows))]
                 if !self.last_visible {
                     return;
                 }
@@ -2313,16 +2360,14 @@ impl ApplicationHandler for DeskpetApp {
                 };
 
                 let climb_windows = self.climb_windows;
-                #[cfg(not(windows))]
                 let requested_size = self.slot_size(pet_idx);
                 let pet = &mut self.pets[pet_idx];
 
                 let delta = now.saturating_sub(pet.last_tick);
                 pet.last_tick = now;
 
-                #[cfg(not(windows))]
                 let display_rects: Vec<_> = {
-                    #[cfg(not(target_os = "macos"))]
+                    #[cfg(all(unix, not(target_os = "macos")))]
                     {
                         let live = x11_surface::live_monitor_rects();
                         if !live.is_empty() {
@@ -2332,22 +2377,27 @@ impl ApplicationHandler for DeskpetApp {
                                 .filter(|r| r.2 > r.0 && r.3 > r.1).collect()
                         }
                     }
-                    #[cfg(target_os = "macos")]
+                    #[cfg(any(windows, target_os = "macos"))]
                     {
-                        event_loop.available_monitors().map(|m| desktop_monitor_rect(&m, true))
+                        event_loop.available_monitors().map(|m| desktop_monitor_rect(&m, !cfg!(windows)))
                             .filter(|r| r.2 > r.0 && r.3 > r.1).collect()
                     }
                 };
-                #[cfg(not(windows))]
                 let active_display = nearest_display(&display_rects, pet.state.x, pet.state.y, pet.state.pet_size as f32,
                     scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, pet.state.pet_size) as f32);
-                #[cfg(not(windows))]
                 if let Some(rect) = active_display {
                     let fit = fitted_width(rect, requested_size, pet.state.pack.tile_w, pet.state.pack.tile_h);
                     if fit != pet.state.pet_size {
                         pet.state.pet_size = fit;
-                        let h = scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, fit);
-                        let _ = pet.window.request_inner_size(desktop_size(fit, h));
+                        // UpdateLayeredWindow commits both size and position
+                        // atomically on Windows; avoid an intermediate resize.
+                        #[cfg(not(windows))]
+                        {
+                            let h = scaled_height(pet.state.pack.tile_w, pet.state.pack.tile_h, fit);
+                            let _ = pet.window.request_inner_size(desktop_size(fit, h));
+                        }
+                        #[cfg(windows)]
+                        pet.frame_cache.clear();
                         pet.last_render = None;
                         pet.cached_floor_y = None;
                         pet.cached_wall_left = None;
@@ -2587,7 +2637,6 @@ impl ApplicationHandler for DeskpetApp {
                     }
                     pet.was_airborne = now_airborne;
                 }
-                #[cfg(not(windows))]
                 if let Some(rect) = nearest_display(&display_rects, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32)
                 {
                     (pet.state.x, pet.state.y) = clamp_to_display(rect, pet.state.x, pet.state.y, scaled_w as f32, scaled_h as f32);
@@ -2618,14 +2667,15 @@ impl ApplicationHandler for DeskpetApp {
                     squash_y_q: (sq_y * 100.0).round() as u16,
                 };
 
-                if pet.last_render == Some(render_key) {
+                let needs_render = pet.last_render != Some(render_key);
+                #[cfg(target_os = "macos")]
+                let needs_render = needs_render || pet.surface.as_ref().is_some_and(PetSurface::needs_rebind);
+                if !needs_render {
                     return;
                 }
-                #[cfg(windows)]
-                {
-                    pet.last_render = Some(render_key);
-                }
-
+                // Win32 layered presentation already moves and resizes in
+                // one compositor call. Avoid publishing an intermediate rect.
+                #[cfg(not(windows))]
                 pet.window
                     .set_outer_position(desktop_position(pos_x, pos_y));
 
@@ -2788,9 +2838,15 @@ impl ApplicationHandler for DeskpetApp {
                     } else {
                         present_buf
                     };
-                    if let Some(layered) = &mut pet.layered {
-                        layered.present(&pet.window, final_buf, pos_x, pos_y);
-                    }
+                    // A failed native presentation is never cached as a
+                    // successful frame; retry on the next redraw.
+                    pet.last_render = if pet.layered.as_mut().is_some_and(|layered|
+                        layered.present(&pet.window, final_buf, pos_x, pos_y))
+                    {
+                        Some(render_key)
+                    } else {
+                        None
+                    };
                 }
             }
             _ => {}

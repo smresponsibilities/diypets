@@ -1,5 +1,5 @@
 //! Cocoa-only premultiplied ARGB presentation. No softbuffer/XRGB conversion.
-use objc2::{class, msg_send, runtime::{AnyObject, Bool}};
+use objc2::{class, msg_send, rc::Retained, runtime::{AnyObject, Bool}};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use objc2_foundation::NSRect;
 use winit::{monitor::MonitorHandle, platform::macos::MonitorHandleExtMacOS};
@@ -66,10 +66,10 @@ pub fn monitor_rect(monitor: &MonitorHandle, work_area: bool) -> (f32, f32, f32,
     }
 }
 
-// Public CoreGraphics window-level keys (CGWindowLevel.h). The status
-// level is an overlay level, not the screen-saver or shielding level.
+// Public CoreGraphics window-level keys (CGWindowLevel.h). Overlay is
+// above the ordinary status/Dock levels but below screen-saver/shielding.
 const NORMAL_WINDOW_LEVEL_KEY: i32 = 4;
-const STATUS_WINDOW_LEVEL_KEY: i32 = 9;
+const OVERLAY_WINDOW_LEVEL_KEY: i32 = 15;
 // These borderless decorative windows have no normal window-cycle or
 // managed Mission Control role. Use an explicit, non-conflicting policy.
 const PET_COLLECTION_BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
@@ -84,11 +84,18 @@ pub fn set_topmost(window: &Window, topmost: bool) {
     unsafe {
         let native: *mut AnyObject = msg_send![view, window];
         if native.is_null() { return; }
-        let key = if topmost { STATUS_WINDOW_LEVEL_KEY } else { NORMAL_WINDOW_LEVEL_KEY };
+        let key = if topmost { OVERLAY_WINDOW_LEVEL_KEY } else { NORMAL_WINDOW_LEVEL_KEY };
         let level = CGWindowLevelForKey(key) as isize;
         let current: isize = msg_send![native, level];
         if current != level {
             let _: () = msg_send![native, setLevel: level];
+        }
+        // AppKit's default role changes with level (non-normal windows
+        // default to transient). Explicitly reapply our stationary policy
+        // after every intentional level change, before ordering the window.
+        let behavior: usize = msg_send![native, collectionBehavior];
+        if current != level || behavior != PET_COLLECTION_BEHAVIOR {
+            let _: () = msg_send![native, setCollectionBehavior: PET_COLLECTION_BEHAVIOR];
         }
     }
 }
@@ -123,6 +130,9 @@ fn rgba_bytes(pixels: &[u32]) -> Vec<u8> {
 }
 
 pub struct MacSurface {
+    // AppKit owns and redraws the view's backing layer. Keep the actual
+    // sprite on an independently retained child, never on that backing layer.
+    artwork: Retained<AnyObject>,
     window: Rc<Window>,
     pixels: Vec<u32>,
     width: u32,
@@ -136,7 +146,7 @@ impl MacSurface {
         let handle = window.window_handle().map_err(|_| ())?;
         let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return Err(()); };
         let view = handle.ns_view.as_ptr().cast::<AnyObject>();
-        unsafe {
+        let artwork = unsafe {
             let native: *mut AnyObject = msg_send![view, window];
             if native.is_null() { return Err(()); }
             let clear: *mut AnyObject = msg_send![class!(NSColor), clearColor];
@@ -152,13 +162,36 @@ impl MacSurface {
             // fullscreen-primary/none behavior before setting auxiliary.
             let _: () = msg_send![native, setCollectionBehavior: PET_COLLECTION_BEHAVIOR];
             let _: () = msg_send![view, setWantsLayer: Bool::YES];
-            let layer: *mut AnyObject = msg_send![view, layer];
-            if layer.is_null() { return Err(()); }
+            let host: *mut AnyObject = msg_send![view, layer];
+            if host.is_null() { return Err(()); }
+            let _: () = msg_send![host, setOpaque: Bool::NO];
+            let raw: *mut AnyObject = msg_send![class!(CALayer), layer];
+            let artwork = Retained::retain(raw).ok_or(())?;
+            let layer = Retained::as_ptr(&artwork).cast_mut();
             let _: () = msg_send![layer, setOpaque: Bool::NO];
             let _: () = msg_send![layer, setMagnificationFilter: kCAFilterNearest];
             let _: () = msg_send![layer, setMinificationFilter: kCAFilterNearest];
+            let bounds: NSRect = msg_send![host, bounds];
+            let _: () = msg_send![layer, setFrame: bounds];
+            let _: () = msg_send![host, addSublayer: layer];
+            artwork
+        };
+        Ok(Self { artwork, window, pixels: Vec::new(), width: 0, height: 0 })
+    }
+
+    /// Re-render even if the animation frame is cached when AppKit has
+    /// replaced the backing layer or invalidated the child's contents.
+    pub fn needs_rebind(&self) -> bool {
+        let Ok(handle) = self.window.window_handle() else { return true; };
+        let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return true; };
+        let view = handle.ns_view.as_ptr().cast::<AnyObject>();
+        let layer = Retained::as_ptr(&self.artwork).cast_mut();
+        unsafe {
+            let host: *mut AnyObject = msg_send![view, layer];
+            let parent: *mut AnyObject = msg_send![layer, superlayer];
+            let contents: *mut AnyObject = msg_send![layer, contents];
+            host.is_null() || parent != host || contents.is_null()
         }
-        Ok(Self { window, pixels: Vec::new(), width: 0, height: 0 })
     }
 
     pub fn resize(&mut self, width: NonZeroU32, height: NonZeroU32) -> Result<(), ()> {
@@ -177,6 +210,17 @@ impl MacSurface {
     pub fn buffer_mut(&mut self) -> Result<MacBuffer<'_>, ()> {
         if self.width == 0 || self.height == 0 { return Err(()); }
         Ok(MacBuffer(self))
+    }
+}
+
+impl Drop for MacSurface {
+    fn drop(&mut self) {
+        // Explicitly detach our owned child before the window is released;
+        // recreation cannot leave duplicate sprite layers on a live NSView.
+        unsafe {
+            let layer = Retained::as_ptr(&self.artwork).cast_mut();
+            let _: () = msg_send![layer, removeFromSuperlayer];
+        }
     }
 }
 
@@ -206,10 +250,18 @@ impl MacBuffer<'_> {
             let image = Cf::new(CGImageCreate(surface.width as usize, surface.height as usize,
                 8, 32, surface.width as usize * 4, colors.0, (4 << 12) | 1,
                 provider.0, ptr::null(), false, 0))?;
-            let layer: *mut AnyObject = msg_send![view, layer];
-            if layer.is_null() { return Err(()); }
+            let host: *mut AnyObject = msg_send![view, layer];
+            if host.is_null() { return Err(()); }
+            let layer = Retained::as_ptr(&surface.artwork).cast_mut();
             let _: () = msg_send![class!(CATransaction), begin];
             let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+            let parent: *mut AnyObject = msg_send![layer, superlayer];
+            if parent != host {
+                let _: () = msg_send![layer, removeFromSuperlayer];
+                let _: () = msg_send![host, addSublayer: layer];
+            }
+            let bounds: NSRect = msg_send![host, bounds];
+            let _: () = msg_send![layer, setFrame: bounds];
             let _: () = msg_send![layer, setContentsScale: surface.window.scale_factor()];
             let _: () = msg_send![layer, setContents: image.0.cast::<AnyObject>()];
             let _: () = msg_send![class!(CATransaction), commit];
@@ -220,12 +272,12 @@ impl MacBuffer<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{rgba_bytes, PET_COLLECTION_BEHAVIOR, NORMAL_WINDOW_LEVEL_KEY, STATUS_WINDOW_LEVEL_KEY};
+    use super::{rgba_bytes, PET_COLLECTION_BEHAVIOR, NORMAL_WINDOW_LEVEL_KEY, OVERLAY_WINDOW_LEVEL_KEY};
     #[test]
     fn overlay_policy_excludes_conflicting_roles() {
         assert_eq!(PET_COLLECTION_BEHAVIOR, 0x151);
         assert_eq!(PET_COLLECTION_BEHAVIOR & ((1 << 1) | (1 << 2) | (1 << 3) | (1 << 5) | (1 << 7) | (1 << 9)), 0);
-        assert_ne!(NORMAL_WINDOW_LEVEL_KEY, STATUS_WINDOW_LEVEL_KEY);
+        assert_ne!(NORMAL_WINDOW_LEVEL_KEY, OVERLAY_WINDOW_LEVEL_KEY);
     }
     #[test]
     fn preserves_alpha_and_premultiplied_channels() {

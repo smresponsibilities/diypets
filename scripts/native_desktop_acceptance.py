@@ -9,6 +9,7 @@ from native_capture_registration import registered_capture, RegistrationError
 from native_drag_target import interior_grab
 from native_transition_checks import linux_compositor_cycle, macos_transitions
 from native_opaque_artwork import opaque_artwork
+from native_backdrop import require_backdrop
 
 PETS=("highland_cow","dog","polar_bear","goat","stegosaurus")
 _x11_windows=None
@@ -189,9 +190,11 @@ def main():
         for pet in ((args.pet,) if args.pet else PETS):
             dark_base=paint("#182d49")
             dark_base.save(out/(pet+"-baseline-dark.png"))
+            require_backdrop(dark_base,(24,45,73))
             baseline=paint("#e2b06a")
             tiles=sprite_tiles(exe.parent/"assets"/pet/"deskpet.xml")
             baseline.save(out/(pet+"-baseline-light.png"))
+            require_backdrop(baseline,(226,176,106))
             settings=exe.parent/"settings.toml"
             settings.write_text(f'pet_pack = "{pet}"\npet_size = 128\nwalk_speed = 14\nclick_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\n',encoding="utf-8")
             log=open(out/(pet+"-native-app.log"),"wb")

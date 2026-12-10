@@ -27,6 +27,7 @@ jobs:
       - run: python -m pip install pillow numpy
       - run: python scripts/test_native_transactions.py
       - run: python scripts/test_native_dialog_space.py
+      - run: python scripts/test_native_backdrop.py
       - run: python scripts/test_native_ui_contract.py
       - run: python scripts/test_native_suite.py
       - run: |

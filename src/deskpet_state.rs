@@ -269,6 +269,14 @@ impl DeskpetState {
     }
 
     pub fn new(pack: DeskpetPack) -> Self {
+        Self::new_for_screen(pack, 1920.0, 1080.0)
+    }
+
+    /// Evaluate authored spawn expressions against the actual initial desktop,
+    /// not the historical 1920x1080 placeholder used by headless callers.
+    pub fn new_for_screen(pack: DeskpetPack, width: f32, height: f32) -> Self {
+        let width = if width.is_finite() && width > 0.0 { width } else { 1920.0 };
+        let height = if height.is_finite() && height > 0.0 { height } else { 1080.0 };
         let mut rng = rand::thread_rng();
         let rand_s = rng.gen_range(10.0..90.0);
 
@@ -291,9 +299,9 @@ impl DeskpetState {
             anim_end_x: 0.0,
             anim_start_y: 0.0,
             anim_end_y: 0.0,
-            screen_w: 1920.0,
-            screen_h: 1080.0,
-            area_h: 1080.0,
+            screen_w: width,
+            screen_h: height,
+            area_h: height,
             on_window: false,
             climb_enabled: true,
             current_total_steps: 1,
@@ -756,6 +764,25 @@ mod window_floor_tests {
     use super::{
         DeskpetPack, DeskpetState, DeskpetStateId, select_window_floor, window_floor_candidate,
     };
+
+    #[test]
+    fn spawn_expression_uses_actual_initial_screen() {
+        let make_pack = || {
+            let mut pack = DeskpetPack::parse(include_str!("../assets/highland_cow/deskpet.xml")).unwrap();
+            pack.spawns = vec![crate::deskpet_xml::DeskpetSpawn {
+                id: "test".into(),
+                probability: 100,
+                x: "screenW/2".into(),
+                y: "screenH/4".into(),
+                next_animation_id: "1".into(),
+            }];
+            pack
+        };
+        let pet = DeskpetState::new_for_screen(make_pack(), 1024.0, 768.0);
+        assert_eq!((pet.x, pet.y), (512.0, 192.0));
+        let fallback = DeskpetState::new_for_screen(make_pack(), f32::NAN, -1.0);
+        assert_eq!((fallback.x, fallback.y), (960.0, 270.0));
+    }
 
     #[test]
     fn near_taskbar_window_does_not_raise_floor() {

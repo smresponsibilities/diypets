@@ -22,6 +22,7 @@ from PIL import Image
 from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
 from native_file_dialog import exercise, native_close, paste_text
+from native_backdrop import establish_backdrop
 from native_ui_layout import layout_case
 from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
@@ -455,7 +456,8 @@ def custom_playback(installed,built,out,report,suffix):
             def shot():
                 im=screen.grab(screen.monitors[1])
                 return Image.frombytes("RGB",im.size,im.rgb)
-            baseline=shot()
+            baseline=establish_backdrop(root, shot, (226,176,106),
+                out/"custom-pet-backdrop-failure.png", windows=sys.platform=="win32")
             baseline.save(out/"custom-pet-baseline.png")
             log=(out/"custom-runner.log").open("wb")
             proc=subprocess.Popen([str(exe)],cwd=installed,stdout=log,stderr=subprocess.STDOUT)
