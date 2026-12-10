@@ -1,0 +1,51 @@
+name: DIYPets product website checks
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'scripts/test-product-website.mjs'
+      - '.github/workflows/product-website.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.51.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Serve website and exercise browser interactions
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory docs > /tmp/diypets-site.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          node scripts/test-product-website.mjs
+      - name: Verify latest public download asset names
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const res=await fetch('https://api.github.com/repos/smresponsibilities/diypets/releases/latest',{headers:{'User-Agent':'diypets-website-ci'}});
+          assert.ok(res.ok,'release API status '+res.status);
+          const release=await res.json();
+          const names=new Set(release.assets.map(a=>a.name));
+          for(const name of ['diypets-x86_64-pc-windows-msvc.zip','diypets-aarch64-apple-darwin.tar.gz','diypets-x86_64-unknown-linux-gnu.tar.gz']) assert.ok(names.has(name),name);
+          console.log(release.tag_name, [...names].join(', '));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diypets-website-${{ matrix.browser }}
+          path: website-evidence/
+          if-no-files-found: warn
