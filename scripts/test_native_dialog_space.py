@@ -56,4 +56,40 @@ class Tests(unittest.TestCase):
             self.assertGreaterEqual(c.t,1.2)
 
 
+    def test_deadline_and_freshness(self):
+        for expected in ('home', 'away'):
+            c = Clock()
+            calls = 0
+            def late():
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    c.sleep(20)
+                return expected
+            self.assertFalse(stable_state(late, expected, timeout=4, clock=c.now, sleep=c.sleep))
+            c = Clock()
+            def stalled():
+                c.sleep(1)
+                return expected
+            self.assertFalse(stable_state(stalled, expected, timeout=5, clock=c.now, sleep=c.sleep))
+            c = Clock()
+            def slow_scheduler(delta):
+                c.sleep(delta + 1)
+            self.assertFalse(stable_state(lambda: expected, expected, timeout=5, clock=c.now, sleep=slow_scheduler))
+            c = Clock()
+            def recover():
+                if c.t < .1:
+                    c.sleep(2)
+                return expected
+            self.assertTrue(stable_state(recover, expected, timeout=8, clock=c.now, sleep=c.sleep))
+            self.assertGreaterEqual(c.t, 3.35)
+            c = Clock()
+            self.assertFalse(stable_state(lambda: expected, expected, timeout=.5, dwell=.7, clock=c.now, sleep=c.sleep))
+
+    def test_invalid_timing(self):
+        for timeout, dwell in ((0, 1), (1, 0), (-1, 1), (1, -1)):
+            with self.assertRaises(ValueError):
+                stable_state(lambda: 'home', 'home', timeout=timeout, dwell=dwell)
+
+
 if __name__=='__main__': unittest.main()
