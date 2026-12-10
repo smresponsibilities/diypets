@@ -61,6 +61,10 @@ def linux_compositor_cycle(proc, native_bounds, title, capture, verify_visible, 
 def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, verify_onscreen, out):
     """Use actual WindowServer transitions; do not call simulated gestures hardware tests."""
     import tkinter as tk
+    import json
+    import Quartz as Q
+    from PIL import Image
+    from native_space_state import classify_space, stable_state
     from AppKit import NSWorkspace, NSRunningApplication, NSApplicationActivateIgnoringOtherApps
     import numpy as np
     import ApplicationServices as AX
@@ -167,25 +171,74 @@ def macos_transitions(root, gui, proc, capture, screenshot, verify_visible, veri
         # New Space provisioning is confined to this disposable hosted desktop.
         add_desktop()
         wait_for(witness_visible,"witness did not return from Space provisioning")
+        # Capture the witness identity and original screen position once.
+        # A transient pixel miss during a cancelled swipe is not a Space change.
+        def window_ids(options):
+            windows=Q.CGWindowListCopyWindowInfo(options,Q.kCGNullWindowID)
+            assert windows is not None,"WindowServer window list unavailable"
+            return {int(w["kCGWindowNumber"]) for w in windows if w.get("kCGWindowOwnerPID")==os.getpid()
+                    and w.get("kCGWindowName")=="DIYPets transition witness"}
+        ids=window_ids(Q.kCGWindowListOptionOnScreenOnly)
+        assert len(ids)==1,"cannot identify unique original Space witness"
+        witness_id=next(iter(ids))
+        im=screenshot()
+        center=(round((witness.winfo_rootx()+witness.winfo_width()/2)*im.width/gui.size()[0]),
+                round((witness.winfo_rooty()+witness.winfo_height()/2)*im.height/gui.size()[1]))
+        trace=[]
+        def membership():
+            return witness_id in window_ids(Q.kCGWindowListOptionOnScreenOnly)
+        def observe():
+            root.update()
+            before=membership()
+            image=screenshot()
+            after=membership()
+            exists=witness_id in window_ids(Q.kCGWindowListOptionAll)
+            state=classify_space(image,center,before,after,exists)
+            trace.append({"time":time.monotonic(),"before":before,"after":after,"exists":exists,"state":state})
+            return state
+        def persist():
+            (out/"macos-space-observations.json").write_text(json.dumps(trace,indent=2))
         direction=None
-        for candidate in ("space-right","space-left"):
-            swipe(candidate)
-            deadline=time.monotonic()+4
-            while time.monotonic()<deadline:
-                if not witness_visible():
-                    direction=candidate
-                    break
-                time.sleep(.2)
-            if direction:
-                break
-        if direction is None:
-            raise AssertionError("no actual Spaces transition after synthetic swipe")
+        repeats=int(os.environ.get("DIYPETS_TEST_SPACE_REPEATS","1"))
+        assert 1<=repeats<=10,"invalid Space repeat count"
+        cycles=[]
         try:
-            verify_onscreen("macos-synthetic-space-away")
+            for i in range(1,repeats+1):
+                assert stable_state(observe,"home"),"original witness not stably visible before swipe"
+                if direction is None:
+                    for candidate in ("space-right","space-left"):
+                        swipe(candidate)
+                        if stable_state(observe,"away",timeout=6):
+                            direction=candidate
+                            break
+                        assert stable_state(observe,"home"),"ambiguous Space transition; refusing another swipe"
+                    assert direction is not None,"no stable actual Spaces transition after synthetic swipe"
+                else:
+                    swipe(direction)
+                    assert stable_state(observe,"away"),"repeat swipe did not reach another Space"
+                suffix="" if i==1 else f"-{i:02}"
+                away_label="macos-synthetic-space-away"+suffix
+                home_label="macos-synthetic-space-recovered"+suffix
+                try:
+                    verify_onscreen(away_label)
+                    # Reject screenshots where the supposedly absent witness
+                    # was actually present, including the historical failure.
+                    with Image.open(out/(away_label+".png")) as image:
+                        assert classify_space(image,center,False,False,True)=="away","away artwork captured the original witness"
+                    assert stable_state(observe,"away"),"Space changed while verifying away artwork"
+                finally:
+                    swipe("space-left" if direction=="space-right" else "space-right")
+                assert stable_state(observe,"home"),"witness did not stably return to original Space"
+                verify_visible(home_label)
+                with Image.open(out/(home_label+".png")) as image:
+                    assert classify_space(image,center,True,True,True)=="home","return screenshot missing original witness"
+                cycles.append({"trial":i,"direction":direction,"away":away_label+".png","home":home_label+".png","status":"passed"})
+                (out/"macos-space-cycles.json").write_text(json.dumps(cycles,indent=2))
         finally:
-            swipe("space-left" if direction=="space-right" else "space-right")
-        wait_for(witness_visible,"witness did not return to original Space")
-        verify_visible("macos-synthetic-space-recovered")
+            persist()
+            if len(cycles)!=repeats:
+                screenshot().save(out/"macos-space-failure.png")
+        results["space_cycles"]=cycles
         results["synthetic_spaces_switch"]="passed"
 
         # Confirm the real witness moves out of the way and the pet stays visible.
