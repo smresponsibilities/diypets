@@ -1,7 +1,7 @@
 import unittest
 from pathlib import PurePosixPath
 from PIL import Image
-from native_readiness import stable_ready, selected_exact, StartupPaint
+from native_readiness import stable_ready, selected_exact, StartupPaint, unique_mac_action
 
 
 class Clock:
@@ -33,6 +33,37 @@ class Tests(unittest.TestCase):
             return 'panel'
         with self.assertRaises(AssertionError):
             stable_ready(read, timeout=3, clock=c.now, sleep=c.sleep)
+
+    def test_slow_ax_samples(self):
+        c = Clock()
+        def read():
+            c.sleep(.7)
+            return 'owned-cancel'
+        self.assertEqual(stable_ready(read, timeout=6, max_gap=3., clock=c.now, sleep=c.sleep), 'owned-cancel')
+        self.assertGreaterEqual(c.t, 1.52)
+
+    def test_stalled_ax_samples(self):
+        c = Clock()
+        def read():
+            c.sleep(3.1)
+            return 'owned-cancel'
+        with self.assertRaises(AssertionError):
+            stable_ready(read, timeout=12, max_gap=3., clock=c.now, sleep=c.sleep)
+
+    def test_mac_button_identity(self):
+        controls = {
+            1: {'AXRole':'AXButton','AXTitle':'Cancel','AXEnabled':True},
+            2: {'AXRole':'AXButton','AXTitle':'Open','AXEnabled':False},
+            3: {'AXRole':'AXButton','AXTitle':'Cancel','AXEnabled':False},
+            4: {'AXRole':'AXButton','AXTitle':'Cancel','AXEnabled':True},
+            5: {'AXRole':'AXStaticText','AXTitle':'Cancel','AXEnabled':True},
+        }
+        value = lambda item, key: controls[item].get(key)
+        self.assertEqual(unique_mac_action([1,2,3,5],value,{'cancel'}),1)
+        self.assertEqual(unique_mac_action([1,1,2],value,{'cancel'}),1)
+        self.assertIsNone(unique_mac_action([1,4],value,{'cancel'}))
+        self.assertIsNone(unique_mac_action([2],value,{'open'}))
+        self.assertIsNone(unique_mac_action([3,5],value,{'cancel'}))
 
     def test_selection(self):
         p = PurePosixPath('/tmp/native import with spaces.png')

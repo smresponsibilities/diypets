@@ -5,9 +5,9 @@ from urllib.parse import urlparse, unquote
 from PIL import ImageChops
 
 
-def stable_ready(read, timeout=12, dwell=.65, clock=time.monotonic, sleep=time.sleep):
+def stable_ready(read, timeout=12, dwell=.65, clock=time.monotonic, sleep=time.sleep, max_gap=.5):
     """Require uninterrupted readiness and fresh observations before input."""
-    if timeout <= dwell or dwell <= 0:
+    if timeout <= dwell or dwell <= 0 or max_gap <= 0:
         raise ValueError('invalid readiness timing')
     deadline = clock() + timeout
     since = None
@@ -19,7 +19,7 @@ def stable_ready(read, timeout=12, dwell=.65, clock=time.monotonic, sleep=time.s
             break
         if not value:
             since = None
-        elif since is None or value != previous or now - last > .5:
+        elif since is None or value != previous or now - last > max_gap:
             since = now
         elif now - since >= dwell:
             return value
@@ -27,6 +27,18 @@ def stable_ready(read, timeout=12, dwell=.65, clock=time.monotonic, sleep=time.s
         last = now
         sleep(.12)
     raise AssertionError('native panel did not become stably ready')
+
+
+def unique_mac_action(items, value, labels):
+    """Resolve an enabled native button, deduplicating identical AX objects."""
+    matches = []
+    for item in items:
+        if value(item, "AXRole") != "AXButton":
+            continue
+        label = str(value(item, "AXTitle") or "").casefold()
+        if label in labels and value(item, "AXEnabled") and item not in matches:
+            matches.append(item)
+    return matches[0] if len(matches) == 1 else None
 
 
 def selected_exact(records, path):

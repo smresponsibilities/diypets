@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from native_readiness import stable_ready, selected_exact
+from native_readiness import stable_ready, selected_exact, unique_mac_action
 
 
 def active_dialog(pid,title):
@@ -111,26 +111,37 @@ def mac_controls(pid):
     return AX,value,controls
 
 
-def mac_panel_ready(pid,title):
-    """Require the foreground picker and actual native buttons, not an AX role alone."""
-    from AppKit import NSWorkspace
-    front=NSWorkspace.sharedWorkspace().frontmostApplication()
-    if front is None or front.processIdentifier()!=pid or not active_dialog(pid,title):
+def mac_panel_ready(pid,title,observed):
+    """Use the owned focused AX dialog and its actual enabled Cancel control.
+
+    NSWorkspace activation and the entire changing browser subtree are not
+    reliable panel identifiers for an unbundled hosted executable. An Open
+    button is legitimately disabled before a file is chosen.
+    """
+    started=time.monotonic()
+    owned=active_dialog(pid,title)
+    observed.clear()
+    observed["owned_focused_dialog"]=owned
+    if not owned:
         return None
     AX,value,items=mac_controls(pid)
-    if not items:
-        return None
-    buttons=[str(value(item,"AXTitle") or "").casefold() for item in items
-             if value(item,"AXRole")=="AXButton" and value(item,"AXEnabled")]
-    if buttons.count("cancel")!=1:
-        return None
-    # Open can be disabled until a file is selected; require the button's
-    # existence, not its enabled state. Never send keys to the main app.
-    actions=[str(value(item,"AXTitle") or "").casefold() for item in items
-             if value(item,"AXRole")=="AXButton"]
-    if actions.count("open")+actions.count("save")!=1:
-        return None
-    return (pid,title,tuple(sorted(actions)),str(value(items[0],"AXTitle") or ""))
+    cancel=unique_mac_action(items,value,{"cancel"})
+    observed["control_count"]=len(items)
+    observed["buttons"]=[(str(value(item,"AXTitle") or ""),bool(value(item,"AXEnabled")))
+                          for item in items if value(item,"AXRole")=="AXButton"]
+    observed["unique_enabled_cancel"]=cancel is not None
+    observed["sample_seconds"]=round(time.monotonic()-started,3)
+    return (pid,title,"cancel-ready") if cancel is not None else None
+
+
+def wait_mac_panel(pid,title):
+    observed={}
+    try:
+        # AX traversals are synchronous cross-process calls. Permit slower
+        # observations but still require fresh repeated matching samples.
+        stable_ready(lambda:mac_panel_ready(pid,title,observed),timeout=25,max_gap=3.)
+    except AssertionError as exc:
+        raise AssertionError(f"{title}: {exc}; AX observations: {observed}") from exc
 
 
 def mac_selected_path(pid,path):
@@ -270,12 +281,8 @@ def native_button(pid,title,labels,gui):
         def find():
             if not active_dialog(pid,title):return None
             AX,value,items=mac_controls(pid)
-            matches=[]
-            for item in items:
-                label=value(item,"AXTitle")
-                if value(item,"AXRole")=="AXButton" and isinstance(label,str) and label.casefold() in labels and value(item,"AXEnabled"):
-                    matches.append(item)
-            return (AX,matches[0]) if len(matches)==1 else None
+            item=unique_mac_action(items,value,labels)
+            return (AX,item) if item is not None else None
         AX,item=wait(find,f"native Mac button not ready: {labels}",timeout=10)
         assert AX.AXUIElementPerformAction(item,"AXPress")==0,"native Mac button failed"
         return
@@ -317,7 +324,7 @@ def exercise(app,key,title,gui,path=None,save=False):
     wait(lambda:event("open"),f"{title}: file picker was not invoked")
     wait(lambda:active_dialog(app.proc.pid,title),f"{title}: native file picker never became active")
     if sys.platform=="darwin":
-        stable_ready(lambda:mac_panel_ready(app.proc.pid,title))
+        wait_mac_panel(app.proc.pid,title)
     with mss.MSS() as screen:
         im=screen.grab(screen.monitors[1])
         Image.frombytes("RGB",im.size,im.rgb).save(app.out/(app.prefix+"-"+key.replace(":","-")+"-dialog.png"))
@@ -345,7 +352,7 @@ def exercise(app,key,title,gui,path=None,save=False):
                     gui.hotkey("command","shift","g")
                     if mac_field(app.proc.pid,str(path),"folder",selected_path=path):
                         gui.press("enter")
-                stable_ready(lambda:mac_panel_ready(app.proc.pid,title))
+                wait_mac_panel(app.proc.pid,title)
                 native_button(app.proc.pid,title,{"open"},gui)
         elif sys.platform=="win32":
             gui.hotkey("alt","n")
