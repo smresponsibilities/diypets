@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync,rmSync,symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {archives,names,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
+const hash="a".repeat(64),metadata={"tagName":"v0.4.4","isDraft":true,"isPrerelease":false,"assets":[{"name":"diypets-aarch64-apple-darwin.tar.gz","size":5},{"name":"diypets-aarch64-apple-darwin.tar.gz.sha256","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip.sha256","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","size":5},{"name":"diypets.skill","size":5}]};
+const fixtures=[
+["exact names",false,()=>checkAssetNames(names,names)],
+["missing",true,()=>checkAssetNames(names.slice(1),names)],
+["extra",true,()=>checkAssetNames([...names,"extra"],names)],
+["duplicate",true,()=>checkAssetNames([...names.slice(1),names[1]],names)],
+["traversal name",true,()=>checkAssetNames([...names.slice(1),"../"+names[0]],names)],
+["sha LF",false,()=>{if(parseChecksum(hash+"  "+archives[0]+"\n",archives[0])!==hash)throw Error("wrong hash")}],
+["sha CRLF",false,()=>parseChecksum(hash.toUpperCase()+" *"+archives[0]+"\r\n",archives[0])],
+["wrong archive",true,()=>parseChecksum(hash+"  "+archives[1]+"\n",archives[0])],
+["path traversal",true,()=>parseChecksum(hash+"  ../"+archives[0],archives[0])],
+["extra checksum entry",true,()=>parseChecksum(hash+"  "+archives[0]+"\n"+hash+"  other\n",archives[0])],
+["invalid hex",true,()=>parseChecksum("z".repeat(64)+"  "+archives[0],archives[0])],
+["matching digest",false,()=>checkDigest(hash,hash,archives[0])],
+["corrupt archive",true,()=>checkDigest(hash,"b".repeat(64),archives[0])],
+["crate absent",false,()=>verifyCrateAbsence(404)],
+["registry 200",true,()=>verifyCrateAbsence(200)],
+["registry 401",true,()=>verifyCrateAbsence(401)],
+["registry 403",true,()=>verifyCrateAbsence(403)],
+["registry 429",true,()=>verifyCrateAbsence(429)],
+["registry 500",true,()=>verifyCrateAbsence(500)],
+["registry 503",true,()=>verifyCrateAbsence(503)],
+["draft correct",false,()=>verifyReleaseMetadata(metadata,"v0.4.4",true)],
+["published collision",true,()=>verifyReleaseMetadata({...metadata,isDraft:false},"v0.4.4",true)],
+["published recovery",false,()=>verifyReleaseMetadata({...metadata,isDraft:false},"v0.4.4",false)],
+["wrong tag",true,()=>verifyReleaseMetadata({...metadata,tagName:"v0.4.3"},"v0.4.4",true)],
+["prerelease",true,()=>verifyReleaseMetadata({...metadata,isPrerelease:true},"v0.4.4",true)],
+["empty upload",true,()=>verifyReleaseMetadata({...metadata,assets:metadata.assets.map((a,i)=>i===0?{...a,size:0}:a)},"v0.4.4",true)]
+];
+for(const [name,fail,fn] of fixtures){if(fail)assert.throws(fn,undefined,name);else assert.doesNotThrow(fn,name)}
+const retries=[["retry transient",[503,502,200],200,3],["no retry auth",[403,200],403,1],["retry 429",[429,404],404,2],["exhaustion",[503,503,503,503,200],503,4],["network retry",["error",200],200,2],["network exhausted",["error","error","error","error"],"error",4]];
+for(const [name,statuses,expected,calls] of retries){let n=0,result;try{result=(await readWithRetry(async()=>{const v=statuses[n++];if(v==="error")throw Error("network");return {status:v}},{sleep:async()=>{}})).status}catch{result="error"}assert.equal(result,expected,name);assert.equal(n,calls,name)}
+const root=mkdtempSync(join(tmpdir(),"diypets-release-test-"));
+try{
+ const a=join(root,"local"),b=join(root,"remote");mkdirSync(a);mkdirSync(join(a,"dist"));mkdirSync(b);
+ const put=(name,body)=>{writeFileSync(join(a,name==="diypets.skill"?"dist/"+name:name),body);writeFileSync(join(b,name),body)};
+ for(const name of archives){const body=Buffer.from("fixture "+name);put(name,body);put(name+".sha256",createHash("sha256").update(body).digest("hex")+"  "+name+"\n")}
+ put("diypets.skill","fixture skill");
+ const original=verifyLocalAssets(a);
+ compareAssetSets(original,verifyLocalAssets(b,true));
+ writeFileSync(join(b,"diypets.skill"),"changed skill");
+ assert.throws(()=>compareAssetSets(original,verifyLocalAssets(b,true)));
+ writeFileSync(join(b,"diypets.skill"),"fixture skill");
+ writeFileSync(join(a,"extra"),"unexpected");
+ assert.throws(()=>verifyLocalAssets(a));unlinkSync(join(a,"extra"));
+ const archive=join(a,archives[0]);const body=readFileSync(archive);
+ writeFileSync(archive,"corrupt");assert.throws(()=>verifyLocalAssets(a));
+ writeFileSync(archive,body);
+ unlinkSync(archive);assert.throws(()=>verifyLocalAssets(a));
+ symlinkSync(join(b,archives[0]),archive);assert.throws(()=>verifyLocalAssets(a));
+ unlinkSync(archive);writeFileSync(archive,body);
+ compareAssetSets(original,verifyLocalAssets(a));
+}finally{rmSync(root,{recursive:true,force:true})}
+console.log(fixtures.length+retries.length+" release decision fixtures and 7 on-disk scenarios passed");

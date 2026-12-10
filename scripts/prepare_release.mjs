@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {readWithRetry} from "./release_checks.mjs";
 
 export function checkVersion(tag,manifest,lock,changes){
   if(!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag))throw Error("Enter a stable vX.Y.Z tag");
@@ -66,7 +67,7 @@ async function main(){
   if(event!=="workflow_dispatch"||repo!=="smresponsibilities/diypets"||!api||!token||!output||!tmp)throw Error("Not an authorized repository dispatch");
   const notes=checkVersion(tag,readFileSync("Cargo.toml","utf8"),readFileSync("Cargo.lock","utf8"),readFileSync("CHANGELOG.md","utf8"));
   async function get(path,allowMissing=false){
-    const r=await fetch(api+"/repos/"+repo+path,{headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
+    const r=await readWithRetry(()=>fetch(api+"/repos/"+repo+path,{headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(20000)}),{sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))});
     if(allowMissing&&r.status===404)return null;
     if(!r.ok)throw Error("GitHub API "+r.status+" for "+path);
     return r.json();

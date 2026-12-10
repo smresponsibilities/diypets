@@ -49,6 +49,11 @@ jobs:
           DRAFT_TAG: ${{ inputs.draft_tag }}
           WAIT_FOR_CI: "true"
         run: node scripts/prepare_release.mjs
+      - name: Confirm crate version is not published before native builds
+        if: inputs.publish_all
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: node scripts/release_checks.mjs crate-absent "$TAG"
   build:
     needs: release-preflight
     if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui') }}
@@ -317,7 +322,8 @@ jobs:
             dist/diypets.skill
           if-no-files-found: error
   cargo-package-dry-run:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui'
+    needs: release-preflight
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -349,21 +355,13 @@ jobs:
           pattern: verified-package-*
           merge-multiple: true
           path: verified
-      - name: Verify complete set of tested packages
-        shell: bash
-        run: |
-          cd verified
-          for name in diypets-x86_64-pc-windows-msvc.zip diypets-aarch64-apple-darwin.tar.gz diypets-x86_64-unknown-linux-gnu.tar.gz; do
-            test -s "$name" && test -s "$name.sha256"
-            sha256sum -c "$name.sha256"
-          done
-          test -s dist/diypets.skill
       - uses: actions/checkout@v4
-        if: github.event_name == 'workflow_dispatch'
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           path: release-source
+      - name: Verify complete exact archive set and SHA-256
+        run: node release-source/scripts/release_checks.mjs local verified
       - name: Recheck release eligibility immediately before mutation
         id: final-check
         if: github.event_name == 'workflow_dispatch'
@@ -392,7 +390,8 @@ jobs:
             verified/diypets-aarch64-apple-darwin.tar.gz verified/diypets-aarch64-apple-darwin.tar.gz.sha256 \
             verified/diypets-x86_64-unknown-linux-gnu.tar.gz verified/diypets-x86_64-unknown-linux-gnu.tar.gz.sha256 \
             verified/dist/diypets.skill
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets | jq -e '.isDraft and (.assets | length == 7) and all(.assets[]; .size > 0)' >/dev/null
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
+          node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
           printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload exact tested assets to a draft, never publish automatically
         if: github.event_name == 'push'
@@ -447,30 +446,21 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           set -euo pipefail
-          expected='["diypets-aarch64-apple-darwin.tar.gz","diypets-aarch64-apple-darwin.tar.gz.sha256","diypets-x86_64-pc-windows-msvc.zip","diypets-x86_64-pc-windows-msvc.zip.sha256","diypets-x86_64-unknown-linux-gnu.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","diypets.skill"]'
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets | jq -e --arg tag "$TAG" --argjson expected "$expected" '.tagName == $tag and (.isPrerelease | not) and ([.assets[].name] | sort) == ($expected | sort) and all(.assets[]; .size > 0)' >/dev/null
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/publish-release.json"
+          node scripts/release_checks.mjs metadata "$RUNNER_TEMP/publish-release.json" "$TAG" stable
           dest="$(mktemp -d)"
+          trap 'rm -rf "$dest" verified' EXIT
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
-          for name in diypets-x86_64-pc-windows-msvc.zip diypets-aarch64-apple-darwin.tar.gz diypets-x86_64-unknown-linux-gnu.tar.gz; do
-            cmp "verified/$name" "$dest/$name"
-            cmp "verified/$name.sha256" "$dest/$name.sha256"
-            (cd "$dest" && sha256sum -c "$name.sha256")
-          done
-          cmp verified/dist/diypets.skill "$dest/diypets.skill"
-          rm -rf "$dest" verified
+          node scripts/release_checks.mjs compare verified "$dest"
       - name: Reject an already published crate version
         env:
           TAG: ${{ inputs.draft_tag }}
+        run: node scripts/release_checks.mjs crate-absent "$TAG"
+      - name: Verify the real Cargo package (no publication)
         run: |
           set -euo pipefail
-          version="${TAG#v}"
-          status="$(curl --silent --show-error --retry 2 --max-time 30 --output "$RUNNER_TEMP/crate-version.json" --write-out '%{http_code}' --user-agent 'DIYPets release CI (https://github.com/smresponsibilities/diypets)' "https://crates.io/api/v1/crates/diypets/$version")"
-          if [[ "$status" != 404 ]]; then
-            echo "Crate version already exists or registry could not be verified (HTTP $status); inspect before retry" >&2
-            exit 1
-          fi
-      - name: Verify the real Cargo package (no publication)
-        run: cargo publish --locked --dry-run
+          test -z "$(git status --porcelain)"
+          cargo publish --locked --dry-run
       - name: Recheck current main, CI and release immediately before publication
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
