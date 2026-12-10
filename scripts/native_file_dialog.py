@@ -44,39 +44,11 @@ def active_dialog(pid,title):
         return False
     from Xlib import Xatom
     from Xlib.display import Display
+    from Xlib.error import BadWindow
+    from native_linux_dialog import active_x11_dialog
     d=Display()
     try:
-        root=d.screen().root
-        active=root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"),Xatom.WINDOW)
-        if not active or not len(active.value):return False
-        win=d.create_resource_object("window",int(active.value[0]))
-        name=win.get_full_property(d.intern_atom("_NET_WM_NAME"),d.intern_atom("UTF8_STRING"))
-        label=name.value if name else win.get_wm_name()
-        if isinstance(label,bytes):label=label.decode(errors="replace")
-        # RFD's Zenity fallback can ignore set_title (observed CI title:
-        # "zenity"). Require an active mapped window and process ancestry.
-        if win.get_attributes().map_state != 2:
-            return False
-        owner=win.get_full_property(d.intern_atom("_NET_WM_PID"),Xatom.CARDINAL)
-        if not owner or not len(owner.value):
-            return False
-        p=int(owner.value[0])
-        if p==pid:
-            return isinstance(label,str) and title in label
-        try:
-            command=Path(f"/proc/{p}/comm").read_text().strip()
-            if command not in ("zenity","kdialog"):
-                return False
-            for _ in range(16):
-                stat=Path(f"/proc/{p}/stat").read_text()
-                p=int(stat.rsplit(")",1)[1].split()[1])
-                if p==pid:
-                    return True
-                if p<=1:
-                    break
-        except (OSError,ValueError,IndexError):
-            return False
-        return False
+        return active_x11_dialog(d,pid,title,Xatom.WINDOW,Xatom.CARDINAL,BadWindow)
     finally:
         d.close()
 

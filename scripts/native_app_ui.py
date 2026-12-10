@@ -44,7 +44,7 @@ class App:
         self.report=report
         self.log=(out/(exe.stem+".log")).open("wb")
         env=dict(os.environ,DIYPETS_UI_TEST_DIR=str(out))
-        self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT)
+        self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=sys.platform.startswith('linux'))
         self.path=out/(str(self.proc.pid)+".json")
         self.prefix=exe.stem
         self.fixtures=out/"fixtures"
@@ -184,13 +184,17 @@ class App:
         self.wait(lambda s:s["state"]["tab"]==value,"tab did not change to "+value)
         self.capture("tab-"+key)
     def close(self):
-        # Terminate only the owned process, not other apps. Clean Quit/close
-        # confirmation is a separate outstanding acceptance scenario.
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=5)
-        self.log.close()
+        try:
+            if sys.platform.startswith("linux"):
+                from native_linux_dialog import stop_owned_linux_group
+                stop_owned_linux_group(self.proc)
+            else:
+                if self.proc.poll() is None:
+                    self.proc.terminate()
+                    try:self.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=5)
+        finally:
+            self.log.close()
 
 
 def persisted(path,key,expected):

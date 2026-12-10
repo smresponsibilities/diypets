@@ -237,6 +237,7 @@ jobs:
           python scripts/native_visual_oracle.py
           python scripts/test_native_capture_registration.py
           python scripts/test_native_readiness.py
+          python scripts/test_native_linux_dialog.py
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
           python scripts/test_native_backdrop.py

@@ -30,6 +30,7 @@ jobs:
       - run: python scripts/test_native_transactions.py
       - run: python scripts/test_native_dialog_space.py
       - run: python scripts/test_native_readiness.py
+      - run: python scripts/test_native_linux_dialog.py
       - run: python scripts/test_native_backdrop.py
       - run: python scripts/test_native_ui_contract.py
       - run: python scripts/test_native_suite.py
