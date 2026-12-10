@@ -33,10 +33,12 @@ jobs:
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           node scripts/test-product-website.mjs
       - name: Verify latest public download asset names
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          const res=await fetch('https://api.github.com/repos/smresponsibilities/diypets/releases/latest',{headers:{'User-Agent':'diypets-website-ci'}});
+          const res=await fetch('https://api.github.com/repos/smresponsibilities/diypets/releases/latest',{headers:{'User-Agent':'diypets-website-ci','Authorization':'Bearer '+process.env.GH_TOKEN}});
           assert.ok(res.ok,'release API status '+res.status);
           const release=await res.json();
           const names=new Set(release.assets.map(a=>a.name));
