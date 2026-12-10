@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync,rmSync,symli
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
-import {archives,names,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
+import {archives,names,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,requireUnpublishedCrate,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
 const hash="a".repeat(64),metadata={"tagName":"v0.4.4","isDraft":true,"isPrerelease":false,"assets":[{"name":"diypets-aarch64-apple-darwin.tar.gz","size":5},{"name":"diypets-aarch64-apple-darwin.tar.gz.sha256","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip.sha256","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","size":5},{"name":"diypets.skill","size":5}]};
 const fixtures=[
 ["exact names",false,()=>checkAssetNames(names,names)],
@@ -58,3 +58,7 @@ try{
  compareAssetSets(original,verifyLocalAssets(a));
 }finally{rmSync(root,{recursive:true,force:true})}
 console.log(fixtures.length+retries.length+" release decision fixtures and 7 on-disk scenarios passed");
+
+const registryCases=[["v0.4.4",404,false],["v10.20.30",404,false],["v0.4.4",200,true],["v0.4.4",403,true],["v0.04.4",404,true],["0.4.4",404,true],["v0.4.4-rc1",404,true],["v0.4.4;echo",404,true]];
+for(const [tag,status,fail] of registryCases){let calls=0;const execute=()=>requireUnpublishedCrate(tag,{read:async(url)=>{calls++;assert.equal(url,"https://crates.io/api/v1/crates/diypets/"+tag.slice(1));return {status}},sleep:async()=>{}});if(fail)await assert.rejects(execute);else await assert.doesNotReject(execute);assert.equal(calls,["v0.4.4","v10.20.30"].includes(tag)?1:0)}
+console.log(registryCases.length+" registry URL and tag fixtures passed");

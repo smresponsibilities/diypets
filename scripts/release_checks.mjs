@@ -60,10 +60,10 @@ export function compareAssetSets(local,remote){
  checkAssetNames(Object.keys(local),names);checkAssetNames(Object.keys(remote),names);
  for(const name of names)checkDigest(local[name],remote[name],name);
 }
-export async function requireUnpublishedCrate(tag){
- if(!/^v(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)$/.test(tag))throw Error("Invalid stable tag");
+export async function requireUnpublishedCrate(tag,{read=(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(20000)}),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ if(!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag))throw Error("Invalid stable tag");
  const url="https://crates.io/api/v1/crates/diypets/"+tag.slice(1);
- const r=await readWithRetry(()=>fetch(url,{headers:{"User-Agent":"DIYPets release CI (https://github.com/smresponsibilities/diypets)"},signal:AbortSignal.timeout(20000)}),{sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))});
+ const r=await readWithRetry(()=>read(url,{headers:{"User-Agent":"DIYPets release CI (https://github.com/smresponsibilities/diypets)"}}),{sleep});
  verifyCrateAbsence(r.status);
 }
 async function main(){
