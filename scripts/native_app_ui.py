@@ -26,6 +26,7 @@ from native_backdrop import establish_backdrop
 from native_ui_layout import layout_case
 from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
+from native_readiness import StartupPaint
 
 gui.FAILSAFE=False
 gui.PAUSE=.08
@@ -461,18 +462,24 @@ def custom_playback(installed,built,out,report,suffix):
             baseline.save(out/"custom-pet-baseline.png")
             log=(out/"custom-runner.log").open("wb")
             proc=subprocess.Popen([str(exe)],cwd=installed,stdout=log,stderr=subprocess.STDOUT)
-            if sys.platform.startswith("linux"):
-                root.lower();root.update()
-            time.sleep(.5)
             title="diypets - ci_native_pet"
             deadline=time.monotonic()+25
+            paint=StartupPaint(time.monotonic())
             samples=[]
+            mapped=False
             while time.monotonic()<deadline and len(samples)<8:
                 root.update()
-                if sys.platform.startswith("linux"):root.lower();root.update()
                 assert proc.poll() is None,"custom runner exited"
                 try:
                     a=native_window(proc.pid,title)
+                    if not mapped:
+                        # Match the built-in acceptance route: lower the
+                        # backdrop after the actual pet window is mapped.
+                        if sys.platform.startswith("linux"):
+                            root.lower();root.update()
+                        mapped=True
+                        time.sleep(.15)
+                        continue
                     im=shot()
                     b=native_window(proc.pid,title)
                 except AssertionError:
@@ -480,7 +487,13 @@ def custom_playback(installed,built,out,report,suffix):
                 def scaled(r):
                     return tuple(round(v*f) for v,f in zip(r,(im.width/sw,im.height/sh,im.width/sw,im.height/sh)))
                 try:
+                    if paint.pending(baseline,im,time.monotonic()):
+                        if paint.blank_frames==1:
+                            im.save(out/"custom-pet-first-paint-pending.png")
+                        time.sleep(.12)
+                        continue
                     rect,stats,art=registered_capture(baseline,im,scaled(a),scaled(b),tiles)
+                    paint.verified()
                 except RegistrationError:
                     time.sleep(.1);continue
                 except AssertionError:
@@ -490,6 +503,7 @@ def custom_playback(installed,built,out,report,suffix):
                 im.save(out/f"custom-pet-{len(samples):02}.png")
                 time.sleep(.18)
             assert len(samples)==8,"custom artwork not captured eight times"
+            report["custom_playback_startup"]={"blank_frames":paint.blank_frames,"verified_first_paint":paint.ready}
             assert len({tuple(x["rect"][:2]) for x in samples})>1,"custom pet did not move"
             report["cases"].append({"app":"diypets","case":"custom-export-playback","status":"passed","samples":samples,"sha256":sha(exe)})
     finally:

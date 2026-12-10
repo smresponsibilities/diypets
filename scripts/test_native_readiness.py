@@ -1,0 +1,68 @@
+import unittest
+from pathlib import Path
+from PIL import Image
+from native_readiness import stable_ready, selected_exact, StartupPaint
+
+
+class Clock:
+    def __init__(self): self.t = 0.
+    def now(self): return self.t
+    def sleep(self, seconds): self.t += seconds
+
+
+class Tests(unittest.TestCase):
+    def test_ready(self):
+        c = Clock()
+        self.assertEqual(stable_ready(lambda: 'panel' if c.t >= .6 else None, clock=c.now, sleep=c.sleep), 'panel')
+        self.assertGreaterEqual(c.t, 1.25)
+
+    def test_flicker(self):
+        c = Clock()
+        with self.assertRaises(AssertionError):
+            stable_ready(lambda: 'panel' if int(c.t*10)%2 else None, timeout=2, clock=c.now, sleep=c.sleep)
+
+    def test_identity_changes(self):
+        c = Clock()
+        with self.assertRaises(AssertionError):
+            stable_ready(lambda: str(int(c.t*10)), timeout=2, clock=c.now, sleep=c.sleep)
+
+    def test_stale_read(self):
+        c = Clock()
+        def read():
+            c.sleep(.7)
+            return 'panel'
+        with self.assertRaises(AssertionError):
+            stable_ready(read, timeout=3, clock=c.now, sleep=c.sleep)
+
+    def test_selection(self):
+        p = Path('/tmp/native import with spaces.png')
+        cases = [([], False), ([{'names':[p.name]}], True), ([{'names':['native import...png']}], False), ([{'names':[p.name]}, {'names':['other.png']}], False), ([{'url':'file:///tmp/native%20import%20with%20spaces.png'}], True), ([{'url':'file:///wrong/native%20import%20with%20spaces.png','names':[p.name]}], False), ([{'url':'https://example.com/native%20import%20with%20spaces.png'}], False), ([{'names':['search']}], False)]
+        for records, expected in cases:
+            self.assertEqual(selected_exact(records, p), expected, records)
+
+    def test_first_paint(self):
+        base = Image.new('RGB', (128,128), '#e2b06a')
+        art = base.copy(); art.paste('#ff0000', (20,20,60,60))
+        gate = StartupPaint(0)
+        self.assertTrue(gate.pending(base, base, .1))
+        self.assertTrue(gate.pending(base, base, 4.9))
+        self.assertFalse(gate.pending(base, art, 4.95))
+        gate.verified()
+        with self.assertRaises(AssertionError): gate.pending(base, base, 4.99)
+        self.assertEqual(gate.blank_frames, 2)
+
+    def test_persistent_blank(self):
+        base = Image.new('RGB', (128,128), '#e2b06a')
+        gate = StartupPaint(0)
+        self.assertTrue(gate.pending(base, base, .5))
+        with self.assertRaises(AssertionError): gate.pending(base, base, 5.)
+
+    def test_not_a_blank(self):
+        base = Image.new('RGB', (128,128), '#e2b06a')
+        gate = StartupPaint(0)
+        for color in ('black', 'white', 'red'):
+            self.assertFalse(gate.pending(base, Image.new('RGB', base.size, color), .1))
+        with self.assertRaises(AssertionError): gate.pending(base, Image.new('RGB',(20,20)), .1)
+
+
+if __name__ == '__main__': unittest.main()

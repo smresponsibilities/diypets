@@ -120,6 +120,9 @@ jobs:
           else
             shasum -a 256 "$tarball" > "$tarball.sha256"
           fi
+      - name: Verify Cargo package before release mutation
+        if: runner.os == 'Linux'
+        run: cargo publish --locked --dry-run
       - name: Package diypets.skill archive
         if: runner.os == 'Linux'
         run: python3 scripts/package_skill.py
@@ -229,6 +232,7 @@ jobs:
           fi
           python scripts/native_visual_oracle.py
           python scripts/test_native_capture_registration.py
+          python scripts/test_native_readiness.py
           python scripts/test_native_drag_target.py
           python scripts/native_opaque_artwork.py
           python scripts/test_native_backdrop.py
