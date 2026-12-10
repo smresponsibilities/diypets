@@ -458,12 +458,12 @@
 
     <div class="printed-body">
       <div class="printed-art">
-        <div class="art-top"><span>PURE RUST ENGINE</span><span>WIN · MAC · LINUX</span></div>
+        <div class="art-top"><span>FIVE BUILT-IN PETS</span><span>WIN · MAC · LINUX</span></div>
         <div class="art-sprites" id="hero-sprites"></div>
         <div class="vitals-mini">
           <div class="vital-cell"><div class="vital-k">Herd size</div><div class="vital-v">Up to 8 pets</div></div>
-          <div class="vital-cell"><div class="vital-k">MCP Server</div><div class="vital-v">stdio / HTTP</div></div>
-          <div class="vital-cell"><div class="vital-k">Rotation</div><div class="vital-v">4× EPX RotSprite</div></div>
+          <div class="vital-cell"><div class="vital-k">Coding agents</div><div class="vital-v">Optional</div></div>
+          <div class="vital-cell"><div class="vital-k">Make your own</div><div class="vital-v">2D / SVG studio</div></div>
           <div class="vital-cell"><div class="vital-k">Catalog</div><div class="vital-v">Built-in + eSheep</div></div>
         </div>
       </div>
@@ -476,16 +476,16 @@
           </div>
           <h2 class="printed-headline">A little company on your desktop.</h2>
           <div class="printed-details">
-            <p>Free desktop pets for Windows, macOS and Linux. Keep up to eight animated mascots on your screen, play with them, or make your own with the 2D/SVG studio.</p>
-            <p>Use the pets on their own, or connect Claude Desktop, Cursor or Claude Code so your pets can react to builds and other coding events.</p>
+            <p>Keep a tiny herd of animated pets on your desktop. Toss a ball, pet them or make your own mascot. Free and open source for Windows, macOS and Linux.</p>
+            <p>Try saying “Build passed!” in the playground below. In the native app, optional Claude Desktop, Cursor and Claude Code integrations can make your pets react to coding events. No AI agent is required.</p>
           </div>
         </div>
         <div class="paper-links">
-          <a class="paper-btn solid" href="#install">INSTALL APP</a>
-          <a class="paper-btn" href="https://github.com/smresponsibilities/diypets/releases/latest">RELEASE FILES</a>
+          <a class="paper-btn solid" href="#install">DOWNLOAD / INSTALL</a>
+          <a class="paper-btn" href="https://github.com/smresponsibilities/diypets/releases/latest">LATEST RELEASE</a>
           <a class="paper-btn" href="#playground">TRY PETS</a>
           <a class="paper-btn" href="#gif-maker">MAKE A GIF</a>
-          <a class="paper-btn" href="https://github.com/smresponsibilities/diypets">SOURCE CODE</a>
+          <a class="paper-btn" href="https://github.com/smresponsibilities/diypets">GITHUB / STAR</a>
           <a class="paper-btn" href="https://shivammahajan.com">← PORTFOLIO</a>
         </div>
       </div>
@@ -522,6 +522,32 @@
     </div>
   </section>
 
+
+  <!-- Install & MCP Commands -->
+  <section class="install-box" id="install" aria-labelledby="install-heading">
+    <h2 id="install-heading" style="font-size:14px;margin:0;padding:12px 14px">Install DIYPets on your computer</h2>
+    <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">Choose one installation method. Windows x64: WinGet. Apple Silicon Mac or Linux x64: macOS / Linux. Already use Scoop or Homebrew? Select that option instead. Native compatibility varies by platform; the browser demo needs no installation.</p>
+    <p class="install-downloads" style="padding:0 14px 12px;margin:0;font-size:12px"><strong>Prefer a direct download?</strong> Published archives: <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-aarch64-apple-darwin.tar.gz">Apple Silicon Mac</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-unknown-linux-gnu.tar.gz">Linux x64</a>. <a href="https://github.com/smresponsibilities/diypets/releases/latest">Verify the matching SHA-256 sidecar</a>, extract the complete archive, and see the <a href="https://github.com/smresponsibilities/diypets#install">installation guide</a> for runtime dependencies. Native features vary by platform.</p>
+    <div class="install-tabs">
+      <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINDOWS · WINGET</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE WINGET</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('win', this)">WINDOWS · SCRIPT</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('unix', this)">MACOS / LINUX</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('scoop', this)">SCOOP</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('brew', this)">HOMEBREW</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('cargo', this)">BUILD · CARGO</button>
+      <button type="button" class="itab" aria-pressed="false" onclick="setTab('mcp', this)">MCP SETUP</button>
+    </div>
+    <div class="install-code-row">
+      <pre id="install-code" tabindex="0">winget install --id smresponsibilities.diypets --exact</pre>
+      <button type="button" class="chip-btn" id="copy-btn" onclick="copyCode()" aria-label="Copy displayed command">COPY</button>
+    </div>
+    <p id="copy-status" role="status" style="padding:0 14px;margin:0;font-size:12px"></p>
+    <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Open PowerShell or Windows Terminal and run this command. Package versions may lag behind GitHub Releases.</p>
+    <p style="padding:0 14px 12px;margin:0;font-size:12px"><a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets">WinGet catalog</a> · <a href="https://github.com/smresponsibilities/diypets-bucket">Scoop bucket</a> · <a href="https://github.com/smresponsibilities/homebrew-diypets">Homebrew tap</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest">Latest release &amp; checksums</a></p>
+    <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">After installing, open a terminal (follow the installer’s PATH instructions if needed). Run <code>diypets</code> to start a pet. Use a second terminal for <code>diypets-settings</code> or <code>diypets-creator</code>. Choose Quit from the DIYPets tray icon where available. Run <code>diypets --version</code> or <code>diypets doctor</code> if you need help. <a href="https://github.com/smresponsibilities/diypets#troubleshooting">Troubleshooting</a> · <a href="claude-code-desktop-pet/">Agent setup</a></p>
+    <noscript><p style="padding:0 14px 12px">JavaScript is disabled. The WinGet command above still works; see <a href="https://github.com/smresponsibilities/diypets#install">all installation instructions</a>.</p></noscript>
+  </section>
 
   <!-- Zero-Install Browser Mascot GIF Maker (Inversion 3) -->
   <section class="dex-panel" id="gif-maker">
@@ -656,31 +682,6 @@
   <section class="dex-panel" aria-labelledby="more-uses">
     <div class="dex-head"><h2 id="more-uses" style="font:inherit;margin:0">Get started</h2></div>
     <div class="dex-body"><p><a href="make-your-own-desktop-pet/">Make your own desktop pet</a> — create a mascot from an image or SVG and export a GIF or XML pack.</p><p><a href="desktop-pets-for-windows/">Desktop pets for Windows</a> — install with WinGet or download the x64 ZIP and start your first pet.</p><p><a href="claude-code-desktop-pet/">Claude Code desktop pet</a> — connect the native MCP server and enable agent hooks.</p><p><a href="#gif-maker">Animated mascot GIF maker</a> — try the existing browser editor, preview a sprite and export locally.</p></div>
-  </section>
-
-  <!-- Install & MCP Commands -->
-  <section class="install-box" id="install" aria-labelledby="install-heading">
-    <h2 id="install-heading" style="font-size:14px;margin:0;padding:12px 14px">Install DIYPets on your computer</h2>
-    <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">Choose one installation method. Windows x64: WinGet. Apple Silicon Mac or Linux x64: macOS / Linux. Already use Scoop or Homebrew? Select that option instead. Native compatibility varies by platform; the browser demo needs no installation.</p>
-    <div class="install-tabs">
-      <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINDOWS · WINGET</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE WINGET</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('win', this)">WINDOWS · SCRIPT</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('unix', this)">MACOS / LINUX</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('scoop', this)">SCOOP</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('brew', this)">HOMEBREW</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('cargo', this)">BUILD · CARGO</button>
-      <button type="button" class="itab" aria-pressed="false" onclick="setTab('mcp', this)">MCP SETUP</button>
-    </div>
-    <div class="install-code-row">
-      <pre id="install-code" tabindex="0">winget install --id smresponsibilities.diypets --exact</pre>
-      <button type="button" class="chip-btn" id="copy-btn" onclick="copyCode()" aria-label="Copy displayed command">COPY</button>
-    </div>
-    <p id="copy-status" role="status" style="padding:0 14px;margin:0;font-size:12px"></p>
-    <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Open PowerShell or Windows Terminal and run this command. Package versions may lag behind GitHub Releases.</p>
-    <p style="padding:0 14px 12px;margin:0;font-size:12px"><a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets">WinGet catalog</a> · <a href="https://github.com/smresponsibilities/diypets-bucket">Scoop bucket</a> · <a href="https://github.com/smresponsibilities/homebrew-diypets">Homebrew tap</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest">Latest release &amp; checksums</a></p>
-    <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">After installing, open a terminal (follow the installer’s PATH instructions if needed). Run <code>diypets</code> to start a pet. Use a second terminal for <code>diypets-settings</code> or <code>diypets-creator</code>. Choose Quit from the DIYPets tray icon where available. Run <code>diypets --version</code> or <code>diypets doctor</code> if you need help. <a href="https://github.com/smresponsibilities/diypets#troubleshooting">Troubleshooting</a> · <a href="claude-code-desktop-pet/">Agent setup</a></p>
-    <noscript><p style="padding:0 14px 12px">JavaScript is disabled. The WinGet command above still works; see <a href="https://github.com/smresponsibilities/diypets#install">all installation instructions</a>.</p></noscript>
   </section>
 
   <footer>
