@@ -11,6 +11,11 @@ on:
         required: false
         default: ""
         type: string
+      publish_all:
+        description: "After native acceptance, publish GitHub release and crates.io (requires configured trusted publisher)"
+        required: false
+        default: false
+        type: boolean
   # One-shot, explicit expensive acceptance. A label left on a PR does
   # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
@@ -27,8 +32,9 @@ concurrency:
 
 jobs:
   release-preflight:
-    if: github.event_name == 'workflow_dispatch' && inputs.draft_tag != ''
+    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all)
     runs-on: ubuntu-latest
+    timeout-minutes: 100
     permissions:
       contents: read
       actions: read
@@ -41,6 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
+          WAIT_FOR_CI: "true"
         run: node scripts/prepare_release.mjs
   build:
     needs: release-preflight
@@ -375,3 +382,101 @@ jobs:
             verified/diypets-*.tar.gz
             verified/diypets-*.tar.gz.sha256
             verified/dist/diypets.skill
+
+  publish-crate:
+    # This is explicitly opted in at dispatch, never triggered by ordinary pushes,
+    # a PR, a tag-only build, or a read-only acceptance run.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '' && inputs.publish_all
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: crates-io
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify exact release and successful standard CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          ALLOW_EXISTING_RELEASE: "true"
+        run: node scripts/prepare_release.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: true
+          path: verified
+      - name: Compare all seven uploaded assets with this run's tested packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          set -euo pipefail
+          expected='["diypets-aarch64-apple-darwin.tar.gz","diypets-aarch64-apple-darwin.tar.gz.sha256","diypets-x86_64-pc-windows-msvc.zip","diypets-x86_64-pc-windows-msvc.zip.sha256","diypets-x86_64-unknown-linux-gnu.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","diypets.skill"]'
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets | jq -e --arg tag "$TAG" --argjson expected "$expected" '.tagName == $tag and (.isPrerelease | not) and ([.assets[].name] | sort) == ($expected | sort) and all(.assets[]; .size > 0)' >/dev/null
+          dest="$(mktemp -d)"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
+          for name in diypets-x86_64-pc-windows-msvc.zip diypets-aarch64-apple-darwin.tar.gz diypets-x86_64-unknown-linux-gnu.tar.gz; do
+            cmp "verified/$name" "$dest/$name"
+            cmp "verified/$name.sha256" "$dest/$name.sha256"
+            (cd "$dest" && sha256sum -c "$name.sha256")
+          done
+          cmp verified/dist/diypets.skill "$dest/diypets.skill"
+          rm -rf "$dest" verified
+      - name: Reject an already published crate version
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          status="$(curl --silent --show-error --retry 2 --max-time 30 --output "$RUNNER_TEMP/crate-version.json" --write-out '%{http_code}' --user-agent 'DIYPets release CI (https://github.com/smresponsibilities/diypets)' "https://crates.io/api/v1/crates/diypets/$version")"
+          if [[ "$status" != 404 ]]; then
+            echo "Crate version already exists or registry could not be verified (HTTP $status); inspect before retry" >&2
+            exit 1
+          fi
+      - name: Verify the real Cargo package (no publication)
+        run: cargo publish --locked --dry-run
+      - name: Recheck current main, CI and release immediately before publication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          ALLOW_EXISTING_RELEASE: "true"
+        run: node scripts/prepare_release.mjs
+      - name: Obtain short-lived crates.io publishing credential
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the verified GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          elif [[ "$draft" != false ]]; then
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft | not) and (.isPrerelease | not)' >/dev/null
+      - name: Publish crate with the trusted credential
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+      - name: Publication summary
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          printf 'Published GitHub release: https://github.com/%s/releases/tag/%s\nPublished crate: https://crates.io/crates/diypets/%s\n' "$GITHUB_REPOSITORY" "$TAG" "${TAG#v}" >> "$GITHUB_STEP_SUMMARY"

@@ -21,9 +21,28 @@ export function checkVersion(tag,manifest,lock,changes){
   return notes+"\n";
 }
 
+function latestRun(runs,sha){
+  return runs.filter(r=>r.head_sha===sha&&r.head_branch==="main"&&r.event==="push").sort((a,b)=>b.run_number-a.run_number||b.run_attempt-a.run_attempt||b.id-a.id)[0];
+}
+
+export async function waitForCI({readRuns,assertCurrent,sleep,clock,sha,waitMs}){
+  const deadline=clock()+waitMs;
+  for(;;){
+    await assertCurrent();
+    const run=latestRun(await readRuns(),sha);
+    if(run?.status==="completed"){
+      if(run.conclusion!=="success"||!Number.isInteger(run.id)||!Number.isInteger(run.run_attempt))throw Error("Exact-main CI ended without success: "+(run.conclusion??"unknown"));
+      return run;
+    }
+    if(run&&!["queued","in_progress","requested","waiting","pending"].includes(run.status))throw Error("Unexpected CI status: "+run.status);
+    const left=deadline-clock();
+    if(left<=0)throw Error("Timed out waiting for exact-main CI; no release was created");
+    await sleep(Math.min(left,60000));
+  }
+}
+
 export function checkRun(runs,sha){
-  const matches=runs.filter(r=>r.head_sha===sha&&r.head_branch==="main"&&r.event==="push").sort((a,b)=>b.run_number-a.run_number||b.run_attempt-a.run_attempt||b.id-a.id);
-  const run=matches[0];if(!run||run.status!=="completed"||run.conclusion!=="success"||!Number.isInteger(run.id)||!Number.isInteger(run.run_attempt))throw Error("Latest exact-main CI run has not succeeded");
+  const run=latestRun(runs,sha);if(!run||run.status!=="completed"||run.conclusion!=="success"||!Number.isInteger(run.id)||!Number.isInteger(run.run_attempt))throw Error("Latest exact-main CI run has not succeeded");
   return run;
 }
 
@@ -32,9 +51,12 @@ export function checkJobs(jobs,run){
   for(const name of required){const m=jobs.filter(j=>j.name===name);if(m.length!==1||m[0].status!=="completed"||m[0].conclusion!=="success"||m[0].run_id!==run.id||m[0].run_attempt!==run.run_attempt)throw Error("Missing or unsuccessful exact-attempt job: "+name);}
 }
 
-export function checkTarget(ref,sha,current,tagRef,releases,tag){
+export function checkTarget(ref,sha,current,tagRef,releases,tag,existing=false){
   if(ref!=="refs/heads/main"||!/^[0-9a-f]{40}$/.test(sha)||current?.object?.type!=="commit"||current.object.sha!==sha)throw Error("Release requires the current main commit");
-  if(releases.some(r=>r.tag_name===tag))throw Error("Release already exists (including drafts); inspect it instead of overwriting");
+  const matches=releases.filter(r=>r.tag_name===tag);
+  if(existing){
+    if(matches.length!==1||matches[0].prerelease!==false||!tagRef)throw Error("Expected one existing stable release and exact tag");
+  }else if(matches.length)throw Error("Release already exists (including drafts); inspect it instead of overwriting");
   if(tagRef&&(tagRef.object?.type!=="commit"||tagRef.object.sha!==sha))throw Error("Existing tag does not point to this exact commit");
   return !tagRef;
 }
@@ -56,13 +78,21 @@ async function main(){
       result.push(...entries);if(entries.length<100)return result;
     }throw Error("Pagination limit reached");
   }
-  const current=await get("/git/ref/heads/main");
-  const tagRef=await get("/git/ref/tags/"+encodeURIComponent(tag),true);
-  const releases=await pages("/releases");
-  const needsTag=checkTarget(ref,sha,current,tagRef,releases,tag);
-  const run=checkRun(await pages("/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha="+sha,"workflow_runs"),sha);
+  const existing=process.env.ALLOW_EXISTING_RELEASE==="true";
+  const waitMs=process.env.WAIT_FOR_CI==="true"?90*60*1000:0;
+  if(existing&&waitMs)throw Error("Publication cannot wait on a new CI run");
+  const assertCurrent=async()=>{const current=await get("/git/ref/heads/main");if(ref!=="refs/heads/main"||current?.object?.type!=="commit"||current.object.sha!==sha)throw Error("Main advanced or selected branch is not main; restart on current main");return current;};
+  const readRuns=()=>pages("/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha="+sha,"workflow_runs");
+  await assertCurrent();
+  const initialTag=await get("/git/ref/tags/"+encodeURIComponent(tag),true);
+  checkTarget(ref,sha,await assertCurrent(),initialTag,await pages("/releases"),tag,existing);
+  const run=waitMs?await waitForCI({readRuns,assertCurrent,sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms)),clock:Date.now,sha,waitMs}):checkRun(await readRuns(),sha);
+  const needsTag=checkTarget(ref,sha,await assertCurrent(),await get("/git/ref/tags/"+encodeURIComponent(tag),true),await pages("/releases"),tag,existing);
   const jobs=await pages("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs","jobs");
   checkJobs(jobs,run);
+  const currentRun=checkRun(await readRuns(),sha);
+  if(currentRun.id!==run.id||currentRun.run_attempt!==run.run_attempt)throw Error("CI attempt changed during verification");
+  await assertCurrent();
   writeFileSync(join(tmp,"diypets-release-notes.md"),notes);
   appendFileSync(output,"needs_tag="+needsTag+"\n");
   console.log("Exact main CI verified: "+run.id+" attempt "+run.run_attempt+"; "+tag+"; commit "+sha);
