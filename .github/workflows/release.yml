@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: "Stable release tag (vX.Y.Z); leave empty for acceptance only"
+        required: false
+        default: ""
+        type: string
   # One-shot, explicit expensive acceptance. A label left on a PR does
   # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
@@ -14,9 +20,31 @@ on:
 permissions:
   contents: read
 
+# Serialize the browser and legacy tag release routes without cancelling a build.
+concurrency:
+  group: diypets-release-${{ (github.event_name == 'workflow_dispatch' && inputs.draft_tag) || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  release-preflight:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require current main, matching version and exact successful CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: node scripts/prepare_release.mjs
   build:
-    if: github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui'
+    needs: release-preflight
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui') }}
     strategy:
       fail-fast: false
       matrix:
@@ -279,11 +307,12 @@ jobs:
             dist/diypets.skill
           if-no-files-found: error
   publish:
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -299,7 +328,44 @@ jobs:
             sha256sum -c "$name.sha256"
           done
           test -s dist/diypets.skill
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: release-source
+      - name: Recheck release eligibility immediately before mutation
+        id: final-check
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: release-source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: node scripts/prepare_release.mjs
+      - name: Create exact tag and draft from verified archives
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+          NEEDS_TAG: ${{ steps.final-check.outputs.needs_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$NEEDS_TAG" == true ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          elif [[ "$NEEDS_TAG" != false ]]; then
+            echo "Missing tag decision" >&2; exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/diypets-release-notes.md" \
+            verified/diypets-x86_64-pc-windows-msvc.zip verified/diypets-x86_64-pc-windows-msvc.zip.sha256 \
+            verified/diypets-aarch64-apple-darwin.tar.gz verified/diypets-aarch64-apple-darwin.tar.gz.sha256 \
+            verified/diypets-x86_64-unknown-linux-gnu.tar.gz verified/diypets-x86_64-unknown-linux-gnu.tar.gz.sha256 \
+            verified/dist/diypets.skill
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets | jq -e '.isDraft and (.assets | length == 7) and all(.assets[]; .size > 0)' >/dev/null
+          printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload exact tested assets to a draft, never publish automatically
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           draft: true

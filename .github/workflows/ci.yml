@@ -25,6 +25,7 @@ jobs:
           python-version: '3.12'
       - run: python -m compileall -q scripts/native_*.py scripts/test_native_*.py
       - run: python -m pip install pillow numpy
+      - run: node scripts/test_release_preflight.mjs
       - run: python scripts/test_native_transactions.py
       - run: python scripts/test_native_dialog_space.py
       - run: python scripts/test_native_backdrop.py
