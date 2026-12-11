@@ -21,6 +21,8 @@ use diypets::studio_model::{
 use diypets::svg_import::import_svg_to_project;
 use diypets::ui_toast::ToastQueue;
 use eframe::egui;
+#[path = "diypets_ui_probe.rs"]
+mod ui_probe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -54,7 +56,7 @@ const PALETTE: &[(u8, u8, u8)] = &[
     (255, 196, 206),
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StudioTab {
     Draw,
     Costumes,
@@ -72,7 +74,7 @@ enum EditLayer {
     Face(FaceSlot),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Brush,
     Eraser,
@@ -826,9 +828,8 @@ impl StudioApp {
     }
 
     fn import_svg_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("2D Vector SVG", &["svg"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("2D Vector SVG", &["svg"]), "Import SVG")
         else {
             return;
         };
@@ -862,9 +863,8 @@ impl StudioApp {
     }
 
     fn import_png_layer_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("PNG Image", &["png"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("PNG Image", &["png"]), "Import PNG")
         else {
             return;
         };
@@ -884,15 +884,15 @@ impl StudioApp {
     }
 
     fn save_project_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(format!("{}.diypet.json", self.project.pack_id))
-            .add_filter("DIYPets V2 Project", &["json"])
-            .save_file()
+            .add_filter("DIYPets V2 Project", &["json"]), "Save DIYPets project")
         else {
             return;
         };
         match self.project.save_json(&path) {
             Ok(()) => {
+                self.unsaved_changes = false;
                 self.status_msg = Some((format!("Saved project to {}", path.display()), false))
             }
             Err(e) => self.status_msg = Some((e, true)),
@@ -900,9 +900,8 @@ impl StudioApp {
     }
 
     fn open_project_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("DIYPets V2 Project", &["json"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("DIYPets V2 Project", &["json"]), "Open DIYPets project")
         else {
             return;
         };
@@ -913,6 +912,7 @@ impl StudioApp {
                 self.edit_layer = EditLayer::Body;
                 self.clamp_selections();
                 self.mark_dirty();
+                self.unsaved_changes = false;
                 self.status_msg = Some((format!("Opened {}", path.display()), false));
             }
             Err(e) => self.status_msg = Some((e, true)),
@@ -920,10 +920,9 @@ impl StudioApp {
     }
 
     fn export_standalone_xml_dialog(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(format!("{}.xml", sanitize_pack_id(&self.project.pack_id)))
-            .add_filter("DIYPets / eSheep XML", &["xml"])
-            .save_file()
+            .add_filter("DIYPets / eSheep XML", &["xml"]), "Save shareable XML")
         else {
             return;
         };
@@ -1364,15 +1363,13 @@ impl StudioApp {
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui
-                    .button("Capture Draw")
+                if ui_probe::record("costume:capture", ui.button("Capture Draw"))
                     .on_hover_text("Snap your current Draw/SVG pet into Costume #1")
                     .clicked()
                 {
                     self.capture_costume_from_project(true);
                 }
-                if ui
-                    .button("+ Duplicate")
+                if ui_probe::record("costume:duplicate", ui.button("+ Duplicate"))
                     .on_hover_text("Duplicate selected costume to tweak the next frame")
                     .clicked()
                     && let Some(cur) = self.costume_frames.get(self.costume_selected).cloned()
@@ -1902,10 +1899,9 @@ impl StudioApp {
             sanitize_pack_id(&self.project.pack_id),
             if social_card { "card" } else { "transparent" }
         );
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = ui_probe::save_file(rfd::FileDialog::new()
             .set_file_name(&default_name)
-            .add_filter("Animated GIF", &["gif"])
-            .save_file()
+            .add_filter("Animated GIF", &["gif"]), "Save animated GIF")
         else {
             return;
         };
@@ -2053,9 +2049,8 @@ impl StudioApp {
     }
 
     fn pick_sprite_sheet_dialog(&mut self, ctx: &egui::Context) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Sprite Sheet", &["png", "gif", "jpg", "jpeg", "webp"])
-            .pick_file()
+        let Some(path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("Sprite Sheet", &["png", "gif", "jpg", "jpeg", "webp"]), "Open sprite sheet")
         else {
             return;
         };
@@ -2563,6 +2558,7 @@ impl StudioApp {
 
 impl eframe::App for StudioApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui_probe::begin();
         if let Some((msg, is_err)) = &self.status_msg
             && self.last_toasted_status.as_deref() != Some(msg.as_str())
         {
@@ -2587,11 +2583,31 @@ impl eframe::App for StudioApp {
         if self.tab == StudioTab::Animate {
             self.sync_keyframe_thumbs(&ctx);
         }
-        if self.tab == StudioTab::Draw {
-            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::C)) {
+        if self.tab == StudioTab::Draw
+            && !ctx.egui_wants_keyboard_input()
+            && !self.show_shortcuts_modal
+            && !self.confirm_close_modal
+        {
+            // egui-winit translates platform clipboard chords into semantic
+            // events rather than raw C/V key presses. Handle both paths,
+            // once per frame, and never steal a focused text field's input.
+            let (copy, paste) = ctx.input(|i| {
+                studio_clipboard_actions(
+                    &i.events,
+                    i.modifiers.command && i.key_pressed(egui::Key::C),
+                    i.modifiers.command && i.key_pressed(egui::Key::V),
+                )
+            });
+            if copy {
                 self.copy_selection();
+                // The integration emits Paste(text) only when the system
+                // clipboard contains text. Publish an explicit description;
+                // pixel data stays in the studio's own clipboard.
+                if let Some((w, h, _)) = &self.clipboard_pixels {
+                    ctx.copy_text(format!("DIYPets pixel selection {w}x{h}"));
+                }
             }
-            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::V)) {
+            if paste {
                 self.paste_clipboard();
             }
             if self.sel_rect.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
@@ -2622,12 +2638,12 @@ impl eframe::App for StudioApp {
                             self.unsaved_changes = false;
                             self.confirm_close_modal = false;
                         }
-                        if ui.button("Discard & Close").clicked() {
+                        if ui_probe::record("modal:discard",ui.button("Discard & Close")).clicked() {
                             self.allow_close = true;
                             self.confirm_close_modal = false;
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui_probe::record("modal:close-cancel",ui.button("Cancel")).clicked() {
                             self.confirm_close_modal = false;
                         }
                     });
@@ -2733,7 +2749,7 @@ impl eframe::App for StudioApp {
                             }
                         });
                     ui.add_space(8.0);
-                    if ui.button("Close").clicked() {
+                    if ui_probe::record("modal:shortcuts-close",ui.button("Close")).clicked() {
                         self.show_shortcuts_modal = false;
                     }
                 });
@@ -2750,13 +2766,13 @@ impl eframe::App for StudioApp {
                         .color(egui::Color32::from_rgb(130, 195, 255)),
                 );
                 ui.separator();
-                ui.selectable_value(&mut self.tab, StudioTab::Draw, "1. Draw & Layers");
-                ui.selectable_value(&mut self.tab, StudioTab::Costumes, "1b. Costumes + JuiceFX");
-                ui.selectable_value(&mut self.tab, StudioTab::Rig, "2. Rig & Parts");
-                ui.selectable_value(&mut self.tab, StudioTab::Animate, "3. Custom Anims");
-                ui.selectable_value(&mut self.tab, StudioTab::Export, "4. Export & Share");
-                ui.selectable_value(&mut self.tab, StudioTab::ImportSheet, "5. Sprite Sheet");
-                ui.selectable_value(&mut self.tab, StudioTab::Sandbox, "6. Sandbox");
+                ui_probe::record("tab:Draw", ui.selectable_value(&mut self.tab, StudioTab::Draw, "1. Draw & Layers"));
+                ui_probe::record("tab:Costumes", ui.selectable_value(&mut self.tab, StudioTab::Costumes, "1b. Costumes + JuiceFX"));
+                ui_probe::record("tab:Rig", ui.selectable_value(&mut self.tab, StudioTab::Rig, "2. Rig & Parts"));
+                ui_probe::record("tab:Animate", ui.selectable_value(&mut self.tab, StudioTab::Animate, "3. Custom Anims"));
+                ui_probe::record("tab:Export", ui.selectable_value(&mut self.tab, StudioTab::Export, "4. Export & Share"));
+                ui_probe::record("tab:ImportSheet", ui.selectable_value(&mut self.tab, StudioTab::ImportSheet, "5. Sprite Sheet"));
+                ui_probe::record("tab:Sandbox", ui.selectable_value(&mut self.tab, StudioTab::Sandbox, "6. Sandbox"));
             });
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -2772,24 +2788,24 @@ impl eframe::App for StudioApp {
                 {
                     self.request_export(true);
                 }
-                if ui.button("Open Project").clicked() {
+                if ui_probe::record("dialog:open",ui.button("Open Project")).clicked() {
                     self.open_project_dialog();
                 }
-                if ui.button("? Shortcuts").clicked() {
+                if ui_probe::record("modal:shortcuts",ui.button("? Shortcuts")).clicked() {
                     self.show_shortcuts_modal = !self.show_shortcuts_modal;
                 }
-                if ui.button("Save Project").clicked() {
+                if ui_probe::record("dialog:save",ui.button("Save Project")).clicked() {
                     self.save_project_dialog();
                 }
-                if ui.button("Import 2D SVG").clicked() {
+                if ui_probe::record("dialog:svg",ui.button("Import 2D SVG")).clicked() {
                     self.import_svg_dialog();
                 }
                 ui.separator();
-                if ui.button("Redo").clicked() {
+                if ui_probe::record("redo", ui.button("Redo")).clicked() {
                     self.toasts.info("Redid stroke");
                     self.redo();
                 }
-                if ui.button("Undo").clicked() {
+                if ui_probe::record("undo", ui.button("Undo")).clicked() {
                     self.toasts.info("Undid stroke");
                     self.undo();
                 }
@@ -2980,7 +2996,7 @@ impl eframe::App for StudioApp {
                                 self.status_msg = Some((format!("Loaded {lbl} ({}) template.", arch.label()), false));
                             }
                         }
-                        if ui.button("Blank").clicked() {
+                        if ui_probe::record("blank", ui.button("Blank")).clicked() {
                             self.push_undo();
                             self.project = StudioProject::blank(self.project.archetype);
                             self.edit_layer = EditLayer::Body;
@@ -2990,10 +3006,10 @@ impl eframe::App for StudioApp {
                     });
 
                     ui.horizontal(|ui| {
-                        if ui.button("Import PNG").clicked() {
+                        if ui_probe::record("dialog:png",ui.button("Import PNG")).clicked() {
                             self.import_png_layer_dialog();
                         }
-                        if ui.button("Clear Layer").clicked() {
+                        if ui_probe::record("clear", ui.button("Clear Layer")).clicked() {
                             self.toasts.info("Cleared active layer");
                             self.push_undo();
                             self.active_buf_mut().fill([0, 0, 0, 0]);
@@ -3008,16 +3024,16 @@ impl eframe::App for StudioApp {
                     ui.separator();
                     ui.label(egui::RichText::new("Tools").strong());
                     ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(&mut self.tool, Tool::Brush, "Brush (B)");
-                        ui.selectable_value(&mut self.tool, Tool::Eraser, "Erase (E)");
-                        ui.selectable_value(&mut self.tool, Tool::Fill, "Fill (G)");
-                        ui.selectable_value(&mut self.tool, Tool::Shade, "Shade (H)");
-                        ui.selectable_value(&mut self.tool, Tool::Recolor, "Recolor (R)");
-                        ui.selectable_value(&mut self.tool, Tool::Eyedropper, "Pick (I)");
-                        ui.selectable_value(&mut self.tool, Tool::Line, "Line (L)");
-                        ui.selectable_value(&mut self.tool, Tool::Rect, "Rect (U)");
-                        ui.selectable_value(&mut self.tool, Tool::Circle, "Oval (O)");
-                        ui.selectable_value(&mut self.tool, Tool::Select, "Select (M)");
+                        ui_probe::record("tool:brush",ui.selectable_value(&mut self.tool, Tool::Brush, "Brush (B)"));
+                        ui_probe::record("tool:erase",ui.selectable_value(&mut self.tool, Tool::Eraser, "Erase (E)"));
+                        ui_probe::record("tool:fill",ui.selectable_value(&mut self.tool, Tool::Fill, "Fill (G)"));
+                        ui_probe::record("tool:shade",ui.selectable_value(&mut self.tool, Tool::Shade, "Shade (H)"));
+                        ui_probe::record("tool:recolor",ui.selectable_value(&mut self.tool, Tool::Recolor, "Recolor (R)"));
+                        ui_probe::record("tool:pick",ui.selectable_value(&mut self.tool, Tool::Eyedropper, "Pick (I)"));
+                        ui_probe::record("tool:line",ui.selectable_value(&mut self.tool, Tool::Line, "Line (L)"));
+                        ui_probe::record("tool:rect",ui.selectable_value(&mut self.tool, Tool::Rect, "Rect (U)"));
+                        ui_probe::record("tool:oval",ui.selectable_value(&mut self.tool, Tool::Circle, "Oval (O)"));
+                        ui_probe::record("tool:select",ui.selectable_value(&mut self.tool, Tool::Select, "Select (M)"));
                     });
                     if self.tool == Tool::Shade {
                         ui.horizontal(|ui| {
@@ -3257,16 +3273,16 @@ impl eframe::App for StudioApp {
                     ui.label(egui::RichText::new("Live Physics Sandbox").strong());
                     ui.label(egui::RichText::new("Grab and toss your rigged pet onto the mini window ledge or drop a bouncy ball before exporting.").size(11.0).color(egui::Color32::GRAY));
                     ui.add_space(8.0);
-                    if ui.button("Drop Bouncy Ball").clicked() {
+                    if ui_probe::record("sandbox:ball", ui.button("Drop Bouncy Ball")).clicked() {
                         self.toasts.info("Dropped bouncy ball in Sandbox");
                         self.sb_ball = Some((260.0, 48.0, -140.0, -40.0));
                     }
-                    if ui.button("Toss Pet Up").clicked() {
+                    if ui_probe::record("sandbox:toss", ui.button("Toss Pet Up")).clicked() {
                         self.toasts.info("Tossed pet in Sandbox");
                         self.sb_vy = -340.0;
                         self.sb_vx = if self.sb_facing_right { 130.0 } else { -130.0 };
                     }
-                    if ui.button("Reset Position").clicked() {
+                    if ui_probe::record("sandbox:reset", ui.button("Reset Position")).clicked() {
                         self.toasts.info("Reset pet position");
                         self.sb_x = 180.0;
                         self.sb_y = 80.0;
@@ -3284,7 +3300,7 @@ impl eframe::App for StudioApp {
                     ui.label(egui::RichText::new("Intelligent 8-Bit Sheet Importer").strong());
                     ui.label(egui::RichText::new("Drop any PNG/GIF/JPG sprite sheet. Auto-strips solid BG, detects pixel scale, locks feet to 0px, and buckets states.").size(11.0).color(egui::Color32::GRAY));
                     ui.add_space(6.0);
-                    if ui.button("Choose Sprite Sheet...").clicked() {
+                    if ui_probe::record("dialog:sheet",ui.button("Choose Sprite Sheet...")).clicked() {
                         self.pick_sprite_sheet_dialog(ui.ctx());
                     }
                     ui.separator();
@@ -3294,9 +3310,9 @@ impl eframe::App for StudioApp {
                     ui.label("Slicing Mode:");
                     let mut mode_changed = false;
                     ui.horizontal(|ui| {
-                        mode_changed |= ui.selectable_value(&mut self.sheet_slice_mode, 0, "Auto Grid").changed();
-                        mode_changed |= ui.selectable_value(&mut self.sheet_slice_mode, 1, "Auto Islands").changed();
-                        mode_changed |= ui.selectable_value(&mut self.sheet_slice_mode, 2, "Manual Grid").changed();
+                        mode_changed |= ui_probe::record("sheet:auto",ui.selectable_value(&mut self.sheet_slice_mode, 0, "Auto Grid")).changed();
+                        mode_changed |= ui_probe::record("sheet:islands",ui.selectable_value(&mut self.sheet_slice_mode, 1, "Auto Islands")).changed();
+                        mode_changed |= ui_probe::record("sheet:manual",ui.selectable_value(&mut self.sheet_slice_mode, 2, "Manual Grid")).changed();
                     });
                     if self.sheet_slice_mode == 1 {
                         mode_changed |= ui.add(egui::Slider::new(&mut self.sheet_merge_gap, 0..=10).text("Merge Gap px")).changed();
@@ -3344,17 +3360,21 @@ impl eframe::App for StudioApp {
             StudioTab::Export => {
                     ui.label(egui::RichText::new("Pet Metadata").strong());
                     ui.label("Display Name:");
-                    if ui.text_edit_singleline(&mut self.project.display_name).changed()
-                        && !self.pack_id_locked
-                    {
-                        self.project.pack_id = sanitize_pack_id(&self.project.display_name);
+                    if ui_probe::record("export:name", ui.text_edit_singleline(&mut self.project.display_name)).changed() {
+                        if !self.pack_id_locked {
+                            self.project.pack_id = sanitize_pack_id(&self.project.display_name);
+                        }
+                        self.unsaved_changes = true;
                     }
                     ui.label("Pack Folder ID:");
-                    if ui.text_edit_singleline(&mut self.project.pack_id).changed() {
+                    if ui_probe::record("export:id", ui.text_edit_singleline(&mut self.project.pack_id)).changed() {
                         self.pack_id_locked = true;
+                        self.unsaved_changes = true;
                     }
                     ui.label("Author Credit:");
-                    ui.text_edit_singleline(&mut self.project.author);
+                    if ui.text_edit_singleline(&mut self.project.author).changed() {
+                        self.unsaved_changes = true;
+                    }
 
                     ui.separator();
                     ui.label(egui::RichText::new("Desktop Physics").strong());
@@ -3368,44 +3388,23 @@ impl eframe::App for StudioApp {
                         self.request_export(true);
                     }
                     ui.add_space(4.0);
-                    if ui.button("Export to Local Library").clicked() {
+                    if ui_probe::record("export:library", ui.button("Export to Local Library")).clicked() {
                         self.request_export(false);
                     }
                     ui.add_space(4.0);
-                    if ui.button("Save Shareable .xml File...").clicked() {
+                    if ui_probe::record("dialog:xml",ui.button("Save Shareable .xml File...")).clicked() {
                         self.export_standalone_xml_dialog();
                     }
                     ui.separator();
                     ui.label(egui::RichText::new("Shareable GIF Export").strong());
-                    if ui.button("Export Transparent GIF...").on_hover_text("Lossless pixel-art transparent loop (zero ghosting)").clicked() {
+                    if ui_probe::record("dialog:gif",ui.button("Export Transparent GIF...")).on_hover_text("Lossless pixel-art transparent loop (zero ghosting)").clicked() {
                         self.export_studio_gif(false);
                     }
-                    if ui.button("Export Social Card GIF...").on_hover_text("Dark-teal framed loop ready for X, Reddit, and Discord").clicked() {
+                    if ui_probe::record("dialog:card-gif",ui.button("Export Social Card GIF...")).on_hover_text("Dark-teal framed loop ready for X, Reddit, and Discord").clicked() {
                         self.export_studio_gif(true);
                     }
 
-                    if let Some(existing) = self.confirm_overwrite_path.clone() {
-                        ui.add_space(8.0);
-                        egui::Frame::default()
-                            .fill(egui::Color32::from_rgb(76, 44, 34))
-                            .inner_margin(8.0)
-                            .corner_radius(6.0)
-                            .show(ui, |ui| {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(255, 200, 130),
-                                    format!("Pack '{}' already exists!", self.project.pack_id),
-                                );
-                                ui.horizontal(|ui| {
-                                    if ui.button("Overwrite").clicked() {
-                                        let act = self.pending_activate;
-                                        self.execute_export(&existing, act);
-                                    }
-                                    if ui.button("Cancel").clicked() {
-                                        self.confirm_overwrite_path = None;
-                                    }
-                                });
-                            });
-                    }
+
                 }
             });
         });
@@ -3784,6 +3783,7 @@ impl eframe::App for StudioApp {
                         vp_rect.center() + self.pan_offset,
                         egui::vec2(board_px, board_px),
                     );
+                    ui_probe::rect("draw:canvas", rect.intersect(vp_rect), true);
                     let painter = ui.painter_at(vp_rect);
                     painter.rect_stroke(
                         rect.expand(1.0),
@@ -4061,6 +4061,38 @@ impl eframe::App for StudioApp {
             }
         });
         self.toasts.show(ui.ctx());
+        // Keep destructive confirmation visible even when the export sidebar
+        // scrolls on compact displays. A real modal also blocks background input.
+        if let Some(existing) = self.confirm_overwrite_path.clone() {
+            egui::Modal::new(egui::Id::new("studio_overwrite_pack")).show(ui.ctx(), |ui| {
+                ui.heading("Replace existing pet?");
+                ui.label("This pack already exists. Overwrite its exported files?");
+                ui.label(&self.project.pack_id);
+                ui.horizontal(|ui| {
+                    if ui_probe::record("modal:overwrite-cancel", ui.button("Cancel")).clicked() {
+                        self.confirm_overwrite_path = None;
+                        self.pending_activate = false;
+                    }
+                    if ui_probe::record("modal:overwrite", ui.button("Overwrite")).clicked() {
+                        let activate = self.pending_activate;
+                        self.execute_export(&existing, activate);
+                    }
+                });
+            });
+        }
+        ui_probe::finish(ui.ctx(), || {
+            use std::hash::{Hash, Hasher};
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            self.project.body.hash(&mut hash);
+            serde_json::json!({"tab":format!("{:?}",self.tab),"body_hash":hash.finish().to_string(),
+                "body_pixels":self.project.body.iter().filter(|p| p[3]>0).count(),
+                "undo":self.undo_stack.len(),"redo":self.redo_stack.len(),
+                "costumes":self.costume_frames.len(),"sheet_mode":self.sheet_slice_mode,
+                "sandbox_ball":self.sb_ball.is_some(),"name":self.project.display_name,"pack_id":self.project.pack_id,
+                "tool":format!("{:?}",self.tool),"selection":self.sel_rect,"color":c32_to_rgba(self.current_color),"shortcuts":self.show_shortcuts_modal,
+                "confirm_close":self.confirm_close_modal,"confirm_overwrite":self.confirm_overwrite_path.is_some(),
+                "unsaved":self.unsaved_changes,"status":self.status_msg,"sheet_frames":self.sheet_ingested.as_ref().map(|s|s.frames.len()).unwrap_or(0)})
+        });
     }
 }
 
@@ -4121,6 +4153,40 @@ fn flood_fill_rgba_image(
         }
     }
     changed
+}
+
+// Both native semantic clipboard events and integrations that preserve key
+// chords are supported. Duplicate events in one frame must not duplicate edits.
+fn studio_clipboard_actions(events: &[egui::Event], copy_key: bool, paste_key: bool) -> (bool, bool) {
+    (
+        copy_key || events.iter().any(|e| matches!(e, egui::Event::Copy)),
+        paste_key || events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
+    )
+}
+
+#[cfg(test)]
+mod clipboard_regressions {
+    use super::*;
+
+    #[test]
+    fn native_semantic_copy_and_paste_are_recognized() {
+        assert_eq!(studio_clipboard_actions(&[egui::Event::Copy], false, false), (true, false));
+        assert_eq!(studio_clipboard_actions(&[egui::Event::Paste("DIYPets pixel selection".into())], false, false), (false, true));
+    }
+
+    #[test]
+    fn legacy_and_duplicate_events_produce_one_action_per_kind() {
+        assert_eq!(studio_clipboard_actions(&[], true, false), (true, false));
+        assert_eq!(studio_clipboard_actions(&[], false, true), (false, true));
+        let events = [egui::Event::Copy, egui::Event::Copy, egui::Event::Paste("pixels".into())];
+        assert_eq!(studio_clipboard_actions(&events, true, true), (true, true));
+    }
+
+    #[test]
+    fn text_and_cut_do_not_trigger_the_pixel_clipboard() {
+        let events = [egui::Event::Text("c".into()), egui::Event::Cut];
+        assert_eq!(studio_clipboard_actions(&events, false, false), (false, false));
+    }
 }
 
 fn main() -> eframe::Result<()> {
