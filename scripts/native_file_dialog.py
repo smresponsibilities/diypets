@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from native_readiness import stable_ready, selected_exact, unique_mac_action
 
 
 def active_dialog(pid,title):
@@ -43,39 +44,11 @@ def active_dialog(pid,title):
         return False
     from Xlib import Xatom
     from Xlib.display import Display
+    from Xlib.error import BadWindow
+    from native_linux_dialog import active_x11_dialog
     d=Display()
     try:
-        root=d.screen().root
-        active=root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"),Xatom.WINDOW)
-        if not active or not len(active.value):return False
-        win=d.create_resource_object("window",int(active.value[0]))
-        name=win.get_full_property(d.intern_atom("_NET_WM_NAME"),d.intern_atom("UTF8_STRING"))
-        label=name.value if name else win.get_wm_name()
-        if isinstance(label,bytes):label=label.decode(errors="replace")
-        # RFD's Zenity fallback can ignore set_title (observed CI title:
-        # "zenity"). Require an active mapped window and process ancestry.
-        if win.get_attributes().map_state != 2:
-            return False
-        owner=win.get_full_property(d.intern_atom("_NET_WM_PID"),Xatom.CARDINAL)
-        if not owner or not len(owner.value):
-            return False
-        p=int(owner.value[0])
-        if p==pid:
-            return isinstance(label,str) and title in label
-        try:
-            command=Path(f"/proc/{p}/comm").read_text().strip()
-            if command not in ("zenity","kdialog"):
-                return False
-            for _ in range(16):
-                stat=Path(f"/proc/{p}/stat").read_text()
-                p=int(stat.rsplit(")",1)[1].split()[1])
-                if p==pid:
-                    return True
-                if p<=1:
-                    break
-        except (OSError,ValueError,IndexError):
-            return False
-        return False
+        return active_x11_dialog(d,pid,title,Xatom.WINDOW,Xatom.CARDINAL,BadWindow)
     finally:
         d.close()
 
@@ -110,30 +83,108 @@ def mac_controls(pid):
     return AX,value,controls
 
 
-def mac_field(pid,text,kind):
+def mac_panel_ready(pid,title,observed):
+    """Use the owned focused AX dialog and its actual enabled Cancel control.
+
+    NSWorkspace activation and the entire changing browser subtree are not
+    reliable panel identifiers for an unbundled hosted executable. An Open
+    button is legitimately disabled before a file is chosen.
+    """
+    started=time.monotonic()
+    owned=active_dialog(pid,title)
+    observed.clear()
+    observed["owned_focused_dialog"]=owned
+    if not owned:
+        return None
+    AX,value,items=mac_controls(pid)
+    cancel=unique_mac_action(items,value,{"cancel"})
+    observed["control_count"]=len(items)
+    observed["buttons"]=[(str(value(item,"AXTitle") or ""),bool(value(item,"AXEnabled")))
+                          for item in items if value(item,"AXRole")=="AXButton"]
+    observed["unique_enabled_cancel"]=cancel is not None
+    observed["sample_seconds"]=round(time.monotonic()-started,3)
+    return (pid,title,"cancel-ready") if cancel is not None else None
+
+
+def wait_mac_panel(pid,title):
+    observed={}
+    try:
+        # AX traversals are synchronous cross-process calls. Permit slower
+        # observations but still require fresh repeated matching samples.
+        stable_ready(lambda:mac_panel_ready(pid,title,observed),timeout=25,max_gap=3.)
+    except AssertionError as exc:
+        raise AssertionError(f"{title}: {exc}; AX observations: {observed}") from exc
+
+
+def mac_selected_path(pid,path):
+    AX,value,items=mac_controls(pid)
+    selected=[]
+    for item in items:
+        if value(item,"AXRole") not in ("AXTable","AXOutline","AXList","AXBrowser"):
+            continue
+        for key in ("AXSelectedRows","AXSelectedChildren"):
+            for row in value(item,key) or []:
+                if value(row,"AXRole") not in ("AXRow","AXCell","AXStaticText","AXUIElement"):
+                    continue
+                if row not in selected:
+                    selected.append(row)
+    records=[]
+    for row in selected:
+        names=[]
+        url=None
+        queue=[(row,0)]
+        for _ in range(40):
+            if not queue:
+                break
+            node,depth=queue.pop(0)
+            for key in ("AXTitle","AXValue","AXDescription"):
+                candidate=value(node,key)
+                if isinstance(candidate,str) and candidate not in names:
+                    names.append(candidate)
+            candidate=value(node,"AXURL")
+            if candidate is not None:
+                url=str(candidate.absoluteString() if hasattr(candidate,"absoluteString") else candidate)
+            if depth<3:
+                queue.extend((child,depth+1) for child in value(node,"AXChildren") or [])
+        records.append({"url":url,"names":names})
+    return selected_exact(records,path)
+
+
+def mac_field(pid,text,kind,selected_path=None):
     """Set and read back the actual AX text field, not the file picker result."""
     def find():
         AX,value,items=mac_controls(pid)
-        found=[]
+        explicit=[]
+        fallback=[]
         for item in items:
             if value(item,"AXRole") not in ("AXTextField","AXComboBox"):
                 continue
             if value(item,"AXEnabled") is False:
                 continue
             label=" ".join(str(value(item,k) or "") for k in ("AXTitle","AXDescription","AXIdentifier","AXPlaceholderValue")).casefold()
+            if "search" in label:
+                continue
             focused=value(item,"AXFocused")
-            if kind=="folder":
-                eligible="go to folder" in label or bool(focused)
-            else:
-                eligible=("save as" in label or "filename" in label or "file name" in label or bool(focused)) and "search" not in label
-            if eligible:
+            named=("go to folder" in label) if kind=="folder" else any(key in label for key in ("save as","filename","file name"))
+            if kind=="folder" and any(key in label for key in ("save as","filename","file name")):
+                continue
+            if named or focused:
                 error,settable=AX.AXUIElementIsAttributeSettable(item,"AXValue",None)
                 if error==0 and settable:
-                    found.append((item,AX,value))
-        return found[0] if len(found)==1 else None
-    item,AX,value=wait(find,"native Mac "+kind+" text field not uniquely available",timeout=8)
+                    (explicit if named else fallback).append((item,AX,value))
+        found=explicit or fallback
+        if len(found)==1:
+            return ("field",found[0])
+        if not found and selected_path is not None and mac_selected_path(pid,selected_path):
+            return ("selected",None)
+        return None
+    result,field=wait(find,"native Mac "+kind+" field or exact selected file not uniquely available",timeout=8)
+    if result=="selected":
+        return False
+    item,AX,value=field
     assert AX.AXUIElementSetAttributeValue(item,"AXValue",text)==0,"native Mac field rejected text"
     wait(lambda:value(item,"AXValue")==text,"native Mac field value differs",timeout=4)
+    return True
 
 
 def native_button(pid,title,labels,gui):
@@ -202,11 +253,8 @@ def native_button(pid,title,labels,gui):
         def find():
             if not active_dialog(pid,title):return None
             AX,value,items=mac_controls(pid)
-            for item in items:
-                label=value(item,"AXTitle")
-                if value(item,"AXRole")=="AXButton" and isinstance(label,str) and label.casefold() in labels and value(item,"AXEnabled"):
-                    return AX,item
-            return None
+            item=unique_mac_action(items,value,labels)
+            return (AX,item) if item is not None else None
         AX,item=wait(find,f"native Mac button not ready: {labels}",timeout=10)
         assert AX.AXUIElementPerformAction(item,"AXPress")==0,"native Mac button failed"
         return
@@ -247,6 +295,8 @@ def exercise(app,key,title,gui,path=None,save=False):
             return None
     wait(lambda:event("open"),f"{title}: file picker was not invoked")
     wait(lambda:active_dialog(app.proc.pid,title),f"{title}: native file picker never became active")
+    if sys.platform=="darwin":
+        wait_mac_panel(app.proc.pid,title)
     with mss.MSS() as screen:
         im=screen.grab(screen.monitors[1])
         Image.frombytes("RGB",im.size,im.rgb).save(app.out/(app.prefix+"-"+key.replace(":","-")+"-dialog.png"))
@@ -265,11 +315,16 @@ def exercise(app,key,title,gui,path=None,save=False):
                 mac_field(app.proc.pid,path.name,"save")
                 native_button(app.proc.pid,title,{"save"},gui)
             else:
-                # Go to Folder is itself a native sheet. Wait for its field,
-                # set and verify it, then let the panel resolve the path.
-                gui.hotkey("command","shift","g")
-                mac_field(app.proc.pid,str(path),"folder")
-                gui.press("enter")
+                # The picker may already have selected the only matching file.
+                # Otherwise open Go to Folder once, after the real panel settles.
+                # If the requested file is selected while the nested sheet
+                # closes, do not blindly send Return into the parent panel.
+                assert path.parent==app.fixtures.resolve(),"open outside fixture directory"
+                if not mac_selected_path(app.proc.pid,path):
+                    gui.hotkey("command","shift","g")
+                    if mac_field(app.proc.pid,str(path),"folder",selected_path=path):
+                        gui.press("enter")
+                wait_mac_panel(app.proc.pid,title)
                 native_button(app.proc.pid,title,{"open"},gui)
         elif sys.platform=="win32":
             gui.hotkey("alt","n")

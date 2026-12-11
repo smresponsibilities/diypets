@@ -26,6 +26,7 @@ from native_backdrop import establish_backdrop
 from native_ui_layout import layout_case
 from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
+from native_readiness import StartupPaint
 
 gui.FAILSAFE=False
 gui.PAUSE=.08
@@ -43,7 +44,7 @@ class App:
         self.report=report
         self.log=(out/(exe.stem+".log")).open("wb")
         env=dict(os.environ,DIYPETS_UI_TEST_DIR=str(out))
-        self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT)
+        self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=sys.platform.startswith('linux'))
         self.path=out/(str(self.proc.pid)+".json")
         self.prefix=exe.stem
         self.fixtures=out/"fixtures"
@@ -183,13 +184,17 @@ class App:
         self.wait(lambda s:s["state"]["tab"]==value,"tab did not change to "+value)
         self.capture("tab-"+key)
     def close(self):
-        # Terminate only the owned process, not other apps. Clean Quit/close
-        # confirmation is a separate outstanding acceptance scenario.
-        if self.proc.poll() is None:
-            self.proc.terminate()
-            try:self.proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=5)
-        self.log.close()
+        try:
+            if sys.platform.startswith("linux"):
+                from native_linux_dialog import stop_owned_linux_group
+                stop_owned_linux_group(self.proc)
+            else:
+                if self.proc.poll() is None:
+                    self.proc.terminate()
+                    try:self.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait(timeout=5)
+        finally:
+            self.log.close()
 
 
 def persisted(path,key,expected):
@@ -461,18 +466,24 @@ def custom_playback(installed,built,out,report,suffix):
             baseline.save(out/"custom-pet-baseline.png")
             log=(out/"custom-runner.log").open("wb")
             proc=subprocess.Popen([str(exe)],cwd=installed,stdout=log,stderr=subprocess.STDOUT)
-            if sys.platform.startswith("linux"):
-                root.lower();root.update()
-            time.sleep(.5)
             title="diypets - ci_native_pet"
             deadline=time.monotonic()+25
+            paint=StartupPaint(time.monotonic())
             samples=[]
+            mapped=False
             while time.monotonic()<deadline and len(samples)<8:
                 root.update()
-                if sys.platform.startswith("linux"):root.lower();root.update()
                 assert proc.poll() is None,"custom runner exited"
                 try:
                     a=native_window(proc.pid,title)
+                    if not mapped:
+                        # Match the built-in acceptance route: lower the
+                        # backdrop after the actual pet window is mapped.
+                        if sys.platform.startswith("linux"):
+                            root.lower();root.update()
+                        mapped=True
+                        time.sleep(.15)
+                        continue
                     im=shot()
                     b=native_window(proc.pid,title)
                 except AssertionError:
@@ -480,7 +491,13 @@ def custom_playback(installed,built,out,report,suffix):
                 def scaled(r):
                     return tuple(round(v*f) for v,f in zip(r,(im.width/sw,im.height/sh,im.width/sw,im.height/sh)))
                 try:
+                    if paint.pending(baseline,im,time.monotonic()):
+                        if paint.blank_frames==1:
+                            im.save(out/"custom-pet-first-paint-pending.png")
+                        time.sleep(.12)
+                        continue
                     rect,stats,art=registered_capture(baseline,im,scaled(a),scaled(b),tiles)
+                    paint.verified()
                 except RegistrationError:
                     time.sleep(.1);continue
                 except AssertionError:
@@ -490,6 +507,7 @@ def custom_playback(installed,built,out,report,suffix):
                 im.save(out/f"custom-pet-{len(samples):02}.png")
                 time.sleep(.18)
             assert len(samples)==8,"custom artwork not captured eight times"
+            report["custom_playback_startup"]={"blank_frames":paint.blank_frames,"verified_first_paint":paint.ready}
             assert len({tuple(x["rect"][:2]) for x in samples})>1,"custom pet did not move"
             report["cases"].append({"app":"diypets","case":"custom-export-playback","status":"passed","samples":samples,"sha256":sha(exe)})
     finally:
