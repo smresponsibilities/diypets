@@ -18,7 +18,7 @@ async function open(options = {}) {
   });
   // Keep the page tests deterministic. The release asset check runs separately.
   await page.route('https://api.github.com/repos/smresponsibilities/diypets/releases/latest', route =>
-    route.fulfill({ json: { tag_name: 'v0.4.3' } }));
+    route.fulfill({ json: { tag_name: 'v0.4.4' } }));
   await page.goto(base, { waitUntil: 'load' });
   return { page, errors, missing };
 }
@@ -27,17 +27,14 @@ try {
     const {page,errors,missing} = await open({viewport:{width,height},hasTouch:width<500,reducedMotion:'reduce'});
     try {
       await page.waitForFunction(() => document.querySelectorAll('#roster-grid .pet-entry').length === 5);
-      if(width<=780){
-        const quick=page.locator('.mobile-quick-actions a[href="#install"]');
-        assert.ok(await quick.isVisible(),'mobile download action hidden');
-        const rect=await quick.boundingBox();
-        assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=height,'mobile download action below fold');
-        assert.ok(await page.evaluate(()=>Number(getComputedStyle(document.querySelector('.printed-project')).zIndex)>Number(getComputedStyle(document.querySelector('#pet-stage')).zIndex)),'pets can overlap the mobile hero');
-      }
       await page.screenshot({path:join(output,engine+'-'+width+'-hero.png')});
       assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://shivammahajan.com/diypets/');
       assert.equal(await page.locator('.paper-links a[href="#install"]').count(),1);
-      await page.locator(width<=780?'.mobile-quick-actions a[href="#install"]':'.paper-links a[href="#install"]').click();
+      assert.equal(await page.locator('.paper-links a[href="#install"]').textContent(),'INSTALL APP');
+      assert.equal(await page.locator('.mobile-quick-actions').count(),0,'original collector card must not gain a new navigation bar');
+      assert.ok(await page.evaluate(()=>Boolean(document.querySelector('#gif-maker').compareDocumentPosition(document.querySelector('#install')) & Node.DOCUMENT_POSITION_FOLLOWING)),'original GIF editor/install order changed');
+      assert.equal(await page.locator('#install .install-downloads a[href*="/releases/latest/download/"]').count(),3);
+      await page.locator('.paper-links a[href="#install"]').click();
       await page.waitForFunction(()=>{const section=document.querySelector('#install').getBoundingClientRect();const downloads=document.querySelector('#install .install-downloads').getBoundingClientRect();return section.top<innerHeight && section.bottom>0 && downloads.top<innerHeight && downloads.bottom>0;});
       assert.ok(await page.locator('#install .install-downloads').isVisible(),'download controls not rendered');
       assert.equal(new URL(page.url()).hash,'#install');
