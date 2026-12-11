@@ -1,0 +1,252 @@
+name: WinGet automatic package updates
+
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version without v, or blank for latest
+        type: string
+        required: false
+      submit:
+        description: Submit validated manifests to Microsoft
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/winget-update.yml'
+      - 'scripts/prepare_winget.py'
+      - 'scripts/test_prepare_winget.py'
+      - 'scripts/submit_winget.py'
+      - 'scripts/winget_preflight.ps1'
+      - 'scripts/validate_winget_output.py'
+      - 'scripts/fixtures/winget-validation-warning.json'
+      - 'scripts/audit_windows_package.py'
+      - 'scripts/smoke_windows_package.py'
+      - 'scripts/capture_windows_desktop.ps1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diypets-winget-update-${{ github.event_name == 'pull_request' && github.ref || 'publication' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      manifest_digest: ${{ steps.prepare.outputs.manifest_digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.sha || 'main' }}
+          persist-credentials: false
+      - name: Record exact automation revision
+        id: source
+        shell: pwsh
+        run: |
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned PE parser and test safeguards
+        shell: pwsh
+        run: |
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/test_prepare_winget.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Prepare verified manifests from published release
+        id: prepare
+        if: github.event_name != 'release' || !github.event.release.prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event_name == 'pull_request' && '0.4.3' || github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
+        run: |
+          ./scripts/winget_preflight.ps1 -Version $env:VERSION -OutputDir winget-out -CiFixture:($env:GITHUB_EVENT_NAME -eq "pull_request")
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.version != ''
+        with:
+          name: verified-winget-manifests
+          path: |
+            winget-out/manifests
+            winget-out/dependency-report.json
+            winget-out/version.txt
+            winget-out/manifest-digest.txt
+            winget-out/native-validation.txt
+          if-no-files-found: error
+
+  installed-desktop:
+    needs: preflight
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request' && needs.preflight.outputs.version != ''
+        with:
+          name: verified-winget-manifests
+          path: verified
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request' || needs.preflight.outputs.version == ''
+        with:
+          python-version: '3.12'
+      - name: Generate latest desktop-only candidate if no new submission is needed
+        if: github.event_name == 'pull_request' || needs.preflight.outputs.version == ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.version }}
+        run: |
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/prepare_winget.py --version $env:REQUESTED --out verified --desktop-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install exact verified local manifest and capture all app windows
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'winget-installed-desktop'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $version = (Get-Content verified/version.txt -Raw).Trim()
+          $manifest = "verified/manifests/s/smresponsibilities/diypets/$version"
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { throw 'Local manifest setting failed' }
+          winget install --manifest $manifest --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity --silent
+          if ($LASTEXITCODE -ne 0) { throw "WinGet install failed: $LASTEXITCODE" }
+          try {
+            $root = Join-Path $env:LOCALAPPDATA 'Microsoft/WinGet/Packages'
+            $dirs = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -like 'smresponsibilities.diypets*' })
+            $installed = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter diypets.exe })
+            if ($installed.Count -ne 1) { throw "Expected exactly one WinGet-installed pet executable, found $($installed.Count)" }
+            $dir = $installed[0].DirectoryName
+            & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
+          } finally {
+            winget uninstall --id smresponsibilities.diypets --exact --scope user --disable-interactivity --silent
+            if ($LASTEXITCODE -ne 0) { throw "WinGet uninstall failed: $LASTEXITCODE" }
+            if ($dir -and (Test-Path (Join-Path $dir 'diypets.exe'))) { throw 'Installed executable remains after removal' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winget-installed-desktop
+          path: ${{ runner.temp }}/winget-installed-desktop
+          if-no-files-found: warn
+
+
+  submit:
+    if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && vars.WINGET_AUTO_SUBMIT == 'true' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'))
+    needs: [preflight, installed-desktop]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-winget-manifests
+          path: submission
+      - name: Install pinned verification dependencies
+        shell: pwsh
+        run: |
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify exact downloaded manifest bundle
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.manifest_digest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/prepare_winget.py --validate-dir "submission/manifests/s/smresponsibilities/diypets/$env:VERSION" --expected-digest $env:EXPECTED_DIGEST
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Submit verified manifests using deterministic fork branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.manifest_digest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python scripts/submit_winget.py "submission/manifests/s/smresponsibilities/diypets/$env:VERSION" $env:VERSION $env:EXPECTED_DIGEST
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  repeat-dry-run:
+    name: Independent Windows dry run
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install verification dependencies and run tests
+        shell: pwsh
+        run: |
+          python -m pip install pefile==2024.8.26 PyYAML==6.0.2 jsonschema==4.23.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/test_prepare_winget.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Repeat real release verification without submit token
+        id: prepare
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/winget_preflight.ps1 -Version '0.4.3' -OutputDir winget-out -CiFixture
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.version != ''
+        with:
+          name: repeat-winget-manifests
+          path: |
+            winget-out/manifests
+            winget-out/dependency-report.json
+            winget-out/version.txt
+            winget-out/manifest-digest.txt
+            winget-out/native-validation.txt
+          if-no-files-found: error
+
+  compare-dry-runs:
+    if: github.event_name == 'pull_request'
+    needs: [preflight, repeat-dry-run]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-winget-manifests
+          path: first
+      - uses: actions/download-artifact@v4
+        with:
+          name: repeat-winget-manifests
+          path: second
+      - name: Require byte-identical manifests from independent runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -r first/manifests second/manifests
+          cmp first/manifest-digest.txt second/manifest-digest.txt
+          cmp first/version.txt second/version.txt
+          cmp first/dependency-report.json second/dependency-report.json
+          echo "Two independent Windows dry runs produced identical manifests."

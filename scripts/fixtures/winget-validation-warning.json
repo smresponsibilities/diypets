@@ -1,0 +1,6 @@
+{
+  "client": "v1.11.510",
+  "exit_code": -1978335192,
+  "output": "Manifest validation succeeded with warnings.\nManifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json Line: 1, Column: 25 File: smresponsibilities.diypets.installer.yaml\nManifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json Line: 1, Column: 25 File: smresponsibilities.diypets.locale.en-US.yaml\nManifest Warning: The schema header URL does not match the expected pattern. Value: # yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json Line: 1, Column: 25 File: smresponsibilities.diypets.yaml\n",
+  "source": "https://github.com/smresponsibilities/diypets/actions/runs/47912080025/job/146952004867"
+}
