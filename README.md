@@ -94,6 +94,8 @@ Published on [crates.io](https://crates.io/crates/diypets) and the [WinGet commu
 
 The WinGet manifest declares the Microsoft Visual C++ v14 x64 runtime. For manual ZIP or Scoop installation, install the current [Microsoft x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if required. Run `diypets --version` and `diypets doctor` to check your installation.
 
+The macOS runner uses a native alpha surface. Linux requires a composited X11 session or XWayland with a depth-32 ARGB visual and support for desktop window positioning. The Linux X11 runner also needs the runtime XKB library (Debian/Ubuntu: `sudo apt install libxkbcommon-x11-0`; Fedora: `libxkbcommon-x11`). Native Wayland global desktop movement is not supported; the runner exits with a diagnostic if no usable X11 display/compositor is available. XWayland compositor-specific behavior requires validation. Fullscreen auto-hide detection is currently Windows-only. See [the P0 audit](docs/cross-platform-rendering-p0.md) for outstanding native acceptance gates.
+
 ## Start using DIYPets
 
 Run `diypets` in a terminal. A pet should appear on your desktop. Open Settings or Creator from a second terminal if the first is still running.
@@ -130,7 +132,7 @@ Use the paths printed by `diypets doctor` rather than assuming settings and logs
 
 | Component | Details |
 | :--- | :--- |
-| Runner (`diypets`) | Desktop mascot rendering, motion, and multi-pet herds (up to 8). Win32 uses `UpdateLayeredWindow`; rendering, window-ledge walking, squash-and-stretch and fullscreen auto-hide behavior varies by OS. Native Wayland global desktop positioning is not guaranteed. |
+| Runner (`diypets`) | Desktop mascot rendering, motion, and multi-pet herds (up to 8). Win32 uses `UpdateLayeredWindow`; rendering, window-ledge walking, squash-and-stretch and fullscreen auto-hide behavior varies by OS. Native Wayland global desktop positioning is not supported by this runner. |
 | Packs | Five built-in pixel mascots (Highland Cow, Dog, Polar Bear, Goat, Stegosaurus) plus an on-demand eSheep XML pack catalog. |
 | Studio (`diypets-creator`) | 128x128 layered pixel editor, Marquee Select, Mirror X, Onion Skinning, 1-click Auto-Outline, SVG auto-rigging, 4x EPX RotSprite rotation, live sandbox and XML export. |
 | Agent MCP (`diypets mcp`) | Stdio and local HTTP MCP server for agent-driven reactions, custom SVG mascots and herd management. |

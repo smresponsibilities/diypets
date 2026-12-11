@@ -544,14 +544,18 @@ dependencies = [
 
 [[package]]
 name = "diypets"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "base64",
  "eframe",
  "flate2",
  "gif",
+ "gtk",
  "image",
+ "objc2 0.5.2",
+ "objc2-foundation 0.2.2",
  "rand",
+ "raw-window-handle",
  "rfd",
  "roxmltree",
  "serde",
@@ -565,6 +569,7 @@ dependencies = [
  "windows",
  "winit",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]

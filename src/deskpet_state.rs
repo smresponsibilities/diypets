@@ -269,6 +269,14 @@ impl DeskpetState {
     }
 
     pub fn new(pack: DeskpetPack) -> Self {
+        Self::new_for_screen(pack, 1920.0, 1080.0)
+    }
+
+    /// Evaluate authored spawn expressions against the actual initial desktop,
+    /// not the historical 1920x1080 placeholder used by headless callers.
+    pub fn new_for_screen(pack: DeskpetPack, width: f32, height: f32) -> Self {
+        let width = if width.is_finite() && width > 0.0 { width } else { 1920.0 };
+        let height = if height.is_finite() && height > 0.0 { height } else { 1080.0 };
         let mut rng = rand::thread_rng();
         let rand_s = rng.gen_range(10.0..90.0);
 
@@ -291,9 +299,9 @@ impl DeskpetState {
             anim_end_x: 0.0,
             anim_start_y: 0.0,
             anim_end_y: 0.0,
-            screen_w: 1920.0,
-            screen_h: 1080.0,
-            area_h: 1080.0,
+            screen_w: width,
+            screen_h: height,
+            area_h: height,
             on_window: false,
             climb_enabled: true,
             current_total_steps: 1,
@@ -431,6 +439,19 @@ impl DeskpetState {
     }
 
     pub fn tick_in_bounds(&mut self, delta_ms: u64, floor_y: f32, min_x: f32, screen_width: f32) {
+        self.tick_in_rect(delta_ms, floor_y, min_x, screen_width, 0.0);
+    }
+
+    /// Desktop coordinates can be negative or positive on vertically arranged monitors.
+    /// The original tick_in_bounds entry point retains its primary-screen ceiling.
+    pub fn tick_in_rect(
+        &mut self,
+        delta_ms: u64,
+        floor_y: f32,
+        min_x: f32,
+        screen_width: f32,
+        min_y: f32,
+    ) {
         let delta_ms = delta_ms.min(100);
         let max_x = (screen_width - self.pet_size as f32).max(min_x);
         if !self.x.is_finite() {
@@ -518,8 +539,8 @@ impl DeskpetState {
                 }
 
                 self.y += move_y;
-                if self.y < 0.0 {
-                    self.y = 0.0;
+                if self.y < min_y {
+                    self.y = min_y;
                     if self.toss_vert_vel < 0.0 {
                         self.toss_vert_vel = 0.0;
                     }
@@ -587,9 +608,9 @@ impl DeskpetState {
                     return;
                 }
                 apply = false;
-            } else if move_y < 0.0 && self.y + move_y < 0.0 {
-                // Reached top of screen while climbing: push gently off the wall and flip away
-                self.y = 0.0;
+            } else if move_y < 0.0 && self.y + move_y < min_y {
+                // Reached top of this display while climbing: push gently off the wall.
+                self.y = min_y;
                 self.detach_from_wall(min_x, max_x, 12.0);
                 let prev = self.current_anim_id.clone();
                 self.pick_next_animation(&anim, Trigger::Border, false);
@@ -745,6 +766,25 @@ mod window_floor_tests {
     };
 
     #[test]
+    fn spawn_expression_uses_actual_initial_screen() {
+        let make_pack = || {
+            let mut pack = DeskpetPack::parse(include_str!("../assets/highland_cow/deskpet.xml")).unwrap();
+            pack.spawns = vec![crate::deskpet_xml::DeskpetSpawn {
+                id: "test".into(),
+                probability: 100,
+                x: "screenW/2".into(),
+                y: "screenH/4".into(),
+                next_animation_id: "1".into(),
+            }];
+            pack
+        };
+        let pet = DeskpetState::new_for_screen(make_pack(), 1024.0, 768.0);
+        assert_eq!((pet.x, pet.y), (512.0, 192.0));
+        let fallback = DeskpetState::new_for_screen(make_pack(), f32::NAN, -1.0);
+        assert_eq!((fallback.x, fallback.y), (960.0, 270.0));
+    }
+
+    #[test]
     fn near_taskbar_window_does_not_raise_floor() {
         assert_eq!(select_window_floor(963.0, Some(961.0)), 963.0);
         assert_eq!(select_window_floor(963.0, Some(800.0)), 800.0);
@@ -811,6 +851,26 @@ mod window_floor_tests {
         assert_eq!(pet.current_anim_id, "9");
         assert_eq!(pet.sequence_index, 0);
         assert!(!pet.is_tossing);
+    }
+
+    #[test]
+    fn tossing_respects_nonzero_display_ceiling() {
+        for top in [-500.0, 400.0] {
+            let pack = DeskpetPack::parse(include_str!("../assets/highland_cow/deskpet.xml")).unwrap();
+            let mut pet = DeskpetState::new(pack);
+            pet.set_state(DeskpetStateId::Fall);
+            pet.is_tossing = true;
+            pet.toss_force_x = 0.0;
+            pet.toss_vert_vel = -5.0;
+            pet.y = top + 50.0;
+            pet.tick_in_rect(40, top + 350.0, 0.0, 1000.0, top);
+            assert_eq!(pet.y, top + 45.0);
+            pet.is_tossing = true;
+            pet.toss_vert_vel = -10.0;
+            pet.y = top + 1.0;
+            pet.tick_in_rect(40, top + 350.0, 0.0, 1000.0, top);
+            assert_eq!(pet.y, top);
+        }
     }
 
     #[test]

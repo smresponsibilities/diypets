@@ -1,6 +1,6 @@
 [package]
 name = "diypets"
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 description = "Make your own desktop pet - lightweight cross-platform Rust mascot engine with a built-in 2D/SVG Pet Creator Studio and lazy-loaded eSheep XML packs."
 license = "MIT OR Apache-2.0"
@@ -78,6 +78,14 @@ tiny-skia = "0.12.0"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 eframe = { version = "0.36.2", default-features = false, features = ["wayland", "x11"] }
+gtk = "0.18.2"
+raw-window-handle = "0.6.2"
+x11rb = { version = "0.13.2", features = ["randr"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5.2"
+objc2-foundation = { version = "0.2.2", default-features = false, features = ["NSGeometry"] }
+raw-window-handle = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58.0", features = [
