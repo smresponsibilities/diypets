@@ -437,7 +437,7 @@
     <div class="crumb">
       <a href="https://shivammahajan.com">SHIVAMMAHAJAN.COM</a>
       <span class="sep">/</span>
-      <span class="cur">DIYPETS <span class="diypets-ver">v0.4.3</span></span>
+      <span class="cur">DIYPETS <span class="diypets-ver">v0.4.4</span></span>
     </div>
     <div class="top-actions">
       <button class="chip-btn" id="time-btn" onclick="cycleTime()" title="Switch portfolio time-of-day palette">TIME: AUTO</button>
@@ -453,7 +453,7 @@
     <div class="printed-header">
       <img src="logo.png" alt="DIYPets Highland Cow" />
       <h1>Free desktop pets</h1>
-      <div class="printed-number">LATEST RELEASE<strong><span class="diypets-ver">v0.4.3</span></strong></div>
+      <div class="printed-number">LATEST RELEASE<strong><span class="diypets-ver">v0.4.4</span></strong></div>
     </div>
 
     <div class="printed-body">
@@ -662,6 +662,7 @@
   <section class="install-box" id="install" aria-labelledby="install-heading">
     <h2 id="install-heading" style="font-size:14px;margin:0;padding:12px 14px">Install DIYPets on your computer</h2>
     <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">Choose one installation method. Windows x64: WinGet. Apple Silicon Mac or Linux x64: macOS / Linux. Already use Scoop or Homebrew? Select that option instead. Native compatibility varies by platform; the browser demo needs no installation.</p>
+    <p class="install-downloads" style="padding:0 14px 12px;margin:0;font-size:12px"><strong>Prefer a direct download?</strong> Published archives: <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-aarch64-apple-darwin.tar.gz">Apple Silicon Mac</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-unknown-linux-gnu.tar.gz">Linux x64</a>. <a href="https://github.com/smresponsibilities/diypets/releases/latest">Verify the matching SHA-256 sidecar</a>, extract the complete archive, and see the <a href="https://github.com/smresponsibilities/diypets#install">installation guide</a> for runtime dependencies. Native features vary by platform.</p>
     <div class="install-tabs">
       <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINDOWS · WINGET</button>
       <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE WINGET</button>
@@ -1373,7 +1374,7 @@ requestAnimationFrame(loop);
 </script>
 <script src="gif_maker.js?v=33"></script>
 <script>
-// Auto-sync displayed version from GitHub Releases API (cached per session, fallback v0.4.3)
+// Auto-sync displayed version from GitHub Releases API (cached per session, fallback v0.4.4)
 (function syncLatestVersion() {
   const applyVer = (tag) => {
     if (!tag) return;
