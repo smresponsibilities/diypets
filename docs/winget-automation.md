@@ -23,3 +23,8 @@ PR validation runs two independent Windows dry runs against v0.4.3 and compares 
 The native v1.11.510 client treats the schema header type as case-sensitive: preserve `defaultLocale` (as in the accepted upstream manifest), even though the frozen schema $id uses lowercase `defaultlocale`. The independent schema check normalizes only that spelling and the native warning policy recognizes only the three observed headers.
 
 The native warning classifier accepts only Microsoft's documented warning HRESULT 0x8A150028 (signed -1978335192), never generic exit 1 or actual validation failure 0x8A150029. The exact output from CI #6 is checked in as a regression fixture.
+
+
+### Hosted graphical test correction
+
+Run 47929930132 failed on the installed GUI because the hosted Windows OpenGL implementation was below 2.0. The installed-desktop job now uses the same SHA-256-pinned CI-only Mesa software driver as the successful native release acceptance. It refuses DLL collisions, records injected DLL and executable hashes, removes only injected files, and checks the executable hashes before uninstall. The public package and manifests are unchanged. This is hosted software-rendered evidence, not physical-GPU certification. Fresh CI is required before merge.

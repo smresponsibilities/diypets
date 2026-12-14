@@ -88,7 +88,7 @@ jobs:
     needs: preflight
     if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -132,7 +132,45 @@ jobs:
             $installed = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Filter diypets.exe })
             if ($installed.Count -ne 1) { throw "Expected exactly one WinGet-installed pet executable, found $($installed.Count)" }
             $dir = $installed[0].DirectoryName
-            & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
+            # Hosted Windows graphics is not representative of a physical GPU.
+            # Use the same verified app-local software driver as native release CI.
+            # Do not alter the public archive, manifest or executable bytes.
+            $archive = Join-Path $env:RUNNER_TEMP 'winget-mesa-ci.7z'
+            $expected = '0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z' -OutFile $archive
+            if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
+            $mesa = Join-Path $env:RUNNER_TEMP 'winget-mesa-ci'
+            New-Item -ItemType Directory -Force -Path $mesa | Out-Null
+            & 7z x $archive "-o$mesa" -y
+            if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
+            $gl = @(Get-ChildItem $mesa -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' })
+            if ($gl.Count -ne 1) { throw 'Expected one Mesa x64 OpenGL driver' }
+            $drivers = @(Get-ChildItem $gl[0].Directory.FullName -File -Filter '*.dll')
+            $before = @(Get-ChildItem -LiteralPath $dir -File -Filter '*.exe' | Get-FileHash -Algorithm SHA256)
+            if ($before.Count -ne 3) { throw 'Expected three installed executable hashes' }
+            foreach ($dll in $drivers) {
+              if (Test-Path -LiteralPath (Join-Path $dir $dll.Name)) { throw "Refusing to replace packaged DLL $($dll.Name)" }
+            }
+            $injected = @()
+            try {
+              foreach ($dll in $drivers) {
+                $dest = Join-Path $dir $dll.Name
+                $injected += $dest
+                Copy-Item -LiteralPath $dll.FullName -Destination $dest
+              }
+              $injected | Get-FileHash -Algorithm SHA256 | ConvertTo-Json | Set-Content (Join-Path $evidence 'ci-software-gl.json')
+              $env:GALLIUM_DRIVER = 'llvmpipe'
+              $env:LIBGL_ALWAYS_SOFTWARE = '1'
+              & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
+            } finally {
+              foreach ($dll in $injected) {
+                if (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
+              }
+              foreach ($exe in $before) {
+                if ((Get-FileHash -LiteralPath $exe.Path -Algorithm SHA256).Hash -ne $exe.Hash) { throw "Installed executable changed: $($exe.Path)" }
+              }
+              $before | ConvertTo-Json | Set-Content (Join-Path $evidence 'installed-executable-hashes.json')
+            }
           } finally {
             winget uninstall --id smresponsibilities.diypets --exact --scope user --disable-interactivity --silent
             if ($LASTEXITCODE -ne 0) { throw "WinGet uninstall failed: $LASTEXITCODE" }

@@ -1,0 +1,78 @@
+// Read-only release verification. Exact names and SHA-256; no publication here.
+import {readdirSync, readFileSync, lstatSync} from "node:fs";
+import {join} from "node:path";
+import {createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
+
+export const archives=["diypets-x86_64-pc-windows-msvc.zip","diypets-aarch64-apple-darwin.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz"];
+export const names=["diypets-aarch64-apple-darwin.tar.gz","diypets-aarch64-apple-darwin.tar.gz.sha256","diypets-x86_64-pc-windows-msvc.zip","diypets-x86_64-pc-windows-msvc.zip.sha256","diypets-x86_64-unknown-linux-gnu.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","diypets.skill"];
+export function checkAssetNames(actual,expected){
+ if(actual.length!==expected.length||new Set(actual).size!==actual.length||[...actual].sort().some((n,i)=>n!==[...expected].sort()[i]))throw Error("Unexpected, missing or duplicate release assets");
+}
+export function parseChecksum(text,name){
+ const m=/^([0-9a-fA-F]{64}) [ *]([^\r\n]+)\r?\n?$/.exec(text);
+ if(!m||m[2]!==name)throw Error("Checksum must name its exact expected archive: "+name);
+ return m[1].toLowerCase();
+}
+export function checkDigest(expected,actual,name){
+ if(!/^[0-9a-f]{64}$/.test(expected)||expected!==actual)throw Error("Digest mismatch: "+name);
+}
+export function verifyReleaseMetadata(release,tag,draftRequired){
+ if(release.tagName!==tag||release.isPrerelease!==false||typeof release.isDraft!=="boolean"||(draftRequired&&!release.isDraft)||!Array.isArray(release.assets))throw Error("Unexpected release metadata");
+ checkAssetNames(release.assets.map(a=>a.name),names);
+ if(release.assets.some(a=>!Number.isSafeInteger(a.size)||a.size<=0))throw Error("Empty or invalid release asset");
+}
+export async function readWithRetry(read,{sleep,attempts=4}){
+ for(let attempt=0;attempt<attempts;attempt++){
+  let response;
+  try{response=await read()}catch(e){if(attempt===attempts-1)throw e;await sleep(1000*2**attempt);continue}
+  if(![429,500,502,503,504].includes(response.status)||attempt===attempts-1)return response;
+  await sleep(1000*2**attempt);
+ }
+ throw Error("Read retry exhausted");
+}
+export function verifyCrateAbsence(status){if(status!==404)throw Error("Crate version already exists or registry could not be verified (HTTP "+status+")")}
+
+function regularFile(path){
+ const s=lstatSync(path);
+ if(!s.isFile()||s.size<=0)throw Error("Missing, empty or nonregular asset: "+path);
+ return readFileSync(path);
+}
+export function verifyLocalAssets(root,flat=false){
+ const expected=flat?names:names.filter(n=>n!=="diypets.skill").concat("dist");
+ checkAssetNames(readdirSync(root),expected);
+ if(!flat){
+  if(!lstatSync(join(root,"dist")).isDirectory())throw Error("Missing asset directory");
+  checkAssetNames(readdirSync(join(root,"dist")),["diypets.skill"]);
+ }
+ const digests={};
+ for(const name of names){
+  const path=join(root,!flat&&name==="diypets.skill"?"dist/"+name:name);
+  digests[name]=createHash("sha256").update(regularFile(path)).digest("hex");
+ }
+ for(const name of archives){
+  const expected=parseChecksum(regularFile(join(root,name+".sha256")).toString("utf8"),name);
+  checkDigest(expected,digests[name],name);
+ }
+ return digests;
+}
+export function compareAssetSets(local,remote){
+ checkAssetNames(Object.keys(local),names);checkAssetNames(Object.keys(remote),names);
+ for(const name of names)checkDigest(local[name],remote[name],name);
+}
+export async function requireUnpublishedCrate(tag,{read=(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(20000)}),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ if(!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag))throw Error("Invalid stable tag");
+ const url="https://crates.io/api/v1/crates/diypets/"+tag.slice(1);
+ const r=await readWithRetry(()=>read(url,{headers:{"User-Agent":"DIYPets release CI (https://github.com/smresponsibilities/diypets)"}}),{sleep});
+ verifyCrateAbsence(r.status);
+}
+async function main(){
+ const [mode,a,b,c]=process.argv.slice(2);
+ if(mode==="local")verifyLocalAssets(a);
+ else if(mode==="compare")compareAssetSets(verifyLocalAssets(a),verifyLocalAssets(b,true));
+ else if(mode==="metadata")verifyReleaseMetadata(JSON.parse(readFileSync(a,"utf8")),b,c==="draft");
+ else if(mode==="crate-absent")await requireUnpublishedCrate(a);
+ else throw Error("Unknown release verification mode");
+ console.log("Release check passed: "+mode);
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1});

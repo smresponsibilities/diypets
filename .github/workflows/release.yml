@@ -1,15 +1,62 @@
-name: Release
+name: Release and native graphical acceptance
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: "Stable release tag (vX.Y.Z); leave empty for acceptance only"
+        required: false
+        default: ""
+        type: string
+      publish_all:
+        description: "After native acceptance, publish GitHub release and crates.io (requires configured trusted publisher)"
+        required: false
+        default: false
+        type: boolean
+  # One-shot, explicit expensive acceptance. A label left on a PR does
+  # NOT trigger another matrix when that PR receives subsequent commits.
+  pull_request:
+    branches: [main]
+    types: [labeled]
 
 permissions:
-  contents: write
+  contents: read
+
+# Serialize the browser and legacy tag release routes without cancelling a build.
+concurrency:
+  group: diypets-release-${{ (github.event_name == 'workflow_dispatch' && inputs.draft_tag) || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
+  release-preflight:
+    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all)
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require current main, matching version and exact successful CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          WAIT_FOR_CI: "true"
+        run: node scripts/prepare_release.mjs
+      - name: Confirm crate version is not published before native builds
+        if: inputs.publish_all
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: node scripts/release_checks.mjs crate-absent "$TAG"
   build:
+    needs: release-preflight
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui') }}
     strategy:
       fail-fast: false
       matrix:
@@ -17,15 +64,18 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: diypets-x86_64-pc-windows-msvc
-          - os: macos-latest
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             artifact: diypets-x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -78,12 +128,369 @@ jobs:
       - name: Package diypets.skill archive
         if: runner.os == 'Linux'
         run: python3 scripts/package_skill.py
-      - name: Upload release asset
-        uses: softprops/action-gh-release@v2
+      - name: Set up acceptance tooling
+        uses: actions/setup-python@v5
         with:
-          files: |
+          python-version: '3.12'
+      - name: Install native capture dependencies
+        id: native-deps
+        shell: bash
+        run: |
+          python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
+          if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install pywinauto==0.6.9; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity xclip wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils
+            python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
+            python -m pip install python-xlib
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            python -m pip install pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-Cocoa
+            mkdir -p native-tools
+            # Test-only private-API injector, source pinned and Git-blob verified.
+            # Its own docs limit the field-based path to macOS <=26.
+            curl --fail --silent --show-error --location https://raw.githubusercontent.com/oomol-lab/dockswipe/1a761f6f47bdb3259bdbac5d207fefd82fe364d8/dockswipe.m -o native-tools/dockswipe.m
+            test "$(git hash-object native-tools/dockswipe.m)" = a71b45511d7aa45fa52e5746a86fe3859e22914d
+            clang -O2 -Wall -framework CoreGraphics -framework ApplicationServices -o native-tools/dockswipe native-tools/dockswipe.m
+            native-tools/dockswipe mission-control --dry-run
+          fi
+      - name: Verify and extract exact distributable archive
+        id: extract-package
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, hashlib, tarfile, zipfile
+          name=os.environ["ARTIFACT"]
+          windows=os.environ["RUNNER_OS"]=="Windows"
+          archive=pathlib.Path(name+(".zip" if windows else ".tar.gz"))
+          expected=pathlib.Path(str(archive)+".sha256").read_text().split()[0].lower()
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==expected
+          dst=pathlib.Path("native-installed")
+          dst.mkdir()
+          if windows:
+              with zipfile.ZipFile(archive) as z: z.extractall(dst/name)
+          else:
+              with tarfile.open(archive) as t: t.extractall(dst,filter="data")
+          PY
+      - name: Provision pinned CI-only Windows software OpenGL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d-26.2.2-release-msvc.7z'
+          $expected = '0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z' -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP 'diypets-mesa-ci'
+          New-Item -ItemType Directory -Force $root | Out-Null
+          & 7z x $archive "-o$root" -y
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
+          $gl = Get-ChildItem $root -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' }
+          if (@($gl).Count -ne 1) { throw 'Expected a single Mesa x64 OpenGL driver' }
+          $dest = Join-Path $PWD "native-installed/$env:ARTIFACT"
+          # Never modify the built binaries or the archived release. DLLs are
+          # added only to this extracted CI desktop, not stage/ or the zip.
+          Get-ChildItem $gl.Directory.FullName -File -Filter '*.dll' | Copy-Item -Destination $dest
+          if (!(Test-Path (Join-Path $dest 'opengl32.dll'))) { throw 'Missing app-local OpenGL' }
+          "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBGL_ALWAYS_SOFTWARE=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Force native-evidence | Out-Null
+          Get-ChildItem $dest -File -Filter '*.dll' | Get-FileHash -Algorithm SHA256 | ConvertTo-Json | Out-File native-evidence/windows-software-gl.json
+      - name: Run actual installed desktop application and native interaction assertions
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then export DIYPETS_TEST_DOCKSWIPE="$PWD/native-tools/dockswipe"; export DIYPETS_TEST_SPACE_REPEATS=3; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export DISPLAY=:97
+            export XDG_SESSION_TYPE=x11
+            export XAUTHORITY="$(mktemp)"
+            xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+            Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >native-evidence/xvfb.log 2>&1 &
+            xvfb_pid=$!
+            trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+            for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+            xdpyinfo >native-evidence/xdpyinfo.txt
+            # Negative session control: the exact extracted executable must refuse
+            # to show opaque rectangles when no compositor is running.
+            set +e
+            timeout 8s "native-installed/$ARTIFACT/diypets" >native-evidence/no-compositor.log 2>&1
+            rejection=$?
+            set -e
+            test "$rejection" -eq 1
+            grep -qi "compositing manager" native-evidence/no-compositor.log
+            openbox >native-evidence/openbox.log 2>&1 & wm_pid=$!
+            picom --backend xrender --no-vsync --config /dev/null >native-evidence/picom.log 2>&1 & picom_pid=$!
+            sleep 2
+            kill -0 "$picom_pid"
+            export DIYPETS_TEST_COMPOSITOR_PID="$picom_pid"
+            python scripts/test_native_x11_window.py
+          fi
+          python scripts/native_visual_oracle.py
+          python scripts/test_native_capture_registration.py
+          python scripts/test_native_readiness.py
+          python scripts/test_native_linux_dialog.py
+          python scripts/test_native_drag_target.py
+          python scripts/native_opaque_artwork.py
+          python scripts/test_native_backdrop.py
+          python scripts/native_squash_oracle.py
+          python -m compileall -q scripts/native_*.py scripts/test_native_*.py
+          set +e
+          python scripts/native_app_ui.py --installed-dir "native-installed/$ARTIFACT" --built-dir "target/$TARGET/release" --out native-evidence/ui --commit "$(git rev-parse HEAD)"
+          ui_status=$?
+          if [[ "$ui_status" -eq 0 ]]; then
+            python scripts/native_ui_contract.py native-evidence/ui/ui-report.json "$(git rev-parse HEAD)"
+            ui_status=$?
+          fi
+          set -e
+          python scripts/native_suite.py \
+            --installed "native-installed/$ARTIFACT/diypets$suffix" \
+            --built "target/$TARGET/release/diypets$suffix" \
+            --out native-evidence --commit "$(git rev-parse HEAD)"
+          test "$ui_status" -eq 0
+      - name: Exercise real virtual RandR monitor attach, cross-display drag and removal
+        if: runner.os == 'Linux' && !cancelled() && steps.native-deps.outcome == 'success' && steps.extract-package.outcome == 'success'
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          export DISPLAY=:96 XDG_SESSION_TYPE=x11
+          export XAUTHORITY="$(mktemp)"
+          xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          sudo -n /usr/lib/xorg/Xorg "$DISPLAY" -config "$PWD/scripts/native-xorg-dummy.conf" -auth "$XAUTHORITY" -nolisten tcp -noreset -logfile "$PWD/native-evidence/xorg-dummy.log" >native-evidence/xorg-dummy-stdout.log 2>&1 &
+          xorg_pid=$!
+          trap 'kill ${picom_pid:-} ${wm_pid:-} 2>/dev/null || true; sudo -n kill "$xorg_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+          for i in {1..40}; do xdpyinfo >/dev/null 2>&1 && break; sleep .25; done
+          xdpyinfo >native-evidence/xorg-xdpyinfo.txt
+          python scripts/native_randr_topology.py
+          openbox >native-evidence/xorg-openbox.log 2>&1 & wm_pid=$!
+          picom --backend xrender --no-vsync --config /dev/null >native-evidence/xorg-picom.log 2>&1 & picom_pid=$!
+          sleep 2
+          python scripts/native_linux_topology.py --installed "native-installed/$ARTIFACT/diypets" --built "target/$TARGET/release/diypets" --out native-evidence --commit "$(git rev-parse HEAD)"
+      - name: Native acceptance summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, pathlib
+          p=pathlib.Path("native-evidence/test-report.json")
+          r=json.loads(p.read_text()) if p.exists() else {"status":"blocked","error":"native test did not produce a report"}
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+              f.write("## Native desktop acceptance\n\n")
+              f.write(f"Status: **{r['status']}**\n\n")
+              f.write(f"Completed mascots: {len(r.get('cases',[]))}/5\n\n")
+              f.write(str(r.get("error",""))+"\n\n")
+              for failure in r.get("failures",[]):
+                  f.write("- "+failure["pet"]+": "+failure.get("reported_error",failure["error"])+"\n")
+              f.write("Unverified: "+", ".join(r.get("unverified",[]))+"\n")
+              f.write("System transitions: "+json.dumps(r.get("system_transitions",{}))+"\n")
+              ui=pathlib.Path("native-evidence/ui/ui-report.json")
+              if ui.exists():
+                  u=json.loads(ui.read_text())
+                  f.write("Settings/Creator UI: **"+u["status"]+"** ("+str(len(u.get("cases",[])))+" recorded checkpoints)\n")
+              topology=pathlib.Path("native-evidence/topology-report.json")
+              if topology.exists():
+                  t=json.loads(topology.read_text())
+                  f.write("RandR topology: **"+t["status"]+"** ("+str(len(t.get("cases",[])))+"/2 layouts)\n")
+          PY
+      - name: Upload graphical evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-evidence-${{ matrix.target }}
+          path: native-evidence/
+          if-no-files-found: warn
+      - name: Preserve the exact tested release archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-package-${{ matrix.target }}
+          path: |
             diypets-*.zip
             diypets-*.zip.sha256
             diypets-*.tar.gz
             diypets-*.tar.gz.sha256
             dist/diypets.skill
+          if-no-files-found: error
+  cargo-package-dry-run:
+    needs: release-preflight
+    if: ${{ !cancelled() && (needs.release-preflight.result == 'success' || needs.release-preflight.result == 'skipped') && (github.event_name != 'pull_request' || github.event.label.name == 'full-native-ui') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify Cargo package in a clean checkout (no upload)
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          cargo publish --locked --dry-run
+  publish:
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '')
+    needs: [build, cargo-package-dry-run]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: true
+          path: verified
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: release-source
+      - name: Verify complete exact archive set and SHA-256
+        run: node release-source/scripts/release_checks.mjs local verified
+      - name: Recheck release eligibility immediately before mutation
+        id: final-check
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: release-source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+        run: node scripts/prepare_release.mjs
+      - name: Create exact tag and draft from verified archives
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+          NEEDS_TAG: ${{ steps.final-check.outputs.needs_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$NEEDS_TAG" == true ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+          elif [[ "$NEEDS_TAG" != false ]]; then
+            echo "Missing tag decision" >&2; exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/diypets-release-notes.md" \
+            verified/diypets-x86_64-pc-windows-msvc.zip verified/diypets-x86_64-pc-windows-msvc.zip.sha256 \
+            verified/diypets-aarch64-apple-darwin.tar.gz verified/diypets-aarch64-apple-darwin.tar.gz.sha256 \
+            verified/diypets-x86_64-unknown-linux-gnu.tar.gz verified/diypets-x86_64-unknown-linux-gnu.tar.gz.sha256 \
+            verified/dist/diypets.skill
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
+          node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
+          printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload exact tested assets to a draft, never publish automatically
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            verified/diypets-*.zip
+            verified/diypets-*.zip.sha256
+            verified/diypets-*.tar.gz
+            verified/diypets-*.tar.gz.sha256
+            verified/dist/diypets.skill
+
+  publish-crate:
+    # This is explicitly opted in at dispatch, never triggered by ordinary pushes,
+    # a PR, a tag-only build, or a read-only acceptance run.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '' && inputs.publish_all
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: crates-io
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify exact release and successful standard CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          ALLOW_EXISTING_RELEASE: "true"
+        run: node scripts/prepare_release.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: true
+          path: verified
+      - name: Compare all seven uploaded assets with this run's tested packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/publish-release.json"
+          node scripts/release_checks.mjs metadata "$RUNNER_TEMP/publish-release.json" "$TAG" stable
+          dest="$(mktemp -d)"
+          trap 'rm -rf "$dest" verified' EXIT
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
+          node scripts/release_checks.mjs compare verified "$dest"
+      - name: Reject an already published crate version
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: node scripts/release_checks.mjs crate-absent "$TAG"
+      - name: Verify the real Cargo package (no publication)
+        run: |
+          set -euo pipefail
+          test -z "$(git status --porcelain)"
+          cargo publish --locked --dry-run
+      - name: Recheck current main, CI and release immediately before publication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT_TAG: ${{ inputs.draft_tag }}
+          ALLOW_EXISTING_RELEASE: "true"
+        run: node scripts/prepare_release.mjs
+      - name: Obtain short-lived crates.io publishing credential
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the verified GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          elif [[ "$draft" != false ]]; then
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft | not) and (.isPrerelease | not)' >/dev/null
+      - name: Publish crate with the trusted credential
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
+      - name: Publication summary
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          printf 'Published GitHub release: https://github.com/%s/releases/tag/%s\nPublished crate: https://crates.io/crates/diypets/%s\n' "$GITHUB_REPOSITORY" "$TAG" "${TAG#v}" >> "$GITHUB_STEP_SUMMARY"

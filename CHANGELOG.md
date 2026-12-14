@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.4] - 2026-12-10
+
+### Fixed
+- macOS: native premultiplied-alpha Cocoa presentation, retained artwork layers, non-activating window behavior, and recovery across Mission Control and Spaces.
+- Linux X11: native ARGB presentation, compositor loss/restart recovery, and per-monitor positioning; native Wayland global positioning remains unsupported.
+- Windows: resolve custom mascot spawn bounds against the actual desktop, apply layered position and size atomically, and retry failed presentations without caching them.
+- Settings and Creator: correct native dialog interactions, compact layouts, clipboard operations, and project save/open and dirty-state behavior.
+
+### Security
+- Update locked dependencies for the serde_json advisories and yanked pin-project-lite release (#82).
+
+### Verification
+- The merged rendering candidate (#81) passed all ten standard CI jobs and the complete hosted Windows, macOS ARM64, and Linux native acceptance matrix: 15 mascot journeys, 81 required Settings/Creator checkpoints per platform, and Linux RandR topology checks. See [native evidence](https://github.com/smresponsibilities/diypets/actions/runs/48569633701).
+- Release-tag CI rebuilds and validates the exact distributed archives before creating a draft. Physical-device coverage remains separate; see [native UI coverage](docs/native-ui-coverage.md).
+
 ## [0.4.3] - 2026-12-04
 
 > Supersedes the pre-PR14 `v0.4.2` GitHub tag/release (2026-12-03) — that tag predates the offline-packs merge and was never published to crates.io; v0.4.3 is the consolidated release after PR #14. The old `v0.4.2` release stays untouched for immutability.
