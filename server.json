@@ -6,12 +6,12 @@
     "url": "https://github.com/smresponsibilities/diypets",
     "source": "github"
   },
-  "version": "0.4.1",
+  "version": "0.4.3",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "diypets",
-      "version": "0.4.1",
+      "version": "0.4.3",
       "transport": {
         "type": "stdio"
       }

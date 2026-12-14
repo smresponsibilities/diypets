@@ -1,0 +1,36 @@
+name: DIYPets website tools
+on:
+  pull_request:
+    paths: ['docs/**','scripts/test-sprite-converter.mjs','.github/workflows/website-tools.yml']
+permissions:
+  contents: read
+jobs:
+  converter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - name: Check grid, encoder parity and GIF decode
+        run: |
+          GIF_TEST_PATH="$RUNNER_TEMP/sprite.gif" node --test scripts/test-sprite-converter.mjs
+          python - "$RUNNER_TEMP/sprite.gif" <<'PY'
+          import sys
+          from PIL import Image
+          im = Image.open(sys.argv[1])
+          assert im.size == (2, 1) and im.n_frames == 2
+          assert im.convert('RGBA').getpixel((0,0)) == (255,0,0,255)
+          assert im.convert('RGBA').getpixel((1,0))[3] == 0
+          im.seek(1)
+          assert im.convert('RGBA').getpixel((0,0))[3] == 0
+          assert im.convert('RGBA').getpixel((1,0)) == (0,255,0,255)
+          print('Decoded GIF frames, colors and transparency verified')
+          PY
+      - name: Browser script syntax
+        run: node --check docs/sprite-sheet-to-gif/converter.mjs
