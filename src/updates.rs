@@ -463,8 +463,13 @@ impl UpdateChecker {
     /// Serialize delivery across processes. A failed renderer cannot consume a reminder.
     pub fn deliver_notice<T>(&self, v: &str, render: impl FnOnce() -> Option<T>) -> Option<T> {
         if !self.prefs.enabled || self.available().as_deref() != Some(v) { return None; }
-        let _lease = Lease::acquire(&self.dir, "notice.lock")?;
         let path = self.dir.join("notice.json");
+        // Already-delivered releases are the normal steady state. Avoid
+        // creating/removing a lock and re-reading cache/preferences every poll.
+        // Revalidate under the lease before any actual notification.
+        let observed: Notice = read(&path);
+        if observed.version == v && observed.at >= snooze_deadline(&self.prefs, v) { return None; }
+        let _lease = Lease::acquire(&self.dir, "notice.lock")?;
         let prefs: Preferences = read_preferences(&self.dir.join("preferences.json"));
         let cache: Cache = read(&self.dir.join("cache.json"));
         if !prefs.enabled || candidate(&cache, &prefs, now(), CURRENT).as_deref() != Some(v) {
@@ -781,6 +786,12 @@ mod tests {
         assert_eq!(saved.version, "999.0.0");
         checker.reload();
         assert!(checker.deliver_notice::<()>("999.0.0", || panic!("duplicate rendered")).is_none());
+        // An expired snooze must still allow a previously delivered release.
+        assert!(save(&checker.dir.join("notice.json"), &Notice { version: "999.0.0".into(), at: at.saturating_sub(2) }));
+        let prefs = Preferences { snooze_until: at.saturating_sub(1), snoozed_version: Some("999.0.0".into()), ..Preferences::default() };
+        assert!(save(&checker.dir.join("preferences.json"), &prefs));
+        checker.reload();
+        assert_eq!(checker.deliver_notice("999.0.0", || Some(99)), Some(99));
         checker.cache.latest = Some("999.0.1".into());
         assert!(save(&checker.dir.join("cache.json"), &checker.cache));
         assert_eq!(checker.deliver_notice("999.0.1", || Some(7)), Some(7));
