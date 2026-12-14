@@ -1440,13 +1440,15 @@ impl eframe::App for MyApp {
         // panel: a tall header can clip the copy control on compact displays.
         if self.update_help {
             if let Some(v) = self.updates.available() {
-                let size = ui.ctx().input(|i| {
-                    i.viewport().inner_rect.map_or(egui::vec2(640.0, 480.0), |r| r.size())
-                });
-                egui::Modal::new(egui::Id::new("upgrade_diypets")).show(ui.ctx(), |ui| {
+                let viewport = ui.ctx().content_rect();
+                let size = viewport.size();
+                let id = egui::Id::new("upgrade_diypets");
+                egui::Modal::new(id)
+                    .area(egui::Modal::default_area(id).constrain_to(viewport.shrink(8.0)))
+                    .show(ui.ctx(), |ui| {
                     ui.set_width((size.x - 80.0).clamp(280.0, 440.0));
                     ui.heading("Upgrade DIYPets");
-                    ui.label(format!("v{} → v{v}", diypets::updates::CURRENT));
+                    ui.label(format!("v{} to v{v}", diypets::updates::CURRENT));
                     ui.separator();
                     egui::ScrollArea::vertical()
                         .max_height((size.y - 150.0).clamp(100.0, 290.0))
@@ -1481,6 +1483,7 @@ impl eframe::App for MyApp {
                     if ui_probe::record("updates:close", ui.button("Done")).clicked() {
                         self.update_help = false;
                     }
+                    ui_probe::rect("updates:dialog-content", ui.min_rect(), true);
                 });
                 if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
                     self.update_help = false;

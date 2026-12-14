@@ -82,6 +82,8 @@ def validate(report,commit,root):
             assert case["clipboard_verified"] is True,"native clipboard round trip missing"
             layout=case["layout"]
             assert layout["navigation"]==3 and abs(layout["width"]-640)<=45 and abs(layout["height"]-480)<=65,"compact upgrade dialog layout missing"
+            x0,y0,x1,y1=layout["dialog_bounds"]
+            assert 0<=x0<x1<=layout["width"] and 0<=y0<y1<=layout["height"],"full dialog clipped"
         if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
             assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"update runner identity absent"
             assert case["release"]=="999.1.0","update runner fixture identity absent"

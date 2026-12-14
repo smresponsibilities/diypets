@@ -22,7 +22,7 @@ def main():
             if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
                 case.update(sha256="2"*64,release="999.1.0")
         compact=next(c for c in report["cases"] if c["case"]=="update-origin-cargo-compact")
-        compact.update(clipboard_verified=True,layout={"navigation":3,"width":640,"height":480})
+        compact.update(clipboard_verified=True,layout={"navigation":3,"width":640,"height":480,"dialog_bounds":[90,90,550,400]})
         custom=next(c for c in report["cases"] if c["case"]=="custom-export-playback")
         custom.update(sha256="2"*64,samples=[{"rect":[i,0,16,16],"artwork":{"mask_iou":.99,"mean_rgb_error":1}} for i in range(8)])
         report["updater_idle_benchmark"]={"scope":"same-binary warm-cache idle preference comparison",
@@ -61,6 +61,7 @@ def main():
             return next(c for c in r["cases"] if c["case"]=="update-origin-cargo-compact")
         reject(lambda r:compact_case(r).update(clipboard_verified=False))
         reject(lambda r:compact_case(r)["layout"].update(height=900))
+        reject(lambda r:compact_case(r)["layout"].update(dialog_bounds=[90,90,650,400]))
         reject(lambda r:r.pop("updater_idle_benchmark"))
         reject(lambda r:r["updater_idle_benchmark"].update(sha256="9"*64))
         # Match the sidecar deliberately so these exercise semantic checks,
@@ -94,7 +95,7 @@ def main():
         reject(lambda r:None)
         (root/"fixture.png").write_bytes(b"not a PNG")
         reject(lambda r:None)
-        print(f"Evidence contract: {expected} required checkpoints, 39 negative controls passed")
+        print(f"Evidence contract: {expected} required checkpoints, 40 negative controls passed")
 
 if __name__=="__main__":
     main()

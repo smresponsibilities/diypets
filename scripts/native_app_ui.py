@@ -23,7 +23,7 @@ from native_desktop_acceptance import native_window
 from native_visual_oracle import sprite_tiles
 from native_file_dialog import exercise, native_close, paste_text
 from native_backdrop import establish_backdrop
-from native_ui_layout import layout_case
+from native_ui_layout import layout_case, resize, navigation_layout
 from native_draw_edges import drawing_edges
 from native_capture_registration import registered_capture, RegistrationError
 from native_readiness import StartupPaint
@@ -217,8 +217,24 @@ def update_reminder_flow(app, directory):
     app.capture("update-origin-cargo")
     # A widget present in the probe may still be visually clipped by a panel.
     # Exercise the actual compact window and verify the OS clipboard round trip.
-    layout_case(app,["updates:method:Cargo","updates:copy","updates:close"],640,480,
-                "update-origin-cargo-compact")
+    before=app.wait(lambda s:True,"pre-resize upgrade snapshot")
+    resize(app,640,480)
+    keys=["updates:method:Cargo","updates:copy","updates:close"]
+    def compact_dialog(s):
+        l,t,r,b=s["inner"]
+        if abs(r-l-640)>45 or abs(b-t-480)>65 or s["frame"]<before["frame"]+5:
+            return False
+        try:
+            layout=navigation_layout(s,keys)
+            x0,y0,x1,y1=s["widgets"]["updates:dialog-content"]["rect"]
+            return 0<=x0<x1<=layout["width"] and 0<=y0<y1<=layout["height"]
+        except (AssertionError,KeyError):
+            return False
+    snap=app.wait(compact_dialog,"full upgrade dialog did not settle within compact viewport")
+    layout=navigation_layout(snap,keys)
+    layout["dialog_bounds"]=snap["widgets"]["updates:dialog-content"]["rect"]
+    app.capture("update-origin-cargo-compact")
+    app.report["cases"][-1]["layout"]=layout
     # Seed a distinct value to prevent stale clipboard contents passing the test.
     sentinel="DIYPets native clipboard negative control"
     if sys.platform=="darwin":
@@ -675,16 +691,18 @@ def updater_idle_measurement(installed, built, out, report, suffix, extra_env, u
                 temp.write_text(json.dumps({"enabled":enabled}))
                 os.replace(temp,prefs)
                 time.sleep(6)
-                start=time.monotonic()
+                start=time.monotonic_ns()
                 cpu=process.cpu_times()
                 first=cpu.user+cpu.system
                 rss=[]
-                for _ in range(12):
-                    time.sleep(1)
+                for index in range(1,13):
+                    deadline=start+index*1_000_000_000
+                    while (remaining:=deadline-time.monotonic_ns())>0:
+                        time.sleep(remaining/1_000_000_000)
                     assert proc.poll() is None,"benchmark runner exited"
                     rss.append(process.memory_info().rss)
                 cpu=process.cpu_times()
-                elapsed=time.monotonic()-start
+                elapsed=(time.monotonic_ns()-start)/1_000_000_000
                 samples.append({"auto_check":enabled,"elapsed_seconds":elapsed,
                     "cpu_seconds":cpu.user+cpu.system-first,
                     "rss_bytes":rss})
