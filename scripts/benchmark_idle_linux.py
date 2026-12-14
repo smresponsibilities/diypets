@@ -21,7 +21,7 @@ def counters(pid):
     return ticks/os.sysconf("SC_CLK_TCK"),rss
 
 def mapped(pid):
-    result=subprocess.run(["xdotool","search","--onlyvisible","--pid",str(pid),
+    result=subprocess.run(["xdotool","search","--all","--onlyvisible","--pid",str(pid),
         "--name","^diypets - highland_cow$"],capture_output=True,text=True,timeout=3)
     return result.returncode==0 and bool(result.stdout.strip())
 
