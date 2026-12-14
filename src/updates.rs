@@ -325,7 +325,8 @@ impl UpdateChecker {
         true
     }
     pub fn available(&self) -> Option<String> {
-        if archive().is_none() || (!self.prefs.enabled && !self.manual_view) { return None; }
+        archive()?;
+        if !self.prefs.enabled && !self.manual_view { return None; }
         if self.manual_view {
             let mut prefs = self.prefs.clone();
             prefs.skipped = None;
