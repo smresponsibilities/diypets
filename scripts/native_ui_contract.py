@@ -11,6 +11,8 @@ REQUIRED={
    "herd-clear","herd-cap","tab-controls","toggle-always_on_top","toggle-climb_windows",
    "toggle-click_through","toggle-typing_reflex","toggle-cpu_sprint","toggle-start_on_login",
    "slider-pet_size","slider-walk_speed","tab-gallery","import-pack-cancelled","clean-close",
+   "update-available","update-origin-unknown","update-origin-cargo","update-snoozed",
+   "update-new-version-after-snooze","update-skipped","update-manual-check","update-auto-disabled",
  },
  "diypets-creator":{
    "compact-layout","normal-layout","draw-start","shortcuts-open","paint","undo","redo",

@@ -30,6 +30,9 @@ def main():
         reject(lambda r:r.update(status="failed"))
         reject(lambda r:r.update(commit="b"*40))
         reject(lambda r:r["cases"].pop())
+        # Missing updater evidence must fail even if every unrelated UI case passes.
+        for missing in sorted(c for c in REQUIRED["diypets-settings"] if c.startswith("update-")):
+            reject(lambda r:r.update(cases=[c for c in r["cases"] if c["case"]!=missing]))
         reject(lambda r:r["binaries"].pop("diypets-creator"))
         reject(lambda r:r["cases"][0].update(status="failed"))
         reject(lambda r:r["cases"][0].update(screenshot="missing.png"))
@@ -50,7 +53,7 @@ def main():
         reject(lambda r:None)
         (root/"fixture.png").write_bytes(b"not a PNG")
         reject(lambda r:None)
-        print(f"Evidence contract: {expected} required checkpoints, 16 negative controls passed")
+        print(f"Evidence contract: {expected} required checkpoints, 24 negative controls passed")
 
 if __name__=="__main__":
     main()
