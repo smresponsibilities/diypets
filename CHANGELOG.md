@@ -1,6 +1,37 @@
 # Changelog
 
-## [0.4.1] - Unreleased
+## [0.4.4] - 2026-12-10
+
+### Fixed
+- macOS: native premultiplied-alpha Cocoa presentation, retained artwork layers, non-activating window behavior, and recovery across Mission Control and Spaces.
+- Linux X11: native ARGB presentation, compositor loss/restart recovery, and per-monitor positioning; native Wayland global positioning remains unsupported.
+- Windows: resolve custom mascot spawn bounds against the actual desktop, apply layered position and size atomically, and retry failed presentations without caching them.
+- Settings and Creator: correct native dialog interactions, compact layouts, clipboard operations, and project save/open and dirty-state behavior.
+
+### Security
+- Update locked dependencies for the serde_json advisories and yanked pin-project-lite release (#82).
+
+### Verification
+- The merged rendering candidate (#81) passed all ten standard CI jobs and the complete hosted Windows, macOS ARM64, and Linux native acceptance matrix: 15 mascot journeys, 81 required Settings/Creator checkpoints per platform, and Linux RandR topology checks. See [native evidence](https://github.com/smresponsibilities/diypets/actions/runs/48569633701).
+- Release-tag CI rebuilds and validates the exact distributed archives before creating a draft. Physical-device coverage remains separate; see [native UI coverage](docs/native-ui-coverage.md).
+
+## [0.4.3] - 2026-12-04
+
+> Supersedes the pre-PR14 `v0.4.2` GitHub tag/release (2026-12-03) — that tag predates the offline-packs merge and was never published to crates.io; v0.4.3 is the consolidated release after PR #14. The old `v0.4.2` release stays untouched for immutability.
+
+### Added
+- **Offline built-in mascots (PR #14):** the runner now embeds all 5 `made_by_sm` packs as gz-compressed XML payloads at build time (`build.rs` + `flate2`), so `dog`, `goat`, `highland_cow`, `polar_bear`, and `stegosaurus` open with zero download even on a fresh offline machine. `diypets`, `diypets-settings`, and `diypets-creator` gain a `--check-builtins` diagnostic; the creator's reserved-ID guard is now driven by the embedded catalog.
+- **Locked, audited dependency builds (PR #14):** CI enforces `--locked` resolution, the `rustix`/`tokio` dependency edge was patched, and release-size benchmarks are opt-in.
+- **MCP marketplace identity:** `mcp-name` metadata and marketplace logos (incl. Cline). The stdio manifest exposes 8 tools: `launch_app`, `react_pet`, `say`, `create_pet_from_svg`, `drop_ball`, `spawn_pet`, `set_follow_cursor`, `list_herd`.
+- **Installer hardening (PR #12):** PowerShell 5.1 compatibility, locked-upgrade and headless-launch fixes, archive-layout and checksum-rejection installer tests.
+
+### Fixed
+- Windows install command rendering on crates.io (0.4.1 publish artifact; main README was already corrected).
+
+### Docs
+- Isolated visual rig comparison laboratory (29 renderers) and contributor-onboarding refresh.
+
+## [0.4.1] - 2026-11-23
 
 ### Fixed
 - Fix Linux Clippy errors in platform-specific code.
