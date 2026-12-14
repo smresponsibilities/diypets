@@ -17,6 +17,9 @@ def main():
             name:{"sha256":"1"*64,"pid":1} for name in ("diypets-settings","diypets-creator")
         },"cases":[{"app":app,"case":case,"status":"passed","screenshot":"fixture.png"}
                    for app,cases in REQUIRED.items() for case in sorted(cases)]}
+        for case in report["cases"]:
+            if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
+                case.update(sha256="2"*64,release="999.1.0")
         custom=next(c for c in report["cases"] if c["case"]=="custom-export-playback")
         custom.update(sha256="2"*64,samples=[{"rect":[i,0,16,16],"artwork":{"mask_iou":.99,"mean_rgb_error":1}} for i in range(8)])
         expected=sum(map(len,REQUIRED.values()))
@@ -31,7 +34,7 @@ def main():
         reject(lambda r:r.update(commit="b"*40))
         reject(lambda r:r["cases"].pop())
         # Missing updater evidence must fail even if every unrelated UI case passes.
-        for missing in sorted(c for c in REQUIRED["diypets-settings"] if c.startswith("update-")):
+        for missing in sorted(c for cases in REQUIRED.values() for c in cases if c.startswith("update-")):
             reject(lambda r:r.update(cases=[c for c in r["cases"] if c["case"]!=missing]))
         reject(lambda r:r["binaries"].pop("diypets-creator"))
         reject(lambda r:r["cases"][0].update(status="failed"))
@@ -53,7 +56,7 @@ def main():
         reject(lambda r:None)
         (root/"fixture.png").write_bytes(b"not a PNG")
         reject(lambda r:None)
-        print(f"Evidence contract: {expected} required checkpoints, 24 negative controls passed")
+        print(f"Evidence contract: {expected} required checkpoints, 26 negative controls passed")
 
 if __name__=="__main__":
     main()

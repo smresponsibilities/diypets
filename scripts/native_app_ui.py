@@ -560,6 +560,67 @@ def custom_playback(installed,built,out,report,suffix):
         root.destroy()
 
 
+def runner_update_flow(installed, built, out, report, suffix, extra_env, updates):
+    exe=installed/("diypets"+suffix)
+    digest=sha(exe)
+    assert digest==sha(built/("diypets"+suffix)), "runner binary differs from build"
+    stamp=int(time.time())
+    (updates/"cache.json").write_text(json.dumps({"checked":stamp,"next_check":stamp+86400,
+        "latest":"999.1.0","etag":None,"failures":0}))
+    (updates/"preferences.json").write_text(json.dumps({"enabled":True}))
+    notice=updates/"notice.json"
+    notice.unlink(missing_ok=True)
+    env=dict(os.environ,**extra_env)
+    previous=None
+    for restart in (False,True):
+        proc=None
+        with (out/("update-runner-restart.log" if restart else "update-runner.log")).open("wb") as log:
+            try:
+                proc=subprocess.Popen([str(exe)],cwd=installed,env=env,stdout=log,stderr=subprocess.STDOUT)
+                deadline=time.monotonic()+25
+                while time.monotonic()<deadline:
+                    assert proc.poll() is None,"update runner exited"
+                    try:
+                        native_window(proc.pid,"diypets - highland_cow")
+                        break
+                    except AssertionError:time.sleep(.15)
+                else:raise AssertionError("update runner window missing")
+                if restart:
+                    until=time.monotonic()+11
+                    while time.monotonic()<until:
+                        assert proc.poll() is None,"restarted runner exited"
+                        assert notice.read_bytes()==previous,"duplicate release notice recorded"
+                        time.sleep(.2)
+                    label="update-runner-restart-dedup"
+                else:
+                    until=time.monotonic()+25
+                    while time.monotonic()<until:
+                        assert proc.poll() is None,"update runner exited before reminder"
+                        if notice.is_file():
+                            try:
+                                saved=json.loads(notice.read_text())
+                                native_window(proc.pid,"diypets-bubble")
+                                if saved["version"]=="999.1.0":
+                                    previous=notice.read_bytes()
+                                    break
+                            except (AssertionError, OSError, ValueError):pass
+                        time.sleep(.15)
+                    else:raise AssertionError("native update bubble or persisted notice missing")
+                    time.sleep(.3)
+                    label="update-runner-bubble"
+                filename=label+".png"
+                with mss.MSS() as screen:
+                    shot=screen.grab(screen.monitors[1])
+                    Image.frombytes("RGB",shot.size,shot.rgb).save(out/filename)
+                report["cases"].append({"app":"diypets","case":label,"status":"passed",
+                    "screenshot":filename,"sha256":digest,"release":"999.1.0"})
+            finally:
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    try:proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--installed-dir",type=Path,required=True)
@@ -606,6 +667,11 @@ def main():
             if app:
                 app.close()
                 app=None
+        try:
+            runner_update_flow(installed,args.built_dir.resolve(),out,report,suffix,extra_env,updates)
+        except Exception as e:
+            import traceback
+            failures.append({"app":"update-runner","error":str(e),"traceback":traceback.format_exc()})
         for stem,title,flow in (("diypets-settings","DIYPets Settings",lambda a:settings_flow(a,settings)),("diypets-creator","DIYPets Studio V3",lambda a:studio_flow(a,installed))):
             try:
                 app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)

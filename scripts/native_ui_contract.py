@@ -25,7 +25,7 @@ REQUIRED={
    "reject-reserved-pack-id","overwrite-accepted","draw-op-fill","draw-op-erase","draw-op-shade","draw-op-pick",
    "draw-op-recolor","draw-op-line","draw-op-rect","draw-op-oval","draw-op-select-copy-delete-paste",
  }|{"tool-"+x for x in ("erase","fill","shade","recolor","pick","line","rect","oval","select","brush")},
- "diypets":{"custom-export-playback"},
+ "diypets":{"custom-export-playback","update-runner-bubble","update-runner-restart-dedup"},
 }
 
 def validate_image(root,name):
@@ -56,6 +56,9 @@ def validate(report,commit,root):
             assert "screenshot" in case,"checkpoint screenshot omitted"
         if "screenshot" in case:
             validate_image(root,case["screenshot"])
+        if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
+            assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"update runner identity absent"
+            assert case["release"]=="999.1.0","update runner fixture identity absent"
         if case["case"]=="custom-export-playback":
             samples=case["samples"]
             assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"custom runner identity absent"
