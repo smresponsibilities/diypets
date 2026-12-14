@@ -1,7 +1,7 @@
 import unittest
 from pathlib import PurePosixPath
 from PIL import Image
-from native_readiness import stable_ready, selected_exact, StartupPaint, unique_mac_action
+from native_readiness import stable_ready, selected_exact, StartupPaint, unique_mac_action, mac_panel_chrome
 
 
 class Clock:
@@ -49,6 +49,26 @@ class Tests(unittest.TestCase):
             return 'owned-cancel'
         with self.assertRaises(AssertionError):
             stable_ready(read, timeout=12, max_gap=3., clock=c.now, sleep=c.sleep)
+
+    def test_mac_chrome_excludes_file_rows(self):
+        nodes = {0: {"AXRole":"AXWindow","AXChildren":[1,2,3]},
+                 1: {"AXRole":"AXTable","AXChildren":list(range(4,604))},
+                 2: {"AXRole":"AXButton","AXTitle":"Cancel","AXEnabled":True},
+                 3: {"AXRole":"AXButton","AXTitle":"Open","AXEnabled":False}}
+        nodes.update({n:{"AXRole":"AXRow","AXChildren":[]} for n in range(4,604)})
+        touched=[]
+        def value(item,key):
+            touched.append(item)
+            return nodes[item].get(key)
+        controls=mac_panel_chrome(0,value)
+        self.assertEqual(controls,[0,1,2,3])
+        self.assertEqual(unique_mac_action(controls,value,{"cancel"}),2)
+        self.assertTrue(all(n<4 for n in touched))
+        nodes[0]["AXChildren"].append(604)
+        nodes[604]={"AXRole":"AXButton","AXTitle":"Cancel","AXEnabled":True}
+        self.assertIsNone(unique_mac_action(mac_panel_chrome(0,value),value,{"cancel"}))
+        nodes[0]["AXChildren"]=list(range(4,604))
+        self.assertEqual(mac_panel_chrome(0,value),[])
 
     def test_mac_button_identity(self):
         controls = {
