@@ -12,7 +12,7 @@ REQUIRED={
    "herd-clear","herd-cap","tab-controls","toggle-always_on_top","toggle-climb_windows",
    "toggle-click_through","toggle-typing_reflex","toggle-cpu_sprint","toggle-start_on_login",
    "slider-pet_size","slider-walk_speed","tab-gallery","import-pack-cancelled","clean-close",
-   "update-available","update-origin-unknown","update-origin-cargo","update-snoozed",
+   "update-available","update-origin-unknown","update-origin-cargo","update-origin-cargo-compact","update-snoozed",
    "update-new-version-after-snooze","update-skipped","update-manual-check","update-auto-disabled",
  },
  "diypets-creator":{
@@ -78,6 +78,10 @@ def validate(report,commit,root):
             assert "screenshot" in case,"checkpoint screenshot omitted"
         if "screenshot" in case:
             validate_image(root,case["screenshot"])
+        if case["case"]=="update-origin-cargo-compact":
+            assert case["clipboard_verified"] is True,"native clipboard round trip missing"
+            layout=case["layout"]
+            assert layout["navigation"]==3 and abs(layout["width"]-640)<=45 and abs(layout["height"]-480)<=65,"compact upgrade dialog layout missing"
         if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
             assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"update runner identity absent"
             assert case["release"]=="999.1.0","update runner fixture identity absent"

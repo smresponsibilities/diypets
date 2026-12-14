@@ -492,6 +492,7 @@ struct MyApp {
     runner_process: Option<std::process::Child>,
     updates: diypets::updates::UpdateChecker,
     update_help: bool,
+    update_copied: bool,
     install_method: diypets::updates::InstallMethod,
     test_bubble_text: String,
     mcp_snippet: String,
@@ -543,6 +544,7 @@ impl MyApp {
             runner_process: None,
             updates: diypets::updates::UpdateChecker::default(),
             update_help: false,
+            update_copied: false,
             install_method: diypets::updates::InstallMethod::default(),
             test_bubble_text: "Build passed!".to_string(),
             mcp_snippet,
@@ -1090,30 +1092,9 @@ impl eframe::App for MyApp {
                             }
                         });
                         ui.small("Use your original package manager. Its version may lag behind GitHub.");
-                        if ui_probe::record("updates:options", ui.button(if self.update_help { "Hide upgrade options" } else { "Upgrade options" })).clicked() {
-                            self.update_help = !self.update_help;
-                        }
-                        if self.update_help {
-                            ui.small("Choose the method you originally used. No installation is performed here.");
-                            ui.horizontal_wrapped(|ui| {
-                                for method in diypets::updates::InstallMethod::ALL {
-                                    if method.supported() {
-                                        let key = format!("updates:method:{}", method.label());
-                                        ui_probe::record(&key, ui.selectable_value(&mut self.install_method, method, method.label()));
-                                    }
-                                }
-                            });
-                            ui.small(self.install_method.guidance());
-                            ui.small("Close DIYPets, Settings and Creator before upgrading.");
-                            if let Some(command) = self.install_method.command() {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui_probe::record("updates:command", ui.monospace(command));
-                                    if ui_probe::record("updates:copy", ui.button("Copy command")).clicked() {
-                                        ui.ctx().copy_text(command.to_owned());
-                                        self.toasts.info("Copied; no command was run");
-                                    }
-                                });
-                            }
+                        if ui_probe::record("updates:options", ui.button("Upgrade options")).clicked() {
+                            self.update_help = true;
+                            self.update_copied = false;
                         }
                     });
             }
@@ -1454,6 +1435,60 @@ impl eframe::App for MyApp {
                 });
             }
         });
+
+        // Expanded instructions belong in a bounded modal, not the top
+        // panel: a tall header can clip the copy control on compact displays.
+        if self.update_help {
+            if let Some(v) = self.updates.available() {
+                let size = ui.ctx().input(|i| {
+                    i.viewport().inner_rect.map_or(egui::vec2(640.0, 480.0), |r| r.size())
+                });
+                egui::Modal::new(egui::Id::new("upgrade_diypets")).show(ui.ctx(), |ui| {
+                    ui.set_width((size.x - 80.0).clamp(280.0, 440.0));
+                    ui.heading("Upgrade DIYPets");
+                    ui.label(format!("v{} → v{v}", diypets::updates::CURRENT));
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height((size.y - 150.0).clamp(100.0, 290.0))
+                        .show(ui, |ui| {
+                            ui.label("Choose your original installation method. DIYPets does not install updates.");
+                            ui.horizontal_wrapped(|ui| {
+                                for method in diypets::updates::InstallMethod::ALL {
+                                    if method.supported() {
+                                        let key = format!("updates:method:{}", method.label());
+                                        if ui_probe::record(&key, ui.selectable_value(&mut self.install_method, method, method.label())).changed() {
+                                            self.update_copied = false;
+                                        }
+                                    }
+                                }
+                            });
+                            ui.label(self.install_method.guidance());
+                            ui.label("Close DIYPets, Settings and Creator before upgrading.");
+                            if let Some(command) = self.install_method.command() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui_probe::record("updates:command", ui.monospace(command));
+                                    if ui_probe::record("updates:copy", ui.button("Copy command")).clicked() {
+                                        ui.ctx().copy_text(command.to_owned());
+                                        self.update_copied = true;
+                                    }
+                                });
+                                if self.update_copied {
+                                    ui.small("Copied to clipboard. No command was run.");
+                                }
+                            }
+                        });
+                    ui.separator();
+                    if ui_probe::record("updates:close", ui.button("Done")).clicked() {
+                        self.update_help = false;
+                    }
+                });
+                if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.update_help = false;
+                }
+            } else {
+                self.update_help = false;
+            }
+        }
 
         if open_creator {
             Self::launch_sibling(&mut self.creator_process, "diypets-creator");

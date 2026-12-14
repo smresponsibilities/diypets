@@ -215,8 +215,22 @@ def update_reminder_flow(app, directory):
     app.click("updates:method:Cargo")
     app.wait(lambda s: "updates:command" in s["widgets"] and "updates:copy" in s["widgets"], "confirmed Cargo origin must offer scoped command")
     app.capture("update-origin-cargo")
-    app.click("updates:options")
-    app.wait(lambda s: "updates:method:Cargo" not in s["widgets"], "upgrade options did not collapse")
+    # A widget present in the probe may still be visually clipped by a panel.
+    # Exercise the actual compact window and verify the OS clipboard round trip.
+    layout_case(app,["updates:method:Cargo","updates:copy","updates:close"],640,480,
+                "update-origin-cargo-compact")
+    app.click("updates:copy")
+    app.click("updates:close")
+    app.wait(lambda s: "updates:method:Cargo" not in s["widgets"], "upgrade dialog did not close")
+    app.click("gallery:search")
+    app.wait(lambda s:s["widgets"].get("gallery:search",{}).get("focused",False),"clipboard target did not focus")
+    gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
+    gui.hotkey("command" if sys.platform=="darwin" else "ctrl","v")
+    app.wait(lambda s:s["state"]["search"]=="cargo install diypets --locked",
+             "actual copied command did not arrive via native clipboard")
+    app.report["cases"][-1]["clipboard_verified"]=True
+    app.text("gallery:search","")
+    app.wait(lambda s:s["state"]["search"]=="","clear clipboard test search")
     app.click("updates:later")
     app.wait(lambda s: "updates:later" not in s["widgets"], "snooze did not hide banner")
     prefs = directory/"preferences.json"
