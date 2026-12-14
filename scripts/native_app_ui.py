@@ -219,18 +219,25 @@ def update_reminder_flow(app, directory):
     # Exercise the actual compact window and verify the OS clipboard round trip.
     layout_case(app,["updates:method:Cargo","updates:copy","updates:close"],640,480,
                 "update-origin-cargo-compact")
+    # Seed a distinct value to prevent stale clipboard contents passing the test.
+    sentinel="DIYPets native clipboard negative control"
+    if sys.platform=="darwin":
+        write_cmd,read_cmd,encoding=["pbcopy"],["pbpaste"],"utf-8"
+    elif sys.platform=="win32":
+        write_cmd,read_cmd,encoding=["clip.exe"],["powershell.exe","-NoProfile","-NonInteractive",
+            "-Command","[Console]::Write((Get-Clipboard -Raw))"],"utf-16le"
+    else:
+        write_cmd,read_cmd,encoding=["xclip","-selection","clipboard","-i"],["xclip","-selection","clipboard","-o"],"utf-8"
+    def clipboard():
+        return subprocess.check_output(read_cmd,text=True,timeout=5).strip()
+    subprocess.run(write_cmd,input=sentinel.encode(encoding),check=True,timeout=5,
+                   stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    assert clipboard()==sentinel,"could not seed native clipboard"
     app.click("updates:copy")
+    app.wait(lambda s:clipboard()=="cargo install diypets --locked","native clipboard did not receive exact command")
+    app.report["cases"][-1]["clipboard_verified"]=True
     app.click("updates:close")
     app.wait(lambda s: "updates:method:Cargo" not in s["widgets"], "upgrade dialog did not close")
-    app.click("gallery:search")
-    app.wait(lambda s:s["widgets"].get("gallery:search",{}).get("focused",False),"clipboard target did not focus")
-    gui.hotkey("command" if sys.platform=="darwin" else "ctrl","a")
-    gui.hotkey("command" if sys.platform=="darwin" else "ctrl","v")
-    app.wait(lambda s:s["state"]["search"]=="cargo install diypets --locked",
-             "actual copied command did not arrive via native clipboard")
-    app.report["cases"][-1]["clipboard_verified"]=True
-    app.text("gallery:search","")
-    app.wait(lambda s:s["state"]["search"]=="","clear clipboard test search")
     app.click("updates:later")
     app.wait(lambda s: "updates:later" not in s["widgets"], "snooze did not hide banner")
     prefs = directory/"preferences.json"
