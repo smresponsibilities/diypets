@@ -1,7 +1,8 @@
 //! Shared, read-only release discovery. No executable downloads or shell commands.
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -187,18 +188,20 @@ fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
     serde_json::from_slice(&body).unwrap_or_default()
 }
 
+// Keep the previous complete record intact if creating, flushing or replacing
+// a file fails. No fallback may truncate the destination in place.
 fn save<T: Serialize>(path: &Path, value: &T) -> bool {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
     let Some(parent) = path.parent() else { return false; };
     if fs::create_dir_all(parent).is_err() { return false; }
     let Ok(body) = serde_json::to_vec(value) else { return false; };
-    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-    if fs::write(&temp, &body).is_err() { return false; }
-    if fs::rename(&temp, path).is_ok() { return true; }
-    // Windows does not replace every existing file via rename. Readers reject
-    // incomplete JSON; the network lease prevents simultaneous cache writers.
-    let ok = fs::write(path, body).is_ok();
-    let _ = fs::remove_file(temp);
-    ok
+    let temp = path.with_extension(format!("{}.{}.tmp", std::process::id(), SERIAL.fetch_add(1, Ordering::Relaxed)));
+    let Ok(mut file) = fs::OpenOptions::new().write(true).create_new(true).open(&temp) else { return false; };
+    let ready = file.write_all(&body).and_then(|()| file.sync_all()).is_ok();
+    drop(file);
+    let replaced = ready && fs::rename(&temp, path).is_ok();
+    if !replaced { let _ = fs::remove_file(&temp); }
+    replaced
 }
 
 struct Lease(PathBuf);
@@ -762,6 +765,48 @@ mod tests {
         assert_eq!(checker.deliver_notice("999.0.1", || Some(7)), Some(7));
         assert!(checker.set_enabled(false));
         assert!(checker.deliver_notice::<()>("999.0.1", || panic!("disabled rendered")).is_none());
+    }
+
+    #[test]
+    fn atomic_replace_preserves_existing_destination_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        fs::create_dir(&path).unwrap();
+        let marker = path.join("keep");
+        fs::write(&marker, b"untouched").unwrap();
+        assert!(!save(&path, &Preferences::default()));
+        assert_eq!(fs::read(marker).unwrap(), b"untouched");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        fs::remove_dir_all(&path).unwrap();
+        let mut prefs = Preferences::default();
+        assert!(save(&path, &prefs));
+        prefs.enabled = false;
+        assert!(save(&path, &prefs));
+        assert!(!read::<Preferences>(&path).enabled);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn atomic_replace_never_exposes_partial_json_to_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cache.json");
+        let initial = Cache { checked: 1, latest: Some("1.2.3".into()), ..Cache::default() };
+        assert!(save(&path, &initial));
+        let reader_path = path.clone();
+        let reader = std::thread::spawn(move || {
+            for _ in 0..200 {
+                let raw = fs::read(&reader_path).unwrap();
+                let parsed: Cache = serde_json::from_slice(&raw).unwrap();
+                assert!(parsed.checked > 0);
+                assert_eq!(parsed.latest.as_deref(), Some("1.2.3"));
+            }
+        });
+        for stamp in 2..22 {
+            let new = Cache { checked: stamp, ..initial.clone() };
+            assert!(save(&path, &new));
+        }
+        reader.join().unwrap();
+        assert_eq!(read::<Cache>(&path).checked, 21);
     }
 
     #[test]
