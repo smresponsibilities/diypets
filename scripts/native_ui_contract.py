@@ -2,6 +2,7 @@
 import json
 import sys
 import re
+import math
 from PIL import Image, UnidentifiedImageError
 from pathlib import Path
 
@@ -41,6 +42,27 @@ def validate_image(root,name):
     except (OSError,UnidentifiedImageError) as e:
         raise AssertionError("corrupt screenshot: "+str(p)) from e
 
+def validate_idle(report,root):
+    data=report["updater_idle_benchmark"]
+    path=root/"update-idle-benchmark.json"
+    assert path.is_file() and not path.is_symlink(),"idle benchmark evidence missing"
+    assert json.loads(path.read_text())==data,"idle evidence differs from report"
+    assert data["scope"]=="same-binary warm-cache idle preference comparison"
+    assert type(data["pid"]) is int and data["pid"]>0
+    runner_hashes={case["sha256"] for case in report["cases"]
+        if case["case"] in {"update-runner-bubble","update-runner-restart-dedup","custom-export-playback"}}
+    assert runner_hashes=={data["sha256"]},"idle benchmark runner identity mismatch"
+    samples=data["samples"]
+    assert [s["auto_check"] for s in samples]==[False,True,True,False]
+    for sample in samples:
+        assert type(sample["auto_check"]) is bool
+        elapsed=sample["elapsed_seconds"]
+        cpu=sample["cpu_seconds"]
+        assert type(elapsed) in (int,float) and math.isfinite(elapsed) and elapsed>=12
+        assert type(cpu) in (int,float) and math.isfinite(cpu) and cpu>=0
+        rss=sample["rss_bytes"]
+        assert len(rss)==12 and all(type(x) is int and x>0 for x in rss)
+
 def validate(report,commit,root):
     assert report["status"]=="passed","native UI report did not pass"
     assert report["commit"]==commit,"UI report belongs to another commit"
@@ -69,6 +91,7 @@ def validate(report,commit,root):
                 validate_image(root,f"custom-pet-{i:02}.png")
     missing={app:sorted(cases-passed.get(app,set())) for app,cases in REQUIRED.items() if cases-passed.get(app,set())}
     assert not missing,f"required UI checkpoints absent: {missing}"
+    validate_idle(report,root)
     return sum(map(len,REQUIRED.values()))
 
 if __name__=="__main__":

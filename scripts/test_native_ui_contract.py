@@ -1,5 +1,6 @@
 """Fast negative controls for the evidence gate, no GUI or Rust needed."""
 import copy
+import json
 import tempfile
 from pathlib import Path
 from PIL import Image
@@ -22,6 +23,11 @@ def main():
                 case.update(sha256="2"*64,release="999.1.0")
         custom=next(c for c in report["cases"] if c["case"]=="custom-export-playback")
         custom.update(sha256="2"*64,samples=[{"rect":[i,0,16,16],"artwork":{"mask_iou":.99,"mean_rgb_error":1}} for i in range(8)])
+        report["updater_idle_benchmark"]={"scope":"same-binary warm-cache idle preference comparison",
+            "sha256":"2"*64,"pid":123,"samples":[{"auto_check":enabled,"elapsed_seconds":12.1,
+            "cpu_seconds":0.5,"rss_bytes":[1024]*12} for enabled in (False,True,True,False)]}
+        idle_path=root/"update-idle-benchmark.json"
+        idle_path.write_text(json.dumps(report["updater_idle_benchmark"]))
         expected=sum(map(len,REQUIRED.values()))
         assert validate(report,"a"*40,root)==expected
         def reject(change):
@@ -49,6 +55,32 @@ def main():
         reject(lambda r:sample_case(r)["samples"].pop())
         reject(lambda r:sample_case(r).update(samples=[sample_case(r)["samples"][0]]*8))
         reject(lambda r:sample_case(r)["samples"][0]["artwork"].update(mean_rgb_error=90))
+        reject(lambda r:r.pop("updater_idle_benchmark"))
+        reject(lambda r:r["updater_idle_benchmark"].update(sha256="9"*64))
+        # Match the sidecar deliberately so these exercise semantic checks,
+        # not only the byte-for-byte report consistency gate.
+        def reject_idle(change):
+            x=copy.deepcopy(report)
+            change(x["updater_idle_benchmark"])
+            idle_path.write_text(json.dumps(x["updater_idle_benchmark"]))
+            try:
+                validate(x,"a"*40,root)
+            except (AssertionError,KeyError):
+                pass
+            else:
+                raise AssertionError("invalid idle benchmark passed")
+            finally:
+                idle_path.write_text(json.dumps(report["updater_idle_benchmark"]))
+        reject_idle(lambda d:d.update(sha256="9"*64))
+        reject_idle(lambda d:d["samples"].pop())
+        reject_idle(lambda d:d["samples"][0].update(auto_check=True))
+        reject_idle(lambda d:d["samples"][0].update(elapsed_seconds=1))
+        reject_idle(lambda d:d["samples"][0].update(cpu_seconds=-1))
+        reject_idle(lambda d:d["samples"][0].update(rss_bytes=[1]*11))
+        reject_idle(lambda d:d["samples"][0].update(rss_bytes=[0]*12))
+        idle_path.unlink()
+        reject(lambda r:None)
+        idle_path.write_text(json.dumps(report["updater_idle_benchmark"]))
         (root/"custom-pet-08.png").unlink()
         reject(lambda r:None)
         image.save(root/"custom-pet-08.png")
@@ -56,7 +88,7 @@ def main():
         reject(lambda r:None)
         (root/"fixture.png").write_bytes(b"not a PNG")
         reject(lambda r:None)
-        print(f"Evidence contract: {expected} required checkpoints, 26 negative controls passed")
+        print(f"Evidence contract: {expected} required checkpoints, 36 negative controls passed")
 
 if __name__=="__main__":
     main()
