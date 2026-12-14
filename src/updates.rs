@@ -13,6 +13,74 @@ const MAX_BODY: u64 = 512 * 1024;
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub const INSTRUCTIONS: &str = "https://github.com/smresponsibilities/diypets#update-reminders";
 
+/// User-confirmed installation method, not an ownership or availability claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InstallMethod {
+    #[default]
+    Unknown,
+    WinGet,
+    Scoop,
+    Homebrew,
+    Cargo,
+    Aur,
+    Nix,
+    Deb,
+    Archive,
+}
+
+impl InstallMethod {
+    pub const ALL: [Self; 9] = [
+        Self::Unknown, Self::WinGet, Self::Scoop, Self::Homebrew, Self::Cargo,
+        Self::Aur, Self::Nix, Self::Deb, Self::Archive,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unknown => "Not sure",
+            Self::WinGet => "WinGet",
+            Self::Scoop => "Scoop",
+            Self::Homebrew => "Homebrew",
+            Self::Cargo => "Cargo",
+            Self::Aur => "AUR",
+            Self::Nix => "Nix",
+            Self::Deb => "DEB",
+            Self::Archive => "Archive / installer",
+        }
+    }
+
+    pub fn supported(self) -> bool {
+        match self {
+            Self::WinGet | Self::Scoop => cfg!(windows),
+            Self::Homebrew => cfg!(any(target_os = "macos", target_os = "linux")),
+            Self::Aur | Self::Nix | Self::Deb => cfg!(target_os = "linux"),
+            _ => true,
+        }
+    }
+
+    /// Static, package-scoped text only. Never executed by DIYPets.
+    pub fn command(self) -> Option<&'static str> {
+        if !self.supported() { return None; }
+        match self {
+            Self::WinGet => Some("winget upgrade --id smresponsibilities.diypets --exact"),
+            Self::Scoop => Some("scoop update diypets"),
+            Self::Homebrew => Some("brew upgrade smresponsibilities/diypets/diypets"),
+            Self::Cargo => Some("cargo install diypets --locked"),
+            _ => None,
+        }
+    }
+
+    pub fn guidance(self) -> &'static str {
+        match self {
+            Self::Unknown => "Identify your original installer before upgrading. Do not mix installation methods.",
+            Self::Aur => "Check the installed AUR package and use its original helper or reviewed PKGBUILD. Availability is not verified.",
+            Self::Nix => "Inspect your profile or declarative configuration and update the original package input. Availability is not verified.",
+            Self::Deb => "Check the original APT repository or DEB provider and its available version. Availability is not verified.",
+            Self::Archive => "Use the matching official release archive or original installer. Verify the published checksum first.",
+            _ => "Check your package manager's available version before running this command; its release may lag behind GitHub.",
+        }
+    }
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
@@ -583,6 +651,27 @@ mod tests {
         cache.latest = Some("0.4.6".into());
         assert_eq!(candidate(&cache, &prefs, 110, "0.4.4").as_deref(), Some("0.4.6"));
         assert_eq!(snooze_deadline(&prefs, "0.4.6"), 0);
+    }
+
+    #[test]
+    fn manual_install_guidance_never_guesses_or_runs_commands() {
+        assert_eq!(InstallMethod::default(), InstallMethod::Unknown);
+        assert_eq!(InstallMethod::Cargo.command(), Some("cargo install diypets --locked"));
+        for method in [InstallMethod::Unknown, InstallMethod::Aur, InstallMethod::Nix, InstallMethod::Deb, InstallMethod::Archive] {
+            assert!(method.command().is_none());
+        }
+        assert_eq!(InstallMethod::WinGet.command().is_some(), cfg!(windows));
+        assert_eq!(InstallMethod::Scoop.command().is_some(), cfg!(windows));
+        assert_eq!(InstallMethod::Homebrew.command().is_some(), cfg!(any(target_os = "macos", target_os = "linux")));
+        for method in InstallMethod::ALL {
+            assert!(!method.label().is_empty());
+            assert!(!method.guidance().is_empty());
+            if let Some(command) = method.command() {
+                assert!(command.contains("diypets"));
+                assert!(!command.contains("--all"));
+                assert!(!command.contains("--force"));
+            }
+        }
     }
 
     #[test]

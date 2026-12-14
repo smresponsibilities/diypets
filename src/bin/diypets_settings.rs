@@ -491,6 +491,8 @@ struct MyApp {
     creator_process: Option<std::process::Child>,
     runner_process: Option<std::process::Child>,
     updates: diypets::updates::UpdateChecker,
+    update_help: bool,
+    install_method: diypets::updates::InstallMethod,
     test_bubble_text: String,
     mcp_snippet: String,
 }
@@ -540,6 +542,8 @@ impl MyApp {
             creator_process: None,
             runner_process: None,
             updates: diypets::updates::UpdateChecker::default(),
+            update_help: false,
+            install_method: diypets::updates::InstallMethod::default(),
             test_bubble_text: "Build passed!".to_string(),
             mcp_snippet,
         }
@@ -1086,6 +1090,31 @@ impl eframe::App for MyApp {
                             }
                         });
                         ui.small("Use your original package manager. Its version may lag behind GitHub.");
+                        if ui_probe::record("updates:options", ui.button(if self.update_help { "Hide upgrade options" } else { "Upgrade options" })).clicked() {
+                            self.update_help = !self.update_help;
+                        }
+                        if self.update_help {
+                            ui.small("Choose the method you originally used. No installation is performed here.");
+                            ui.horizontal_wrapped(|ui| {
+                                for method in diypets::updates::InstallMethod::ALL {
+                                    if method.supported() {
+                                        let key = format!("updates:method:{}", method.label());
+                                        ui_probe::record(&key, ui.selectable_value(&mut self.install_method, method, method.label()));
+                                    }
+                                }
+                            });
+                            ui.small(self.install_method.guidance());
+                            ui.small("Close DIYPets, Settings and Creator before upgrading.");
+                            if let Some(command) = self.install_method.command() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui_probe::record("updates:command", ui.monospace(command));
+                                    if ui_probe::record("updates:copy", ui.button("Copy command")).clicked() {
+                                        ui.ctx().copy_text(command.to_owned());
+                                        self.toasts.info("Copied; no command was run");
+                                    }
+                                });
+                            }
+                        }
                     });
             }
 

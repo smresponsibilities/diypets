@@ -209,6 +209,14 @@ def update_reminder_flow(app, directory):
     # Real native UI; synthetic cache only, isolated from the normal user data.
     app.wait(lambda s: "updates:later" in s["widgets"], "new release banner missing")
     app.capture("update-available")
+    app.click("updates:options")
+    app.wait(lambda s: "updates:method:Not sure" in s["widgets"] and "updates:command" not in s["widgets"], "unknown origin must not suggest a command")
+    app.capture("update-origin-unknown")
+    app.click("updates:method:Cargo")
+    app.wait(lambda s: "updates:command" in s["widgets"] and "updates:copy" in s["widgets"], "confirmed Cargo origin must offer scoped command")
+    app.capture("update-origin-cargo")
+    app.click("updates:options")
+    app.wait(lambda s: "updates:method:Cargo" not in s["widgets"], "upgrade options did not collapse")
     app.click("updates:later")
     app.wait(lambda s: "updates:later" not in s["widgets"], "snooze did not hide banner")
     prefs = directory/"preferences.json"

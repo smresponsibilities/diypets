@@ -116,7 +116,7 @@ To stop the pet, choose **Quit** from the DIYPets tray/menu-bar icon where avail
 
 DIYPets checks for a newer compatible stable GitHub release after startup and daily while running. The pet and tray can announce the release; Settings provides manual checks, an automatic-check toggle, release notes, a one-day reminder and a skip-version action. Checks share a local cache; no telemetry or automatic binary replacement. Your installed package manager may lag behind GitHub: follow the original installation method above and close DIYPets before upgrading. A notification is not proof that a package-manager update is ready. Offline checks back off and never block the desktop.
 
-Choose the **same installation method** you originally used. Quit the pet, Settings and Creator first. Check the available package version before upgrading; a GitHub release does not establish registry availability.
+In the update banner, open **Upgrade options** and choose your original installation method. DIYPets never guesses package ownership or executes the command; you can copy a supported, package-scoped command. Choose the **same installation method** you originally used. Quit the pet, Settings and Creator first. Check the available package version before upgrading; a GitHub release does not establish registry availability.
 
 | Original installation | Manual upgrade |
 | --- | --- |
