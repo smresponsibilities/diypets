@@ -92,6 +92,23 @@ class StatusTests(unittest.TestCase):
         scoop["architecture"]["64bit"]["hash"]=digest
         self.assertEqual(collect(fixture)["channels"]["scoop"]["asset_integrity"],"matched_release_metadata")
 
+    def test_homebrew_both_platforms(self):
+        digest = "a"*64
+        names = sorted(a for a in ARCHIVES if not a.endswith(".zip"))
+        urls = [RELEASE+"/download/v0.4.4/"+a for a in names]
+        formula = 'class Diypets < Formula\n  version "0.4.4"\n' + "".join(
+            '  url "'+url+'"\n  sha256 "'+digest+'"\n' for url in urls) + "end\n"
+        def fixture(url):
+            if url == GH+REPO+"/releases/latest":
+                return {"tag_name":"v0.4.4","draft":False,"prerelease":False,"html_url":RELEASE+"/tag/v0.4.4",
+                    "assets":[{"name":a,"browser_download_url":RELEASE+"/download/v0.4.4/"+a,"download_count":0,"digest":"sha256:"+digest} for a in ARCHIVES]}
+            if url == GH+"smresponsibilities/homebrew-tap/contents/Formula/diypets.rb":
+                return {"path":"Formula/diypets.rb","encoding":"base64","content":base64.b64encode(formula.encode()).decode()}
+            raise OSError()
+        self.assertEqual(collect(fixture)["channels"]["homebrew"]["asset_integrity"],"matched_release_metadata")
+        formula = formula.replace(digest, "b"*64, 1)
+        self.assertEqual(collect(fixture)["channels"]["homebrew"]["observation"],"unavailable")
+
     def test_ahead_not_current(self):
         row = channel("fixture", lambda: {"version": "0.5.0"}, "0.4.4")
         self.assertEqual(row["version_relation"], "ahead")

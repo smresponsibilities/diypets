@@ -191,55 +191,7 @@ def collect(fetch=get):
         expected = {RELEASE + "/download/v" + v + "/" + a for a in ARCHIVES if not a.endswith(".zip")}
         if set(urls) != expected or len(urls) != 2:
             raise ValueError("wrong formula assets")
-        pairs = re.findall(r'^\s*url "([^"]+)"\s*\n\s*sha256 "([^"]+)"
-
-    def aur():
-        obj = fetch("https://aur.archlinux.org/rpc/v5/info/diypets-bin")
-        rows = obj["results"]
-        if not rows:
-            return {"version": None, "approval": "not_listed", "downloads": None}
-        row, = rows
-        if row["Name"] != "diypets-bin":
-            raise ValueError("wrong AUR package")
-        v = row["Version"]
-        match = re.fullmatch(r"(\d+\.\d+\.\d+)-\d+(?:\.\d+)?", v)
-        return {"version": match.group(1) if match else None, "package_version": v,
-                "approval": "listed", "downloads": None}
-
-    rows = {"github": github}
-    for name, source, read in [
-        ("crates_io", "https://crates.io/crates/diypets", crate),
-        ("winget", "https://github.com/microsoft/winget-pkgs/tree/master/" + wingpath, winget),
-        ("scoop", "https://github.com/smresponsibilities/diypets-bucket", scoop),
-        ("homebrew", "https://github.com/smresponsibilities/homebrew-tap", brew),
-        ("aur", "https://aur.archlinux.org/packages/diypets-bin", aur),
-    ]:
-        rows[name] = channel(source, read, target)
-    rows["scoop"]["submission"] = pr(fetch, "smresponsibilities/diypets-bucket", 1)
-    rows["homebrew"]["submission"] = pr(fetch, "smresponsibilities/homebrew-tap", 1)
-    for name, source, blocker in [
-        ("nix", "https://search.nixos.org/packages", "No verified package identity or registry adapter."),
-        ("ubuntu_deb", RELEASE, "Candidate PR is not proof of a public DEB repository or release asset."),
-    ]:
-        rows[name] = {"source": source, "version": None, "observation": "unverified",
-                      "version_relation": "unknown", "approval": "unknown", "downloads": None,
-                      "native_acceptance": "unverified", "blockers": [blocker, NATIVE]}
-    rows["ubuntu_deb"]["submission"] = pr(fetch, REPO, 89)
-    try:
-        repo = fetch(GH + REPO)
-        stars = repo["stargazers_count"]
-        if repo["full_name"] != REPO or type(stars) is not int or stars < 0:
-            raise ValueError("wrong repo")
-    except (OSError, ValueError, TypeError, KeyError):
-        stars = None
-    return {"schema_version": 1, "observed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "repository": REPO, "github_stars": stars, "release_version": target,
-            "publication_authorized": False, "channels": rows}
-
-
-if __name__ == "__main__":
-    print(json.dumps(collect(), indent=2, sort_keys=True))
-, src, re.M)
+        pairs = re.findall(r'^\s*url "([^"]+)"\s*\n\s*sha256 "([^"]+)"$', src, re.M)
         if len(pairs) != 2 or {url for url, _ in pairs} != expected:
             raise ValueError("missing or ambiguous formula digests")
         integrity = check_assets(v, {url.rsplit("/", 1)[1]: digest for url, digest in pairs})
