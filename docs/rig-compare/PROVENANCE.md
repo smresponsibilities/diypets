@@ -1,0 +1,9 @@
+# Rig comparison provenance
+
+This static laboratory contains 3,840 real mascot frames and 384 synthetic smoke frames. No production renderer or mascot assets are changed.
+
+Historical source and measurements: the JSON cards contain exact commit and renderer blob identifiers. d53b5e30390098da9b3ccb5039e7a97ba0a2170d and d0e00ba3ca64f8c00ab513d0bd969828c46032e5 share renderer 56fb8981a672484c37db977561c0ab4ebea2423f; the latter's cards represent the identical source. Experimental levels 1–4 use that renderer, with cumulative patches. IMP-5 uses heritage renderer dbb403dc4aecbede6d1918df0cbbb31ae81e4644 from 7ca9f99, cleaner from 8973bfa (73695feb4909f8b855584f1d6a2c3760c5e2508e), and the current compatible seal function before applying majority sealing. Combined cleaner source blob: 5a786e0bb474d0be071a3a7f4d90d865c5201f2e. No historical Bone-FK claim is made for IMP-5.
+
+The isolated render helper is saved as tools/render-helper.txt (function body, load using new Function(source)()). It is not loaded by the website. Each card contains the actual patch replacement evidence, native canvas geometry, base64 lossless PNG strip and diagnostics. IMP-4 removes targeted neighbor ownership overlap in the audited paths, not a proof of globally disjoint texture ownership. Palette novelty is relative to the cleaned rig palette; border contact is a proxy, not proof of clipping. Rear ROI is not a segmented paw. Smoke fixtures are synthetic. IMP-2 and IMP-3 run strips for bird and swimmer are byte identical; biped baseline range changes from 5 to 0 in the tested fixture.
+
+The raw data tree is 55ffbba81228c5c3437a3948520071d0ce0a79c9 (123 JSON files, 27,449,288 bytes). Selected-view lazy loading and exact-string decoded image caching limit initial load; archive-wide on-disk deduplication was not performed. Browser compatibility is not certified by JS parsing alone. Winner selection is a local JSON export only.

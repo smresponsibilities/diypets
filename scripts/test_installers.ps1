@@ -32,7 +32,9 @@ try {
     $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
     Set-Content -LiteralPath "$zip.sha256" -Value "$hash  diypets-x86_64-pc-windows-msvc.zip" -Encoding ascii
     $destination = Join-Path $temp "install with spaces"
-    & (Join-Path $root "install.ps1") -Version v0.4.1 -InstallDir $destination -NoModifyPath
+    $output = & (Join-Path $root "install.ps1") -Version v0.4.1 -InstallDir $destination -NoModifyPath 6>&1 | Out-String
+    Write-Host $output
+    if ($output -notmatch "SHA-256 verification passed") { throw "Missing checksum verification success message" }
     foreach ($file in @("diypets.exe","diypets-settings.exe","diypets-creator.exe","assets\dog\deskpet.xml","catalog_icons\dog.png","catalog.json")) {
         if (-not (Test-Path -LiteralPath (Join-Path $destination $file) -PathType Leaf)) { throw "Missing installed file: $file" }
     }
