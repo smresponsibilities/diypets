@@ -524,6 +524,10 @@ mod tests {
     // Serve exactly one HTTP response over loopback. No public network or
     // environment-provided endpoint is needed for protocol regression tests.
     fn exchange(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64) -> String {
+        exchange_for_target(cache, status, headers, body, at, "test.zip")
+    }
+
+    fn exchange_for_target(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64, target: &str) -> String {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -558,7 +562,7 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
             request
         });
-        request_release(cache, &endpoint, Some("test.zip"), at);
+        request_release(cache, &endpoint, Some(target), at);
         server.join().unwrap().to_ascii_lowercase()
     }
 
@@ -691,6 +695,13 @@ mod tests {
             "diypets-x86_64-unknown-linux-gnu.tar.gz",
         ] {
             assert_eq!(parse_release(body.as_bytes(), Some(target)).as_deref(), Some(expected), "release {tag}, archive {target}");
+            let mut received = Cache::default();
+            let request = exchange_for_target(&mut received, "200 OK", "ETag: \"published\"\r\n", &body, 100, target);
+            assert!(request.starts_with("get /releases/latest "));
+            assert_eq!(received.latest.as_deref(), Some(expected));
+            assert_eq!(received.checked, 100);
+            assert_eq!(received.failures, 0);
+            assert_eq!(received.etag.as_deref(), Some("\"published\""));
         }
         let mut cache = Cache::default();
         exchange(&mut cache, "200 OK", "", &body, 100);
@@ -706,6 +717,20 @@ mod tests {
             version(expected) > version(CURRENT)
         );
         println!("Verified live GitHub release {tag}: all three archive/checksum pairs");
+    }
+
+    #[test]
+    #[ignore = "requires outbound access to the public GitHub API"]
+    fn public_https_release_contract() {
+        let target = archive().expect("CI must use a supported release target");
+        let at = now();
+        let mut cache = Cache::default();
+        request_release(&mut cache, API, Some(target), at);
+        assert_eq!(cache.failures, 0, "public release request failed; check connectivity and rate limits");
+        assert_eq!(cache.checked, at);
+        assert!(cache.latest.as_deref().and_then(version).is_some());
+        assert_eq!(cache.next_check, at + DAY);
+        println!("Verified direct HTTPS production updater request: v{} / {target}", cache.latest.unwrap());
     }
 
     #[test]
