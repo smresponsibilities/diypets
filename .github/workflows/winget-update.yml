@@ -114,6 +114,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/prepare_winget.py --version $env:REQUESTED --out verified --desktop-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exercise PowerShell literal-path hashing ten times
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixture = Join-Path $env:RUNNER_TEMP ('hash-test-' + [guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $fixture | Out-Null
+          try {
+            $paths = @(foreach ($name in @('driver [one].dll', 'driver two.dll', 'diypets.exe')) {
+              $file = Join-Path $fixture $name
+              [System.IO.File]::WriteAllBytes($file, [byte[]]@(97,98,99))
+              $file
+            })
+            for ($trial=1; $trial -le 10; $trial++) {
+              $hashes = @(foreach ($dllPath in $paths) {
+                Get-FileHash -LiteralPath $dllPath -Algorithm SHA256
+              })
+              if ($hashes.Count -ne 3) { throw 'Wrong hash count' }
+              foreach ($hash in $hashes) {
+                if ($hash.Hash.ToLowerInvariant() -ne 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') { throw 'Wrong hash' }
+              }
+              $json = ConvertTo-Json -InputObject $hashes
+              if (@($json | ConvertFrom-Json).Count -ne 3) { throw 'Wrong serialized evidence count' }
+              Write-Host "Literal-path hash regression $trial/10 passed"
+            }
+          } finally {
+            Remove-Item -LiteralPath $fixture -Recurse -Force
+          }
       - name: Install exact verified local manifest and capture all app windows
         shell: powershell
         run: |
@@ -146,7 +173,9 @@ jobs:
             $gl = @(Get-ChildItem $mesa -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' })
             if ($gl.Count -ne 1) { throw 'Expected one Mesa x64 OpenGL driver' }
             $drivers = @(Get-ChildItem $gl[0].Directory.FullName -File -Filter '*.dll')
-            $before = @(Get-ChildItem -LiteralPath $dir -File -Filter '*.exe' | Get-FileHash -Algorithm SHA256)
+            $before = @(foreach ($name in @('diypets.exe','diypets-settings.exe','diypets-creator.exe')) {
+              Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256
+            })
             if ($before.Count -ne 3) { throw 'Expected three installed executable hashes' }
             foreach ($dll in $drivers) {
               if (Test-Path -LiteralPath (Join-Path $dir $dll.Name)) { throw "Refusing to replace packaged DLL $($dll.Name)" }
@@ -158,7 +187,11 @@ jobs:
                 $injected += $dest
                 Copy-Item -LiteralPath $dll.FullName -Destination $dest
               }
-              $injected | Get-FileHash -Algorithm SHA256 | ConvertTo-Json | Set-Content (Join-Path $evidence 'ci-software-gl.json')
+              $driverHashes = @(foreach ($dllPath in $injected) {
+                Get-FileHash -LiteralPath $dllPath -Algorithm SHA256
+              })
+              if ($driverHashes.Count -ne $drivers.Count) { throw 'Incomplete CI driver hash evidence' }
+              ConvertTo-Json -InputObject $driverHashes | Set-Content -LiteralPath (Join-Path $evidence 'ci-software-gl.json')
               $env:GALLIUM_DRIVER = 'llvmpipe'
               $env:LIBGL_ALWAYS_SOFTWARE = '1'
               & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
@@ -169,7 +202,7 @@ jobs:
               foreach ($exe in $before) {
                 if ((Get-FileHash -LiteralPath $exe.Path -Algorithm SHA256).Hash -ne $exe.Hash) { throw "Installed executable changed: $($exe.Path)" }
               }
-              $before | ConvertTo-Json | Set-Content (Join-Path $evidence 'installed-executable-hashes.json')
+              ConvertTo-Json -InputObject $before | Set-Content -LiteralPath (Join-Path $evidence 'installed-executable-hashes.json')
             }
           } finally {
             winget uninstall --id smresponsibilities.diypets --exact --scope user --disable-interactivity --silent
