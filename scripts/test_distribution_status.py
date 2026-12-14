@@ -71,7 +71,8 @@ class StatusTests(unittest.TestCase):
         digest = "a"*64
         manifest = "\n".join(["PackageIdentifier: smresponsibilities.diypets","PackageVersion: 0.4.4",
             "Installers:","  - Architecture: x64","    InstallerUrl: "+RELEASE+"/download/v0.4.4/"+win,
-            "    InstallerSha256: "+digest.upper()])
+            "    InstallerSha256: "+digest.upper(),"    Dependencies:",
+            "      PackageDependencies:","        - PackageIdentifier: Microsoft.VCRedist.2015+.x64"])
         scoop = {"version":"0.4.4","architecture":{"64bit":{"url":RELEASE+"/download/v0.4.4/"+win,"hash":"b"*64}}}
         def file(p, body):
             return {"path":p,"encoding":"base64","content":base64.b64encode(body.encode()).decode()}
@@ -91,6 +92,14 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(rows["scoop"]["observation"],"unavailable")
         scoop["architecture"]["64bit"]["hash"]=digest
         self.assertEqual(collect(fixture)["channels"]["scoop"]["asset_integrity"],"matched_release_metadata")
+        original = manifest
+        for manifest in (original.replace("PackageIdentifier: smresponsibilities.diypets","PackageIdentifier: other.package",1),
+                         original+"\nPackageIdentifier: other.package",
+                         original+"\n  - Architecture: arm64",
+                         original.replace("    InstallerUrl:", "        InstallerUrl:",1)):
+            self.assertEqual(collect(fixture)["channels"]["winget"]["observation"],"unavailable")
+        manifest = original
+        self.assertEqual(collect(fixture)["channels"]["winget"]["asset_integrity"],"matched_release_metadata")
 
     def test_homebrew_both_platforms(self):
         digest = "a"*64

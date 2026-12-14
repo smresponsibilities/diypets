@@ -162,15 +162,24 @@ def collect(fetch=get):
         stable = [v for v in versions if re.fullmatch(r"\d+\.\d+\.\d+", v)]
         v = max(stable, key=version)
         src = content(fetch, "microsoft/winget-pkgs", wingpath + "/" + v + "/smresponsibilities.diypets.installer.yaml")
-        def single(key):
-            values = re.findall(r"^\s*(?:-\s+)?"+key+r":\s*([^\r\n]+)$", src, re.M)
+        # Only the package root and the single direct installer entry are
+        # authoritative; nested dependency PackageIdentifier fields are not.
+        # Accept the current canonical manifest structure, fail closed on
+        # unsupported layouts, and never infer a version from nested fields.
+        lines = src.splitlines()
+        def single(prefix, key):
+            pattern = re.compile(re.escape(prefix + key + ":") + r"[ \t]*([^\r\n]+)")
+            values = [match.group(1).strip() for line in lines
+                      if (match := pattern.fullmatch(line))]
             if len(values) != 1:
                 raise ValueError("ambiguous WinGet installer manifest")
-            return values[0].strip()
+            return values[0]
+        if sum(line == "Installers:" for line in lines) != 1 or sum(line.startswith("  - ") for line in lines) != 1:
+            raise ValueError("unsupported WinGet installer layout")
         name = "diypets-x86_64-pc-windows-msvc.zip"
-        if single("PackageIdentifier") != "smresponsibilities.diypets" or single("PackageVersion") != v or single("Architecture") != "x64" or single("InstallerUrl") != RELEASE + "/download/v" + v + "/" + name:
+        if single("", "PackageIdentifier") != "smresponsibilities.diypets" or single("", "PackageVersion") != v or single("  - ", "Architecture") != "x64" or single("    ", "InstallerUrl") != RELEASE + "/download/v" + v + "/" + name:
             raise ValueError("wrong WinGet installer identity")
-        integrity = check_assets(v, {name: single("InstallerSha256")})
+        integrity = check_assets(v, {name: single("    ", "InstallerSha256")})
         return {"version": v, "approval": "catalogued", "downloads": None, "asset_integrity": integrity}
 
     def scoop():
