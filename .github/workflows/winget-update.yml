@@ -27,6 +27,8 @@ on:
       - 'scripts/audit_windows_package.py'
       - 'scripts/smoke_windows_package.py'
       - 'scripts/capture_windows_desktop.ps1'
+      - 'scripts/winget_ci_driver.py'
+      - 'scripts/test_winget_ci_driver.py'
 
 permissions:
   contents: read
@@ -100,7 +102,6 @@ jobs:
           name: verified-winget-manifests
           path: verified
       - uses: actions/setup-python@v5
-        if: github.event_name == 'pull_request' || needs.preflight.outputs.version == ''
         with:
           python-version: '3.12'
       - name: Generate latest desktop-only candidate if no new submission is needed
@@ -114,32 +115,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/prepare_winget.py --version $env:REQUESTED --out verified --desktop-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Exercise PowerShell literal-path hashing ten times
-        shell: powershell
+      - name: Exercise CI driver transaction ten times
+        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $fixture = Join-Path $env:RUNNER_TEMP ('hash-test-' + [guid]::NewGuid().ToString())
-          New-Item -ItemType Directory -Path $fixture | Out-Null
-          try {
-            $paths = @(foreach ($name in @('driver [one].dll', 'driver two.dll', 'diypets.exe')) {
-              $file = Join-Path $fixture $name
-              [System.IO.File]::WriteAllBytes($file, [byte[]]@(97,98,99))
-              $file
-            })
-            for ($trial=1; $trial -le 10; $trial++) {
-              $hashes = @(foreach ($dllPath in $paths) {
-                Get-FileHash -LiteralPath $dllPath -Algorithm SHA256
-              })
-              if ($hashes.Count -ne 3) { throw 'Wrong hash count' }
-              foreach ($hash in $hashes) {
-                if ($hash.Hash.ToLowerInvariant() -ne 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') { throw 'Wrong hash' }
-              }
-              $json = ConvertTo-Json -InputObject $hashes
-              if (@($json | ConvertFrom-Json).Count -ne 3) { throw 'Wrong serialized evidence count' }
-              Write-Host "Literal-path hash regression $trial/10 passed"
-            }
-          } finally {
-            Remove-Item -LiteralPath $fixture -Recurse -Force
+          for ($trial=1; $trial -le 10; $trial++) {
+            python scripts/test_winget_ci_driver.py
+            if ($LASTEXITCODE -ne 0) { throw "Driver transaction regression failed at trial $trial" }
+            Write-Host "Driver transaction regression $trial/10 passed"
           }
       - name: Install exact verified local manifest and capture all app windows
         shell: powershell
@@ -165,45 +147,16 @@ jobs:
             $archive = Join-Path $env:RUNNER_TEMP 'winget-mesa-ci.7z'
             $expected = '0f21394d44036019bb5c07a3788dd278fd7b7b3469077a4686f0d639e8e874a1'
             Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/pal1000/mesa-dist-win/releases/download/26.2.2/mesa3d-26.2.2-release-msvc.7z' -OutFile $archive
-            if ((Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Mesa archive SHA256 mismatch' }
             $mesa = Join-Path $env:RUNNER_TEMP 'winget-mesa-ci'
             New-Item -ItemType Directory -Force -Path $mesa | Out-Null
             & 7z x $archive "-o$mesa" -y
             if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed' }
             $gl = @(Get-ChildItem $mesa -Recurse -File -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' })
             if ($gl.Count -ne 1) { throw 'Expected one Mesa x64 OpenGL driver' }
-            $drivers = @(Get-ChildItem $gl[0].Directory.FullName -File -Filter '*.dll')
-            $before = @(foreach ($name in @('diypets.exe','diypets-settings.exe','diypets-creator.exe')) {
-              Get-FileHash -LiteralPath (Join-Path $dir $name) -Algorithm SHA256
-            })
-            if ($before.Count -ne 3) { throw 'Expected three installed executable hashes' }
-            foreach ($dll in $drivers) {
-              if (Test-Path -LiteralPath (Join-Path $dir $dll.Name)) { throw "Refusing to replace packaged DLL $($dll.Name)" }
-            }
-            $injected = @()
-            try {
-              foreach ($dll in $drivers) {
-                $dest = Join-Path $dir $dll.Name
-                $injected += $dest
-                Copy-Item -LiteralPath $dll.FullName -Destination $dest
-              }
-              $driverHashes = @(foreach ($dllPath in $injected) {
-                Get-FileHash -LiteralPath $dllPath -Algorithm SHA256
-              })
-              if ($driverHashes.Count -ne $drivers.Count) { throw 'Incomplete CI driver hash evidence' }
-              ConvertTo-Json -InputObject $driverHashes | Set-Content -LiteralPath (Join-Path $evidence 'ci-software-gl.json')
-              $env:GALLIUM_DRIVER = 'llvmpipe'
-              $env:LIBGL_ALWAYS_SOFTWARE = '1'
-              & ./scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $dir -OutputDir $evidence
-            } finally {
-              foreach ($dll in $injected) {
-                if (Test-Path -LiteralPath $dll) { Remove-Item -LiteralPath $dll -Force }
-              }
-              foreach ($exe in $before) {
-                if ((Get-FileHash -LiteralPath $exe.Path -Algorithm SHA256).Hash -ne $exe.Hash) { throw "Installed executable changed: $($exe.Path)" }
-              }
-              ConvertTo-Json -InputObject $before | Set-Content -LiteralPath (Join-Path $evidence 'installed-executable-hashes.json')
-            }
+            $driverDir = $gl[0].Directory.FullName
+            python scripts/winget_ci_driver.py --install $dir --driver $driverDir --out $evidence --capture scripts/capture_windows_desktop.ps1
+            if ($LASTEXITCODE -ne 0) { throw 'Native desktop capture or driver transaction failed' }
           } finally {
             winget uninstall --id smresponsibilities.diypets --exact --scope user --disable-interactivity --silent
             if ($LASTEXITCODE -ne 0) { throw "WinGet uninstall failed: $LASTEXITCODE" }
