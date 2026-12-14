@@ -8,9 +8,12 @@ import json
 import os
 from pathlib import Path
 import statistics
+import shutil
+import socket
 import subprocess
 import tempfile
 import time
+from native_x11_window import X11Windows
 
 def counters(pid):
     # comm may contain spaces or parentheses; remaining fields start at state.
@@ -20,10 +23,17 @@ def counters(pid):
     rss=next(int(line.split()[1])*1024 for line in status if line.startswith("VmRSS:"))
     return ticks/os.sysconf("SC_CLK_TCK"),rss
 
-def mapped(pid):
-    result=subprocess.run(["xdotool","search","--all","--onlyvisible","--pid",str(pid),
-        "--name","^diypets - highland_cow$"],capture_output=True,text=True,timeout=3)
-    return result.returncode==0 and bool(result.stdout.strip())
+def mapped(pid, windows):
+    try:
+        windows.bounds(pid,"diypets - highland_cow")
+        return True
+    except AssertionError:
+        return False
+
+def require_agent_port_free():
+    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
+        sock.settimeout(.5)
+        assert sock.connect_ex(("127.0.0.1",3721))!=0,"existing runner or listener would invalidate process identity"
 
 def run_one(exe, checkout, label, out):
     with tempfile.TemporaryDirectory(prefix="diypets-idle-") as temp:
@@ -37,24 +47,28 @@ def run_one(exe, checkout, label, out):
         (updates/"cache.json").write_text(json.dumps({"checked":stamp,"attempted":stamp,
             "next_check":stamp+86400,"latest":"0.4.4","failures":0}))
         (updates/"preferences.json").write_text('{"enabled":true}')
-        env=dict(os.environ,XDG_DATA_HOME=str(data),XDG_CONFIG_HOME=str(home/"config"),
+        # Isolate application logs as well as update state. Preserve the
+        # explicitly supplied XAUTHORITY from the composited CI session.
+        env=dict(os.environ,HOME=str(home),XDG_DATA_HOME=str(data),XDG_CONFIG_HOME=str(home/"config"),
             XDG_CACHE_HOME=str(home/"cache"))
         settings=checkout/"settings.toml"
         backup=settings.read_bytes() if settings.exists() else None
         settings.write_text('pet_pack = "highland_cow"\nextra_pets = []\npet_size = 128\nwalk_speed = 14\nclick_through = false\nalways_on_top = true\nclimb_windows = false\nauto_hide_fullscreen = false\ntyping_reflex = false\ncpu_sprint = false\nstart_on_login = false\n')
         proc=None
+        windows=X11Windows()
         try:
+            require_agent_port_free()
             with (out/(label+".log")).open("wb") as log:
                 start=time.monotonic()
                 proc=subprocess.Popen([str(exe)],cwd=checkout,env=env,stdout=log,stderr=subprocess.STDOUT)
                 while time.monotonic()-start<25:
-                    assert proc.poll() is None,"runner exited before mapping"
-                    if mapped(proc.pid):break
+                    assert proc.poll() is None,f"{label}: runner exited before mapping, status={proc.returncode}"
+                    if mapped(proc.pid,windows):break
                     time.sleep(.1)
                 else:raise AssertionError("native window did not map")
                 map_seconds=time.monotonic()-start
                 time.sleep(7)
-                assert proc.poll() is None and mapped(proc.pid),"runner not ready after warmup"
+                assert proc.poll() is None and mapped(proc.pid,windows),"runner not ready after warmup"
                 initial_cpu,_=counters(proc.pid)
                 start=time.monotonic()
                 samples=[]
@@ -64,7 +78,7 @@ def run_one(exe, checkout, label, out):
                     assert proc.poll() is None,"runner exited while sampling"
                     cpu,rss=counters(proc.pid)
                     samples.append({"elapsed_s":time.monotonic()-start,"cpu_s":cpu-initial_cpu,"rss_bytes":rss})
-                assert mapped(proc.pid),"runner disappeared during sampling"
+                assert mapped(proc.pid,windows),"runner disappeared during sampling"
                 elapsed=samples[-1]["elapsed_s"]-samples[0]["elapsed_s"]
                 assert elapsed>=14.9 and len(samples)==16
                 usage=100*(samples[-1]["cpu_s"]-samples[0]["cpu_s"])/elapsed
@@ -76,6 +90,10 @@ def run_one(exe, checkout, label, out):
                 proc.terminate()
                 try:proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+            windows.close()
+            logs=home/".local"/"share"/"diypets"/"logs"
+            if logs.is_dir():
+                shutil.copytree(logs,out/(label+"-app-logs"),dirs_exist_ok=True)
             if backup is None:settings.unlink(missing_ok=True)
             else:settings.write_bytes(backup)
 
@@ -94,6 +112,8 @@ def main():
     assert identities["baseline"]["revision"]!=identities["candidate"]["revision"]
     assert identities["baseline"]["sha256"]!=identities["candidate"]["sha256"]
     report={"identities":identities,"scenario":"one visible highland cow, fresh update cache, 7s warmup, 15s sampled idle","platform":"Linux X11 composited virtual desktop","runs":[]}
+    report["status"]="incomplete"
+    (out/"idle-comparison.json").write_text(json.dumps(report,indent=2))
     for index,key in enumerate(("baseline","candidate","candidate","baseline","baseline","candidate"),1):
         checkout,exe=inputs[key]
         result=run_one(exe,checkout,f"{index}-{key}",out)

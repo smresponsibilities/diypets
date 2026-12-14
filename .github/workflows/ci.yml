@@ -244,7 +244,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get install -y xvfb picom openbox x11-utils xdotool xauth
+          sudo apt-get install -y xvfb picom openbox x11-utils xauth libxkbcommon-x11-0
+          python -m pip install python-xlib
+          python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
           export DISPLAY=:95 XDG_SESSION_TYPE=x11
           export XAUTHORITY="$(mktemp)"
           xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
@@ -268,6 +270,7 @@ jobs:
           path: idle-evidence/
           if-no-files-found: warn
       - name: Upload independent size evidence
+        if: always() && hashFiles('size-comparison.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: size-comparison-${{ matrix.os }}
