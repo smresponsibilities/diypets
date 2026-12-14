@@ -621,6 +621,63 @@ def runner_update_flow(installed, built, out, report, suffix, extra_env, updates
                     except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
 
 
+def updater_idle_measurement(installed, built, out, report, suffix, extra_env, updates):
+    # Same installed binary, same moving pet, warm cache, counterbalanced
+    # preference states. This measures idle preference overhead, not cold
+    # network or historical-release performance.
+    import psutil
+    exe=installed/("diypets"+suffix)
+    digest=sha(exe)
+    assert digest==sha(built/("diypets"+suffix)), "benchmark runner differs from build"
+    stamp=int(time.time())
+    (updates/"cache.json").write_text(json.dumps({"checked":stamp,"next_check":stamp+86400,
+        "latest":"0.0.0","etag":None,"failures":0}))
+    prefs=updates/"preferences.json"
+    prefs.write_text(json.dumps({"enabled":False}))
+    env=dict(os.environ,**extra_env)
+    proc=None
+    with (out/"update-idle-benchmark.log").open("wb") as log:
+        try:
+            proc=subprocess.Popen([str(exe)],cwd=installed,env=env,stdout=log,stderr=subprocess.STDOUT)
+            deadline=time.monotonic()+25
+            while time.monotonic()<deadline:
+                assert proc.poll() is None,"benchmark runner exited"
+                try:
+                    native_window(proc.pid,"diypets - highland_cow")
+                    break
+                except AssertionError:time.sleep(.15)
+            else:raise AssertionError("benchmark runner window missing")
+            process=psutil.Process(proc.pid)
+            samples=[]
+            for enabled in (False,True,True,False):
+                temp=prefs.with_suffix(".bench.tmp")
+                temp.write_text(json.dumps({"enabled":enabled}))
+                os.replace(temp,prefs)
+                time.sleep(6)
+                start=time.monotonic()
+                cpu=process.cpu_times()
+                first=cpu.user+cpu.system
+                rss=[]
+                for _ in range(12):
+                    time.sleep(1)
+                    assert proc.poll() is None,"benchmark runner exited"
+                    rss.append(process.memory_info().rss)
+                cpu=process.cpu_times()
+                elapsed=time.monotonic()-start
+                samples.append({"auto_check":enabled,"elapsed_seconds":elapsed,
+                    "cpu_seconds":cpu.user+cpu.system-first,
+                    "rss_bytes":rss})
+            data={"scope":"same-binary warm-cache idle preference comparison",
+                "sha256":digest,"pid":proc.pid,"samples":samples}
+            (out/"update-idle-benchmark.json").write_text(json.dumps(data,indent=2))
+            report["updater_idle_benchmark"]=data
+        finally:
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+                try:proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:proc.kill();proc.wait(timeout=5)
+
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--installed-dir",type=Path,required=True)
@@ -669,6 +726,7 @@ def main():
                 app=None
         try:
             runner_update_flow(installed,args.built_dir.resolve(),out,report,suffix,extra_env,updates)
+            updater_idle_measurement(installed,args.built_dir.resolve(),out,report,suffix,extra_env,updates)
         except Exception as e:
             import traceback
             failures.append({"app":"update-runner","error":str(e),"traceback":traceback.format_exc()})
