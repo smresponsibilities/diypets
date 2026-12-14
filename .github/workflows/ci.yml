@@ -81,6 +81,15 @@ jobs:
         run: cargo test --locked --all-targets
       - name: Repeat updater regressions on native target
         run: cargo test --locked --lib updates::tests
+      - name: Verify live published release metadata with production parser
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET repos/smresponsibilities/diypets/releases/latest > published-release.json
+          DIYPETS_RELEASE_FIXTURE="$PWD/published-release.json" cargo test --locked --lib updates::tests::published_release_contract -- --ignored --nocapture
 
   audit:
     name: Security Audit

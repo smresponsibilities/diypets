@@ -675,6 +675,40 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires fresh GitHub release JSON fetched by CI"]
+    fn published_release_contract() {
+        let path = std::env::var_os("DIYPETS_RELEASE_FIXTURE").expect("CI release JSON path");
+        let mut body = String::new();
+        fs::File::open(path).unwrap().take(MAX_BODY + 1).read_to_string(&mut body).unwrap();
+        assert!(body.len() as u64 <= MAX_BODY);
+        let metadata: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let tag = metadata["tag_name"].as_str().unwrap();
+        let expected = tag.strip_prefix('v').unwrap();
+        assert!(version(expected).is_some());
+        for target in [
+            "diypets-x86_64-pc-windows-msvc.zip",
+            "diypets-aarch64-apple-darwin.tar.gz",
+            "diypets-x86_64-unknown-linux-gnu.tar.gz",
+        ] {
+            assert_eq!(parse_release(body.as_bytes(), Some(target)).as_deref(), Some(expected), "release {tag}, archive {target}");
+        }
+        let mut cache = Cache::default();
+        exchange(&mut cache, "200 OK", "", &body, 100);
+        // exchange normally uses a synthetic test.zip target, so the real
+        // response must not be accepted as that unrelated asset.
+        assert!(cache.latest.is_none());
+        assert_eq!(cache.failures, 1);
+        let cache = Cache { latest: Some(expected.to_owned()), checked: 100, ..Cache::default() };
+        let prefs = Preferences::default();
+        assert!(candidate(&cache, &prefs, 101, expected).is_none());
+        assert_eq!(
+            candidate(&cache, &prefs, 101, CURRENT).is_some(),
+            version(expected) > version(CURRENT)
+        );
+        println!("Verified live GitHub release {tag}: all three archive/checksum pairs");
+    }
+
+    #[test]
     fn shared_lease_and_preferences() {
         let dir = tempfile::tempdir().unwrap();
         let lease = Lease::acquire(dir.path(), "request.lock").unwrap();
