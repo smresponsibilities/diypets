@@ -172,7 +172,9 @@ fn backoff(cache: &mut Cache, at: u64, retry_at: u64) {
 fn retry_at(resp: &ureq::Response, at: u64) -> u64 {
     let after = resp.header("Retry-After").and_then(|v| v.parse::<u64>().ok())
         .map(|n| at.saturating_add(n)).unwrap_or(0);
-    let reset = resp.header("X-RateLimit-Reset").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let reset = if resp.header("X-RateLimit-Remaining") == Some("0") {
+        resp.header("X-RateLimit-Reset").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
+    } else { 0 };
     after.max(reset)
 }
 
@@ -183,8 +185,14 @@ fn refresh(dir: &Path, manual: bool) {
     let prefs: Preferences = read(&dir.join("preferences.json"));
     let at = now();
     if (!manual && !prefs.enabled) || !due(&cache, at, manual) || archive().is_none() { return; }
+    request_release(&mut cache, API, archive(), at);
+    let _ = save(&path, &cache);
+}
+
+// Only production refresh supplies API; tests use a loopback HTTP server.
+fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64) {
     let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(5)).build();
-    let mut request = agent.get(API).set("User-Agent", "diypets-update-check")
+    let mut request = agent.get(endpoint).set("User-Agent", "diypets-update-check")
         .set("Accept", "application/vnd.github+json");
     if let Some(etag) = cache.etag.as_deref().filter(|v| v.len() <= 256 && v.is_ascii() && !v.chars().any(char::is_control)) {
         request = request.set("If-None-Match", etag);
@@ -200,24 +208,23 @@ fn refresh(dir: &Path, manual: bool) {
             let mut body = Vec::new();
             let result = resp.into_reader().take(MAX_BODY + 1).read_to_end(&mut body);
             if result.is_ok() && body.len() as u64 <= MAX_BODY {
-                if let Some(v) = parse_release(&body, archive()) {
+                if let Some(v) = parse_release(&body, target) {
                     cache.latest = Some(v);
                     cache.etag = etag;
                     cache.checked = at;
                     cache.next_check = at.saturating_add(DAY);
                     cache.failures = 0;
-                } else { backoff(&mut cache, at, 0); }
-            } else { backoff(&mut cache, at, 0); }
+                } else { backoff(cache, at, 0); }
+            } else { backoff(cache, at, 0); }
         }
         Err(ureq::Error::Status(304, _)) if cache.latest.as_deref().and_then(version).is_some() => {
             cache.checked = at;
             cache.next_check = at.saturating_add(DAY);
             cache.failures = 0;
         }
-        Err(ureq::Error::Status(403 | 429, resp)) => backoff(&mut cache, at, retry_at(&resp, at)),
-        _ => backoff(&mut cache, at, 0),
+        Err(ureq::Error::Status(403 | 429, resp)) => backoff(cache, at, retry_at(&resp, at)),
+        _ => backoff(cache, at, 0),
     }
-    let _ = save(&path, &cache);
 }
 
 pub struct UpdateChecker {
@@ -226,6 +233,7 @@ pub struct UpdateChecker {
     cache: Cache,
     prefs: Preferences,
     worker: Option<mpsc::Receiver<()>>,
+    manual_view: bool,
 }
 
 impl Default for UpdateChecker {
@@ -237,6 +245,7 @@ impl Default for UpdateChecker {
             dir,
             next_poll: Instant::now() + Duration::from_secs(5),
             worker: None,
+            manual_view: false,
         }
     }
 }
@@ -272,6 +281,7 @@ impl UpdateChecker {
     }
 
     pub fn manual(&mut self) {
+        self.manual_view = true;
         self.reload();
         if due(&self.cache, now(), true) { self.start(true); }
     }
@@ -285,7 +295,15 @@ impl UpdateChecker {
         true
     }
     pub fn available(&self) -> Option<String> {
-        candidate(&self.cache, &self.prefs, now(), CURRENT)
+        if archive().is_none() { return None; }
+        if self.manual_view {
+            let mut prefs = self.prefs.clone();
+            prefs.skipped = None;
+            prefs.snooze_until = 0;
+            candidate(&self.cache, &prefs, now(), CURRENT)
+        } else {
+            candidate(&self.cache, &self.prefs, now(), CURRENT)
+        }
     }
     pub fn status(&self) -> &'static str {
         if archive().is_none() { "No release archive for this architecture" }
@@ -300,6 +318,7 @@ impl UpdateChecker {
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.snooze_until = now().saturating_add(DAY);
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        self.manual_view = false;
         self.prefs = prefs;
         true
     }
@@ -308,6 +327,7 @@ impl UpdateChecker {
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.skipped = Some(v.to_owned());
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        self.manual_view = false;
         self.prefs = prefs;
         true
     }
@@ -391,6 +411,103 @@ mod tests {
         c.failures = 0;
         assert!(candidate(&c, &p, 101 + DAY, "0.4.4").is_none());
     }
+    // Serve exactly one HTTP response over loopback. No public network or
+    // environment-provided endpoint is needed for protocol regression tests.
+    fn exchange(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/releases/latest", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let response = format!(
+            "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(e) => panic!("HTTP fixture accept: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                request.push_str(&line);
+                if line == "\r\n" { break; }
+            }
+            drop(reader);
+            stream.write_all(response.as_bytes()).unwrap();
+            request
+        });
+        request_release(cache, &endpoint, Some("test.zip"), at);
+        server.join().unwrap().to_ascii_lowercase()
+    }
+
+    #[test]
+    fn http_etag_and_rate_limit_contract() {
+        let mut c = Cache::default();
+        let body = fixture("1.2.3").to_string();
+        let request = exchange(&mut c, "200 OK", "ETag: \"stable\"\r\n", &body, 100);
+        assert!(request.starts_with("get /releases/latest "));
+        assert_eq!(c.latest.as_deref(), Some("1.2.3"));
+        assert_eq!(c.etag.as_deref(), Some("\"stable\""));
+        let request = exchange(&mut c, "304 Not Modified", "", "", 200);
+        assert!(request.contains("if-none-match: \"stable\""));
+        assert_eq!(c.checked, 200);
+        assert_eq!(c.failures, 0);
+        exchange(&mut c, "429 Too Many Requests",
+            "Retry-After: 7200\r\nX-RateLimit-Remaining: 3\r\nX-RateLimit-Reset: 999999\r\n", "", 300);
+        assert_eq!(c.next_check, 7500);
+        exchange(&mut c, "403 Forbidden",
+            "X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 999999\r\n", "", 400);
+        assert_eq!(c.next_check, 999999);
+        assert_eq!(c.failures, 2);
+    }
+
+    #[test]
+    fn http_rejects_bad_metadata_and_redirects() {
+        let mut c = Cache::default();
+        exchange(&mut c, "200 OK", "", "not JSON", 100);
+        assert_eq!(c.failures, 1);
+        assert!(c.latest.is_none());
+        exchange(&mut c, "302 Found", "Location: https://example.invalid/\r\n", "", 200);
+        assert_eq!(c.failures, 2);
+        assert!(c.latest.is_none());
+    }
+
+    #[test]
+    fn manual_view_can_revisit_skipped_version_without_reenabling_checks() {
+        if archive().is_none() { return; }
+        let dir = tempfile::tempdir().unwrap();
+        let at = now();
+        let mut checker = UpdateChecker {
+            dir: dir.path().to_owned(),
+            next_poll: Instant::now(),
+            cache: Cache { checked: at, next_check: at + DAY, latest: Some("999.0.0".into()), ..Cache::default() },
+            prefs: Preferences { enabled: false, skipped: Some("999.0.0".into()), snooze_until: at + DAY },
+            worker: None,
+            manual_view: false,
+        };
+        assert!(save(&checker.dir.join("cache.json"), &checker.cache));
+        assert!(save(&checker.dir.join("preferences.json"), &checker.prefs));
+        assert!(checker.available().is_none());
+        checker.manual();
+        assert_eq!(checker.available().as_deref(), Some("999.0.0"));
+        assert!(!checker.enabled());
+        assert!(checker.worker.is_none());
+        assert!(checker.skip("999.0.0"));
+        assert!(checker.available().is_none());
+    }
+
     #[test]
     fn shared_lease_and_preferences() {
         let dir = tempfile::tempdir().unwrap();
