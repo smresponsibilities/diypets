@@ -1,5 +1,7 @@
 import unittest
-from distribution_status import ARCHIVES, GH, RELEASE, REPO, channel, collect, relation, version
+import base64
+import json
+from distribution_status import ARCHIVES, GH, RELEASE, REPO, channel, collect, relation, version, release_digests, match_manifest_digests
 
 
 class StatusTests(unittest.TestCase):
@@ -45,6 +47,50 @@ class StatusTests(unittest.TestCase):
     def test_invalid_version_not_observed(self):
         row = channel("fixture", lambda: {"version": "0.4.4-rc"}, "0.4.4")
         self.assertEqual(row["observation"], "unavailable")
+
+    def test_manifest_digest_binding(self):
+        names = sorted(ARCHIVES)
+        assets = [{"name": a, "browser_download_url": RELEASE+"/download/v0.4.4/"+a,
+                   "digest": "sha256:"+str(i+1)*64} for i,a in enumerate(names)]
+        obj = {"tag_name":"v0.4.4","html_url":RELEASE+"/tag/v0.4.4",
+               "draft":False,"prerelease":False,"assets":assets}
+        expected = release_digests(obj,"0.4.4")
+        self.assertEqual(match_manifest_digests(expected,{names[0]:"1"*64}),"matched_release_metadata")
+        for bad in ({names[0]:"2"*64}, {"other.zip":"1"*64}, {names[0]:"bad"}, {}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                match_manifest_digests(expected,bad)
+        assets[0].pop("digest")
+        self.assertEqual(match_manifest_digests(release_digests(obj,"0.4.4"),{names[0]:"1"*64}),"unverified_missing_release_digest")
+        assets[0]["browser_download_url"] = "https://example.com/"+names[0]
+        with self.assertRaises(ValueError):
+            release_digests(obj,"0.4.4")
+
+    def test_registry_integrity_independent(self):
+        win = "diypets-x86_64-pc-windows-msvc.zip"
+        path = "manifests/s/smresponsibilities/diypets"
+        digest = "a"*64
+        manifest = "\n".join(["PackageIdentifier: smresponsibilities.diypets","PackageVersion: 0.4.4",
+            "Installers:","  - Architecture: x64","    InstallerUrl: "+RELEASE+"/download/v0.4.4/"+win,
+            "    InstallerSha256: "+digest.upper()])
+        scoop = {"version":"0.4.4","architecture":{"64bit":{"url":RELEASE+"/download/v0.4.4/"+win,"hash":"b"*64}}}
+        def file(p, body):
+            return {"path":p,"encoding":"base64","content":base64.b64encode(body.encode()).decode()}
+        def fixture(url):
+            if url==GH+REPO+"/releases/latest":
+                return {"tag_name":"v0.4.4","draft":False,"prerelease":False,"html_url":RELEASE+"/tag/v0.4.4",
+                    "assets":[{"name":a,"browser_download_url":RELEASE+"/download/v0.4.4/"+a,"download_count":0,"digest":"sha256:"+digest} for a in ARCHIVES]}
+            if url==GH+"microsoft/winget-pkgs/contents/"+path:
+                return [{"name":"0.4.4","type":"dir","path":path+"/0.4.4"}]
+            if url==GH+"microsoft/winget-pkgs/contents/"+path+"/0.4.4/smresponsibilities.diypets.installer.yaml":
+                return file(path+"/0.4.4/smresponsibilities.diypets.installer.yaml",manifest)
+            if url==GH+"smresponsibilities/diypets-bucket/contents/bucket/diypets.json":
+                return file("bucket/diypets.json",json.dumps(scoop))
+            raise OSError()
+        rows=collect(fixture)["channels"]
+        self.assertEqual(rows["winget"]["asset_integrity"],"matched_release_metadata")
+        self.assertEqual(rows["scoop"]["observation"],"unavailable")
+        scoop["architecture"]["64bit"]["hash"]=digest
+        self.assertEqual(collect(fixture)["channels"]["scoop"]["asset_integrity"],"matched_release_metadata")
 
     def test_ahead_not_current(self):
         row = channel("fixture", lambda: {"version": "0.5.0"}, "0.4.4")

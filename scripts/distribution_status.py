@@ -39,6 +39,43 @@ def content(fetch, repo, path):
     return base64.b64decode(obj["content"]).decode("utf-8")
 
 
+def release_digests(obj, v):
+    """Bind server-provided digests to the exact stable release and asset URLs."""
+    version(v)
+    tag = "v" + v
+    if obj["tag_name"] != tag or obj["draft"] is not False or obj["prerelease"] is not False or obj["html_url"] != RELEASE + "/tag/" + tag:
+        raise ValueError("wrong release identity")
+    result = {}
+    for asset in obj["assets"]:
+        name = asset["name"]
+        if name not in ARCHIVES:
+            continue
+        if name in result or asset["browser_download_url"] != RELEASE + "/download/" + tag + "/" + name:
+            raise ValueError("wrong archive identity")
+        digest = asset.get("digest")
+        if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest)):
+            raise ValueError("invalid release digest")
+        result[name] = digest[7:].lower() if digest else None
+    if set(result) != ARCHIVES:
+        raise ValueError("incomplete release")
+    return result
+
+
+def match_manifest_digests(expected, claimed):
+    """Metadata comparison only, never a binary or installation verification."""
+    if not claimed or not set(claimed) <= set(expected):
+        raise ValueError("unexpected package assets")
+    missing = False
+    for name, digest in claimed.items():
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise ValueError("invalid manifest digest")
+        if expected[name] is None:
+            missing = True
+        elif expected[name] != digest.lower():
+            raise ValueError("manifest digest differs from release")
+    return "unverified_missing_release_digest" if missing else "matched_release_metadata"
+
+
 def relation(current, target):
     if target is None:
         return "unknown"
@@ -74,6 +111,14 @@ def pr(fetch, repo, number):
 
 
 def collect(fetch=get):
+    digests = {}
+
+    def check_assets(v, claimed):
+        version(v)
+        if v not in digests:
+            digests[v] = release_digests(fetch(GH + REPO + "/releases/tags/v" + v), v)
+        return match_manifest_digests(digests[v], claimed)
+
     def release():
         obj = fetch(GH + REPO + "/releases/latest")
         tag = obj["tag_name"]
@@ -81,6 +126,7 @@ def collect(fetch=get):
         version(v)
         if tag != "v" + v or obj["draft"] or obj["prerelease"] or obj["html_url"] != RELEASE + "/tag/" + tag:
             raise ValueError("wrong release")
+        digests[v] = release_digests(obj, v)
         counts = {}
         for asset in obj["assets"]:
             name = asset["name"]
@@ -94,7 +140,8 @@ def collect(fetch=get):
         if set(counts) != ARCHIVES:
             raise ValueError("incomplete release")
         return {"version": v, "approval": "published", "downloads": sum(counts.values()),
-                "archive_downloads": counts, "blockers": ["Archive checksums and binaries not verified by this inventory."]}
+                "archive_downloads": counts, "release_metadata_digests": digests[v],
+                "blockers": ["Archive bytes and checksum file contents not verified by this inventory."]}
 
     github = channel(RELEASE, release, None)
     target = github["version"]
@@ -113,7 +160,18 @@ def collect(fetch=get):
         rows = fetch(GH + "microsoft/winget-pkgs/contents/" + wingpath)
         versions = [x["name"] for x in rows if x["type"] == "dir" and x["path"] == wingpath + "/" + x["name"]]
         stable = [v for v in versions if re.fullmatch(r"\d+\.\d+\.\d+", v)]
-        return {"version": max(stable, key=version), "approval": "catalogued", "downloads": None}
+        v = max(stable, key=version)
+        src = content(fetch, "microsoft/winget-pkgs", wingpath + "/" + v + "/smresponsibilities.diypets.installer.yaml")
+        def single(key):
+            values = re.findall(r"^\s*(?:-\s+)?"+key+r":\s*([^\r\n]+)$", src, re.M)
+            if len(values) != 1:
+                raise ValueError("ambiguous WinGet installer manifest")
+            return values[0].strip()
+        name = "diypets-x86_64-pc-windows-msvc.zip"
+        if single("PackageIdentifier") != "smresponsibilities.diypets" or single("PackageVersion") != v or single("Architecture") != "x64" or single("InstallerUrl") != RELEASE + "/download/v" + v + "/" + name:
+            raise ValueError("wrong WinGet installer identity")
+        integrity = check_assets(v, {name: single("InstallerSha256")})
+        return {"version": v, "approval": "catalogued", "downloads": None, "asset_integrity": integrity}
 
     def scoop():
         obj = json.loads(content(fetch, "smresponsibilities/diypets-bucket", "bucket/diypets.json"))
@@ -121,7 +179,8 @@ def collect(fetch=get):
         arch = obj["architecture"]["64bit"]
         if arch["url"] != RELEASE + "/download/v" + v + "/diypets-x86_64-pc-windows-msvc.zip" or not re.fullmatch(r"[0-9a-fA-F]{64}", arch["hash"]):
             raise ValueError("wrong Scoop asset identity")
-        return {"version": v, "approval": "repository_manifest", "downloads": None}
+        integrity = check_assets(v, {"diypets-x86_64-pc-windows-msvc.zip": arch["hash"]})
+        return {"version": v, "approval": "repository_manifest", "downloads": None, "asset_integrity": integrity}
 
     def brew():
         src = content(fetch, "smresponsibilities/homebrew-tap", "Formula/diypets.rb")
@@ -132,7 +191,59 @@ def collect(fetch=get):
         expected = {RELEASE + "/download/v" + v + "/" + a for a in ARCHIVES if not a.endswith(".zip")}
         if set(urls) != expected or len(urls) != 2:
             raise ValueError("wrong formula assets")
-        return {"version": v, "approval": "tap_formula", "downloads": None}
+        pairs = re.findall(r'^\s*url "([^"]+)"\s*\n\s*sha256 "([^"]+)"
+
+    def aur():
+        obj = fetch("https://aur.archlinux.org/rpc/v5/info/diypets-bin")
+        rows = obj["results"]
+        if not rows:
+            return {"version": None, "approval": "not_listed", "downloads": None}
+        row, = rows
+        if row["Name"] != "diypets-bin":
+            raise ValueError("wrong AUR package")
+        v = row["Version"]
+        match = re.fullmatch(r"(\d+\.\d+\.\d+)-\d+(?:\.\d+)?", v)
+        return {"version": match.group(1) if match else None, "package_version": v,
+                "approval": "listed", "downloads": None}
+
+    rows = {"github": github}
+    for name, source, read in [
+        ("crates_io", "https://crates.io/crates/diypets", crate),
+        ("winget", "https://github.com/microsoft/winget-pkgs/tree/master/" + wingpath, winget),
+        ("scoop", "https://github.com/smresponsibilities/diypets-bucket", scoop),
+        ("homebrew", "https://github.com/smresponsibilities/homebrew-tap", brew),
+        ("aur", "https://aur.archlinux.org/packages/diypets-bin", aur),
+    ]:
+        rows[name] = channel(source, read, target)
+    rows["scoop"]["submission"] = pr(fetch, "smresponsibilities/diypets-bucket", 1)
+    rows["homebrew"]["submission"] = pr(fetch, "smresponsibilities/homebrew-tap", 1)
+    for name, source, blocker in [
+        ("nix", "https://search.nixos.org/packages", "No verified package identity or registry adapter."),
+        ("ubuntu_deb", RELEASE, "Candidate PR is not proof of a public DEB repository or release asset."),
+    ]:
+        rows[name] = {"source": source, "version": None, "observation": "unverified",
+                      "version_relation": "unknown", "approval": "unknown", "downloads": None,
+                      "native_acceptance": "unverified", "blockers": [blocker, NATIVE]}
+    rows["ubuntu_deb"]["submission"] = pr(fetch, REPO, 89)
+    try:
+        repo = fetch(GH + REPO)
+        stars = repo["stargazers_count"]
+        if repo["full_name"] != REPO or type(stars) is not int or stars < 0:
+            raise ValueError("wrong repo")
+    except (OSError, ValueError, TypeError, KeyError):
+        stars = None
+    return {"schema_version": 1, "observed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "repository": REPO, "github_stars": stars, "release_version": target,
+            "publication_authorized": False, "channels": rows}
+
+
+if __name__ == "__main__":
+    print(json.dumps(collect(), indent=2, sort_keys=True))
+, src, re.M)
+        if len(pairs) != 2 or {url for url, _ in pairs} != expected:
+            raise ValueError("missing or ambiguous formula digests")
+        integrity = check_assets(v, {url.rsplit("/", 1)[1]: digest for url, digest in pairs})
+        return {"version": v, "approval": "tap_formula", "downloads": None, "asset_integrity": integrity}
 
     def aur():
         obj = fetch("https://aur.archlinux.org/rpc/v5/info/diypets-bin")
