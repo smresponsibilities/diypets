@@ -171,7 +171,7 @@ jobs:
 
 
   submit:
-    if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && vars.WINGET_AUTO_SUBMIT == 'true' && (github.event_name == 'release' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'))
+    if: needs.preflight.outputs.version != '' && github.repository == 'smresponsibilities/diypets' && vars.WINGET_AUTO_SUBMIT == 'true' && github.event_name == 'workflow_dispatch' && inputs.submit && github.ref == 'refs/heads/main'
     needs: [preflight, installed-desktop]
     runs-on: windows-latest
     timeout-minutes: 15
