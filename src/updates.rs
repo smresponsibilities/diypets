@@ -153,6 +153,7 @@ pub fn release_url(v: &str) -> Option<String> {
 #[serde(default)]
 struct Cache {
     checked: u64,
+    attempted: u64,
     next_check: u64,
     latest: Option<String>,
     etag: Option<String>,
@@ -188,6 +189,23 @@ fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
     serde_json::from_slice(&body).unwrap_or_default()
 }
 
+// First launch defaults to enabled. Unreadable or corrupt existing
+// preferences must not silently opt the user back into network requests.
+fn read_preferences(path: &Path) -> Preferences {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Preferences::default(),
+        Err(_) => return Preferences { enabled: false, ..Preferences::default() },
+    };
+    let mut body = Vec::new();
+    if file.take(8193).read_to_end(&mut body).is_ok() && body.len() <= 8192
+        && let Ok(prefs) = serde_json::from_slice::<Preferences>(&body)
+    {
+        return prefs;
+    }
+    Preferences { enabled: false, ..Preferences::default() }
+}
+
 // Keep the previous complete record intact if creating, flushing or replacing
 // a file fails. No fallback may truncate the destination in place.
 fn save<T: Serialize>(path: &Path, value: &T) -> bool {
@@ -221,6 +239,8 @@ impl Drop for Lease {
 }
 
 fn due(cache: &Cache, at: u64, manual: bool) -> bool {
+    let last_attempt = if cache.attempted == 0 { cache.checked } else { cache.attempted };
+    if at < last_attempt { return true; }
     if manual && cache.failures == 0 {
         cache.checked == 0 || at.saturating_sub(cache.checked) >= 60
     } else {
@@ -267,7 +287,7 @@ fn refresh(dir: &Path, manual: bool) {
     let Some(_lease) = Lease::acquire(dir, "request.lock") else { return; };
     let path = dir.join("cache.json");
     let mut cache: Cache = read(&path);
-    let prefs: Preferences = read(&dir.join("preferences.json"));
+    let prefs: Preferences = read_preferences(&dir.join("preferences.json"));
     let at = now();
     if (!manual && !prefs.enabled) || !due(&cache, at, manual) || archive().is_none() { return; }
     request_release(&mut cache, API, archive(), at);
@@ -276,6 +296,7 @@ fn refresh(dir: &Path, manual: bool) {
 
 // Only production refresh supplies API; tests use a loopback HTTP server.
 fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64) {
+    cache.attempted = at;
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(Duration::from_secs(3))
@@ -340,7 +361,7 @@ impl Default for UpdateChecker {
         let dir = crate::settings::user_data_dir().join("updates");
         Self {
             cache: read(&dir.join("cache.json")),
-            prefs: read(&dir.join("preferences.json")),
+            prefs: read_preferences(&dir.join("preferences.json")),
             dir,
             next_poll: Instant::now() + Duration::from_secs(5),
             worker: None,
@@ -361,7 +382,7 @@ impl UpdateChecker {
 
     fn reload(&mut self) {
         self.cache = read(&self.dir.join("cache.json"));
-        self.prefs = read(&self.dir.join("preferences.json"));
+        self.prefs = read_preferences(&self.dir.join("preferences.json"));
         if self.worker.as_ref().is_some_and(|rx| !matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty))) {
             self.worker = None;
         }
@@ -388,7 +409,7 @@ impl UpdateChecker {
     pub fn enabled(&self) -> bool { self.prefs.enabled }
     pub fn set_enabled(&mut self, enabled: bool) -> bool {
         let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
-        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        let mut prefs: Preferences = read_preferences(&self.dir.join("preferences.json"));
         prefs.enabled = enabled;
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
         if !enabled { self.manual_view = false; }
@@ -421,7 +442,7 @@ impl UpdateChecker {
     pub fn later(&mut self, v: &str) -> bool {
         if version(v).is_none() { return false; }
         let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
-        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        let mut prefs: Preferences = read_preferences(&self.dir.join("preferences.json"));
         prefs.snooze_until = now().saturating_add(DAY);
         prefs.snoozed_version = Some(v.to_owned());
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
@@ -432,7 +453,7 @@ impl UpdateChecker {
     pub fn skip(&mut self, v: &str) -> bool {
         let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
         if version(v).is_none() { return false; }
-        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        let mut prefs: Preferences = read_preferences(&self.dir.join("preferences.json"));
         prefs.skipped = Some(v.to_owned());
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
         self.manual_view = false;
@@ -444,7 +465,7 @@ impl UpdateChecker {
         if !self.prefs.enabled || self.available().as_deref() != Some(v) { return None; }
         let _lease = Lease::acquire(&self.dir, "notice.lock")?;
         let path = self.dir.join("notice.json");
-        let prefs: Preferences = read(&self.dir.join("preferences.json"));
+        let prefs: Preferences = read_preferences(&self.dir.join("preferences.json"));
         let cache: Cache = read(&self.dir.join("cache.json"));
         if !prefs.enabled || candidate(&cache, &prefs, now(), CURRENT).as_deref() != Some(v) {
             return None;
@@ -807,6 +828,38 @@ mod tests {
         }
         reader.join().unwrap();
         assert_eq!(read::<Cache>(&path).checked, 21);
+    }
+
+    #[test]
+    fn corrupt_preferences_do_not_reenable_network_requests() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        assert!(read_preferences(&path).enabled);
+        for malformed in ["not JSON", "{", "{\"enabled\":\"false\"}"] {
+            fs::write(&path, malformed).unwrap();
+            assert!(!read_preferences(&path).enabled);
+        }
+        fs::write(&path, " ".repeat(8193)).unwrap();
+        assert!(!read_preferences(&path).enabled);
+        assert!(save(&path, &Preferences::default()));
+        assert!(read_preferences(&path).enabled);
+        assert!(save(&path, &Preferences { enabled: false, ..Preferences::default() }));
+        assert!(!read_preferences(&path).enabled);
+    }
+
+    #[test]
+    fn clock_rollback_rebases_once_without_repeated_requests() {
+        let mut cache = Cache { checked: 10_000, next_check: 96_400, latest: Some("1.2.3".into()), ..Cache::default() };
+        assert!(due(&cache, 100, false));
+        exchange(&mut cache, "429 Too Many Requests", "", "", 100);
+        assert_eq!(cache.attempted, 100);
+        assert!(!due(&cache, 101, false));
+        assert!(!due(&cache, 101, true));
+        assert!(due(&cache, cache.next_check, false));
+        exchange(&mut cache, "200 OK", "", &fixture("1.2.4").to_string(), 200);
+        assert_eq!(cache.checked, 200);
+        assert_eq!(cache.attempted, 200);
+        assert!(!due(&cache, 201, false));
     }
 
     #[test]
