@@ -239,6 +239,34 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write(report + "\n")
           PY
+      - name: Measure paired idle CPU and RSS on a composited Linux desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb picom openbox x11-utils xdotool xauth
+          export DISPLAY=:95 XDG_SESSION_TYPE=x11
+          export XAUTHORITY="$(mktemp)"
+          xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          mkdir -p idle-evidence
+          Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >idle-evidence/xvfb.log 2>&1 &
+          xvfb_pid=$!
+          trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+          for i in {1..30}; do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 1; done
+          xdpyinfo >/dev/null
+          openbox >idle-evidence/openbox.log 2>&1 & wm_pid=$!
+          sleep 1
+          picom --backend xrender --no-vsync --config /dev/null >idle-evidence/picom.log 2>&1 & picom_pid=$!
+          sleep 2
+          kill -0 "$picom_pid"
+          python candidate/scripts/benchmark_idle_linux.py --baseline baseline --candidate candidate --baseline-exe size-baseline-target/release/diypets --candidate-exe size-candidate-target/release/diypets --out idle-evidence
+      - name: Upload Linux idle evidence
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: idle-comparison-linux
+          path: idle-evidence/
+          if-no-files-found: warn
       - name: Upload independent size evidence
         uses: actions/upload-artifact@v4
         with:
