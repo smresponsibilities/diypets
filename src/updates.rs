@@ -96,10 +96,11 @@ struct Preferences {
     enabled: bool,
     skipped: Option<String>,
     snooze_until: u64,
+    snoozed_version: Option<String>,
 }
 impl Default for Preferences {
     fn default() -> Self {
-        Self { enabled: true, skipped: None, snooze_until: 0 }
+        Self { enabled: true, skipped: None, snooze_until: 0, snoozed_version: None }
     }
 }
 
@@ -156,12 +157,21 @@ fn due(cache: &Cache, at: u64, manual: bool) -> bool {
     }
 }
 
+fn snooze_deadline(prefs: &Preferences, v: &str) -> u64 {
+    // Legacy preferences without a version retain their original snooze.
+    if prefs.snoozed_version.as_deref().is_none_or(|s| s == v) {
+        prefs.snooze_until
+    } else {
+        0
+    }
+}
+
 fn candidate(cache: &Cache, prefs: &Preferences, at: u64, current: &str) -> Option<String> {
     let latest = cache.latest.as_ref()?;
     if cache.failures != 0 || cache.checked == 0 || at < cache.checked
         || at.saturating_sub(cache.checked) > DAY
         || version(latest)? <= version(current)?
-        || prefs.skipped.as_ref() == Some(latest) || at < prefs.snooze_until {
+        || prefs.skipped.as_ref() == Some(latest) || at < snooze_deadline(prefs, latest) {
         return None;
     }
     Some(latest.clone())
@@ -310,11 +320,12 @@ impl UpdateChecker {
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.enabled = enabled;
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        if !enabled { self.manual_view = false; }
         self.prefs = prefs;
         true
     }
     pub fn available(&self) -> Option<String> {
-        if archive().is_none() { return None; }
+        if archive().is_none() || (!self.prefs.enabled && !self.manual_view) { return None; }
         if self.manual_view {
             let mut prefs = self.prefs.clone();
             prefs.skipped = None;
@@ -328,15 +339,19 @@ impl UpdateChecker {
         if archive().is_none() { "No release archive for this architecture" }
         else if self.worker.is_some() { "Checking..." }
         else if self.cache.failures != 0 { "Check unavailable; retry scheduled" }
+        else if !self.prefs.enabled && !self.manual_view { "Automatic checks off" }
         else if self.cache.checked == 0 { "Not checked yet" }
-        else if now().saturating_sub(self.cache.checked) > DAY { "Last check expired" }
+        else if now() < self.cache.checked || now().saturating_sub(self.cache.checked) > DAY { "Last check expired" }
+        else if self.cache.latest.as_deref().and_then(version).is_none() { "Last check invalid" }
         else if self.cache.latest.as_deref().and_then(version) > version(CURRENT) { "New upstream release" }
         else { "Up to date with last check" }
     }
-    pub fn later(&mut self) -> bool {
+    pub fn later(&mut self, v: &str) -> bool {
+        if version(v).is_none() { return false; }
         let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.snooze_until = now().saturating_add(DAY);
+        prefs.snoozed_version = Some(v.to_owned());
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
         self.manual_view = false;
         self.prefs = prefs;
@@ -362,7 +377,7 @@ impl UpdateChecker {
             return false;
         }
         let previous: Notice = read(&path);
-        if previous.version == v && previous.at >= prefs.snooze_until { return false; }
+        if previous.version == v && previous.at >= snooze_deadline(&prefs, v) { return false; }
         save(&path, &Notice { version: v.to_owned(), at: now() })
     }
 }
@@ -519,7 +534,7 @@ mod tests {
             dir: dir.path().to_owned(),
             next_poll: Instant::now(),
             cache: Cache { checked: at, next_check: at + DAY, latest: Some("999.0.0".into()), ..Cache::default() },
-            prefs: Preferences { enabled: false, skipped: Some("999.0.0".into()), snooze_until: at + DAY },
+            prefs: Preferences { enabled: false, skipped: Some("999.0.0".into()), snooze_until: at + DAY, snoozed_version: Some("999.0.0".into()) },
             worker: None,
             manual_view: false,
         };
@@ -560,6 +575,16 @@ mod tests {
     }
 
     #[test]
+    fn snooze_is_bound_to_release_not_next_release() {
+        let mut cache = Cache { checked: 100, latest: Some("0.4.5".into()), ..Cache::default() };
+        let prefs = Preferences { snooze_until: 300, snoozed_version: Some("0.4.5".into()), ..Preferences::default() };
+        assert!(candidate(&cache, &prefs, 110, "0.4.4").is_none());
+        cache.latest = Some("0.4.6".into());
+        assert_eq!(candidate(&cache, &prefs, 110, "0.4.4").as_deref(), Some("0.4.6"));
+        assert_eq!(snooze_deadline(&prefs, "0.4.6"), 0);
+    }
+
+    #[test]
     fn shared_lease_and_preferences() {
         let dir = tempfile::tempdir().unwrap();
         let lease = Lease::acquire(dir.path(), "request.lock").unwrap();
@@ -567,7 +592,7 @@ mod tests {
         drop(lease);
         assert!(Lease::acquire(dir.path(), "request.lock").is_some());
         let path = dir.path().join("preferences.json");
-        let p = Preferences { enabled: false, skipped: Some("0.4.5".into()), snooze_until: 42 };
+        let p = Preferences { enabled: false, skipped: Some("0.4.5".into()), snooze_until: 42, snoozed_version: Some("0.4.5".into()) };
         assert!(save(&path, &p));
         let got: Preferences = read(&path);
         assert!(!got.enabled);

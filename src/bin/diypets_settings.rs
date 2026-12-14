@@ -1077,7 +1077,7 @@ impl eframe::App for MyApp {
                             }
                             ui.hyperlink_to("Update instructions", diypets::updates::INSTRUCTIONS);
                             if ui_probe::record("updates:later", ui.button("Later")).clicked()
-                                && !self.updates.later() {
+                                && !self.updates.later(&v) {
                                 self.toasts.warn("Could not save reminder");
                             }
                             if ui_probe::record("updates:skip", ui.button("Skip version")).clicked()

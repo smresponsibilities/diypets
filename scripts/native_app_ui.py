@@ -212,14 +212,26 @@ def update_reminder_flow(app, directory):
     app.click("updates:later")
     app.wait(lambda s: "updates:later" not in s["widgets"], "snooze did not hide banner")
     prefs = directory/"preferences.json"
-    assert json.loads(prefs.read_text())["snooze_until"] > time.time()
+    saved = json.loads(prefs.read_text())
+    assert saved["snooze_until"] > time.time()
+    assert saved["snoozed_version"] == "999.0.0"
     app.capture("update-snoozed")
-    prefs.write_text(json.dumps({"enabled": True, "skipped": None, "snooze_until": 0}))
-    app.wait(lambda s: "updates:skip" in s["widgets"], "banner did not return", timeout=15)
+    # A different upstream release must appear even while the prior one is snoozed.
+    cache_path = directory/"cache.json"
+    cache = json.loads(cache_path.read_text())
+    cache["latest"] = "999.0.1"
+    cache_path.write_text(json.dumps(cache))
+    app.wait(lambda s: "updates:skip" in s["widgets"], "new release hidden by old snooze", timeout=15)
+    app.capture("update-new-version-after-snooze")
     app.click("updates:skip")
     app.wait(lambda s: "updates:skip" not in s["widgets"], "skip did not hide banner")
-    assert json.loads(prefs.read_text())["skipped"] == "999.0.0"
+    assert json.loads(prefs.read_text())["skipped"] == "999.0.1"
     app.capture("update-skipped")
+    app.click("updates:check")
+    app.wait(lambda s: "updates:skip" in s["widgets"], "manual check did not reveal skipped version")
+    app.capture("update-manual-check")
+    app.click("updates:skip")
+    app.wait(lambda s: "updates:skip" not in s["widgets"], "second skip did not hide banner")
     app.click("updates:auto")
     app.wait(lambda s: not json.loads(prefs.read_text())["enabled"], "auto-check preference did not persist")
     app.capture("update-auto-disabled")
