@@ -65,7 +65,7 @@ winit = "0.30"
 tray-icon = "0.19"
 toml = "1"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = "1.0.157"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 gif = "0.13"
 flate2 = "1.1"
@@ -77,13 +77,17 @@ rfd = "0.17.2"
 tiny-skia = "0.12.0"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-gtk = "0.18"
 eframe = { version = "0.36.2", default-features = false, features = ["wayland", "x11"] }
+gtk = "0.18.2"
+raw-window-handle = "0.6.2"
+x11rb = { version = "0.13.2", features = ["randr"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5.2"
+objc2-foundation = { version = "0.2.2", default-features = false, features = ["NSGeometry"] }
+raw-window-handle = "0.6.2"
 
 [target.'cfg(windows)'.dependencies]
-# Windows Basic Display Adapter only exposes legacy OpenGL. Use native D3D12 for the editor UIs.
-eframe = { version = "0.36.2", default-features = false, features = ["wgpu_no_default_features"] }
-wgpu = { version = "30.0.1", default-features = false, features = ["dx12", "wgsl", "std"] }
 windows = { version = "0.58.0", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",
