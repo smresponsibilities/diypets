@@ -112,6 +112,10 @@ Run `diypets` in a terminal. A pet should appear on your desktop. Open Settings 
 
 To stop the pet, choose **Quit** from the DIYPets tray/menu-bar icon where available. On Windows, the pet context menu also provides interactions. If no pet appears, follow the troubleshooting steps below.
 
+### Update reminders
+
+DIYPets checks for a newer compatible stable GitHub release after startup and daily while running. The pet and tray can announce the release; Settings provides manual checks, an automatic-check toggle, release notes, a one-day reminder and a skip-version action. Checks share a local cache; no telemetry or automatic binary replacement. Your installed package manager may lag behind GitHub: follow the original installation method above and close DIYPets before upgrading. A notification is not proof that a package-manager update is ready. Offline checks back off and never block the desktop.
+
 ### Troubleshooting
 
 - **Command not found:** Open a new terminal and check PATH. For a manually extracted Windows ZIP, run `.\diypets.exe` from its folder.

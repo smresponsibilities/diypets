@@ -1,0 +1,409 @@
+//! Shared, read-only release discovery. No executable downloads or shell commands.
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const API: &str = "https://api.github.com/repos/smresponsibilities/diypets/releases/latest";
+const RELEASES: &str = "https://github.com/smresponsibilities/diypets/releases";
+const DAY: u64 = 86400;
+const MAX_BODY: u64 = 512 * 1024;
+pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+pub const INSTRUCTIONS: &str = "https://github.com/smresponsibilities/diypets#install";
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn version(s: &str) -> Option<[u64; 3]> {
+    let mut parts = s.split('.');
+    let mut v = [0; 3];
+    for item in &mut v {
+        let part = parts.next()?;
+        if part.is_empty() || (part.len() > 1 && part.starts_with('0'))
+            || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *item = part.parse().ok()?;
+    }
+    if parts.next().is_some() { return None; }
+    Some(v)
+}
+
+fn archive() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("diypets-x86_64-pc-windows-msvc.zip"),
+        ("macos", "aarch64") => Some("diypets-aarch64-apple-darwin.tar.gz"),
+        ("linux", "x86_64") => Some("diypets-x86_64-unknown-linux-gnu.tar.gz"),
+        _ => None,
+    }
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    html_url: String,
+    draft: bool,
+    prerelease: bool,
+    assets: Vec<Asset>,
+}
+
+fn parse_release(body: &[u8], target: Option<&str>) -> Option<String> {
+    let r: Release = serde_json::from_slice(body).ok()?;
+    let v = r.tag_name.strip_prefix('v')?;
+    version(v)?;
+    if r.draft || r.prerelease || r.html_url != format!("{RELEASES}/tag/v{v}") {
+        return None;
+    }
+    let target = target?;
+    for name in [target.to_owned(), format!("{target}.sha256")] {
+        let mut matching = r.assets.iter().filter(|a| a.name == name);
+        let a = matching.next()?;
+        if matching.next().is_some()
+            || a.browser_download_url != format!("{RELEASES}/download/v{v}/{name}") {
+            return None;
+        }
+    }
+    Some(v.to_owned())
+}
+
+pub fn release_url(v: &str) -> Option<String> {
+    version(v)?;
+    Some(format!("{RELEASES}/tag/v{v}"))
+}
+
+#[derive(Clone, Deserialize, Serialize, Default)]
+#[serde(default)]
+struct Cache {
+    checked: u64,
+    next_check: u64,
+    latest: Option<String>,
+    etag: Option<String>,
+    failures: u32,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
+struct Preferences {
+    enabled: bool,
+    skipped: Option<String>,
+    snooze_until: u64,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self { enabled: true, skipped: None, snooze_until: 0 }
+    }
+}
+
+#[derive(Deserialize, Serialize, Default)]
+struct Notice {
+    version: String,
+    at: u64,
+}
+
+fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
+    fs::read(path).ok().filter(|b| b.len() <= 8192)
+        .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save<T: Serialize>(path: &Path, value: &T) -> bool {
+    let Some(parent) = path.parent() else { return false; };
+    if fs::create_dir_all(parent).is_err() { return false; }
+    let Ok(body) = serde_json::to_vec(value) else { return false; };
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    if fs::write(&temp, &body).is_err() { return false; }
+    if fs::rename(&temp, path).is_ok() { return true; }
+    // Windows does not replace every existing file via rename. Readers reject
+    // incomplete JSON; the network lease prevents simultaneous cache writers.
+    let ok = fs::write(path, body).is_ok();
+    let _ = fs::remove_file(temp);
+    ok
+}
+
+struct Lease(PathBuf);
+impl Lease {
+    fn acquire(dir: &Path, name: &str) -> Option<Self> {
+        fs::create_dir_all(dir).ok()?;
+        let path = dir.join(name);
+        let stale = fs::metadata(&path).and_then(|m| m.modified()).ok()
+            .and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(3600));
+        if stale { let _ = fs::remove_file(&path); }
+        fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
+        Some(Self(path))
+    }
+}
+impl Drop for Lease {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
+fn due(cache: &Cache, at: u64, manual: bool) -> bool {
+    if manual && cache.failures == 0 {
+        cache.checked == 0 || at.saturating_sub(cache.checked) >= 60
+    } else {
+        at >= cache.next_check
+    }
+}
+
+fn candidate(cache: &Cache, prefs: &Preferences, at: u64, current: &str) -> Option<String> {
+    let latest = cache.latest.as_ref()?;
+    if cache.failures != 0 || cache.checked == 0 || at < cache.checked
+        || at.saturating_sub(cache.checked) > DAY
+        || version(latest)? <= version(current)?
+        || prefs.skipped.as_ref() == Some(latest) || at < prefs.snooze_until {
+        return None;
+    }
+    Some(latest.clone())
+}
+
+fn backoff(cache: &mut Cache, at: u64, retry_at: u64) {
+    cache.failures = cache.failures.saturating_add(1);
+    let delay = (3600u64 << cache.failures.saturating_sub(1).min(5)).min(DAY);
+    cache.next_check = at.saturating_add(delay).max(retry_at);
+}
+
+fn retry_at(resp: &ureq::Response, at: u64) -> u64 {
+    let after = resp.header("Retry-After").and_then(|v| v.parse::<u64>().ok())
+        .map(|n| at.saturating_add(n)).unwrap_or(0);
+    let reset = resp.header("X-RateLimit-Reset").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    after.max(reset)
+}
+
+fn refresh(dir: &Path, manual: bool) {
+    let Some(_lease) = Lease::acquire(dir, "request.lock") else { return; };
+    let path = dir.join("cache.json");
+    let mut cache: Cache = read(&path);
+    let prefs: Preferences = read(&dir.join("preferences.json"));
+    let at = now();
+    if (!manual && !prefs.enabled) || !due(&cache, at, manual) || archive().is_none() { return; }
+    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(5)).build();
+    let mut request = agent.get(API).set("User-Agent", "diypets-update-check")
+        .set("Accept", "application/vnd.github+json");
+    if let Some(etag) = cache.etag.as_deref().filter(|v| v.len() <= 256 && v.is_ascii() && !v.chars().any(char::is_control)) {
+        request = request.set("If-None-Match", etag);
+    }
+    match request.call() {
+        Ok(resp) if resp.status() == 304 && cache.latest.as_deref().and_then(version).is_some() => {
+            cache.checked = at;
+            cache.next_check = at.saturating_add(DAY);
+            cache.failures = 0;
+        }
+        Ok(resp) if resp.status() == 200 => {
+            let etag = resp.header("ETag").filter(|v| v.len() <= 256).map(str::to_owned);
+            let mut body = Vec::new();
+            let result = resp.into_reader().take(MAX_BODY + 1).read_to_end(&mut body);
+            if result.is_ok() && body.len() as u64 <= MAX_BODY {
+                if let Some(v) = parse_release(&body, archive()) {
+                    cache.latest = Some(v);
+                    cache.etag = etag;
+                    cache.checked = at;
+                    cache.next_check = at.saturating_add(DAY);
+                    cache.failures = 0;
+                } else { backoff(&mut cache, at, 0); }
+            } else { backoff(&mut cache, at, 0); }
+        }
+        Err(ureq::Error::Status(304, _)) if cache.latest.as_deref().and_then(version).is_some() => {
+            cache.checked = at;
+            cache.next_check = at.saturating_add(DAY);
+            cache.failures = 0;
+        }
+        Err(ureq::Error::Status(403 | 429, resp)) => backoff(&mut cache, at, retry_at(&resp, at)),
+        _ => backoff(&mut cache, at, 0),
+    }
+    let _ = save(&path, &cache);
+}
+
+pub struct UpdateChecker {
+    dir: PathBuf,
+    next_poll: Instant,
+    cache: Cache,
+    prefs: Preferences,
+    worker: Option<mpsc::Receiver<()>>,
+}
+
+impl Default for UpdateChecker {
+    fn default() -> Self {
+        let dir = crate::settings::user_data_dir().join("updates");
+        Self {
+            cache: read(&dir.join("cache.json")),
+            prefs: read(&dir.join("preferences.json")),
+            dir,
+            next_poll: Instant::now() + Duration::from_secs(5),
+            worker: None,
+        }
+    }
+}
+
+impl UpdateChecker {
+    pub fn tick(&mut self) {
+        if Instant::now() < self.next_poll { return; }
+        self.next_poll = Instant::now() + Duration::from_secs(5);
+        self.reload();
+        if self.prefs.enabled && due(&self.cache, now(), false) { self.start(false); }
+    }
+
+    fn reload(&mut self) {
+        self.cache = read(&self.dir.join("cache.json"));
+        self.prefs = read(&self.dir.join("preferences.json"));
+        if self.worker.as_ref().is_some_and(|rx| !matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty))) {
+            self.worker = None;
+        }
+    }
+
+    fn start(&mut self, manual: bool) {
+        if self.worker.is_some() || archive().is_none() { return; }
+        let dir = self.dir.clone();
+        let (tx, rx) = mpsc::channel();
+        if std::thread::Builder::new().name("diypets-update".into()).spawn(move || {
+            refresh(&dir, manual);
+            let _ = tx.send(());
+        }).is_ok() {
+            self.worker = Some(rx);
+        }
+    }
+
+    pub fn manual(&mut self) {
+        self.reload();
+        if due(&self.cache, now(), true) { self.start(true); }
+    }
+
+    pub fn enabled(&self) -> bool { self.prefs.enabled }
+    pub fn set_enabled(&mut self, enabled: bool) -> bool {
+        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        prefs.enabled = enabled;
+        if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        self.prefs = prefs;
+        true
+    }
+    pub fn available(&self) -> Option<String> {
+        candidate(&self.cache, &self.prefs, now(), CURRENT)
+    }
+    pub fn status(&self) -> &'static str {
+        if archive().is_none() { "No release archive for this architecture" }
+        else if self.worker.is_some() { "Checking..." }
+        else if self.cache.failures != 0 { "Check unavailable; retry scheduled" }
+        else if self.cache.checked == 0 { "Not checked yet" }
+        else if now().saturating_sub(self.cache.checked) > DAY { "Last check expired" }
+        else if self.cache.latest.as_deref().and_then(version) > version(CURRENT) { "New upstream release" }
+        else { "Up to date with last check" }
+    }
+    pub fn later(&mut self) -> bool {
+        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        prefs.snooze_until = now().saturating_add(DAY);
+        if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        self.prefs = prefs;
+        true
+    }
+    pub fn skip(&mut self, v: &str) -> bool {
+        if version(v).is_none() { return false; }
+        let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
+        prefs.skipped = Some(v.to_owned());
+        if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
+        self.prefs = prefs;
+        true
+    }
+    pub fn claim_notice(&self, v: &str) -> bool {
+        if !self.prefs.enabled || self.available().as_deref() != Some(v) { return false; }
+        let Some(_lease) = Lease::acquire(&self.dir, "notice.lock") else { return false; };
+        let path = self.dir.join("notice.json");
+        let previous: Notice = read(&path);
+        if previous.version == v && previous.at >= self.prefs.snooze_until { return false; }
+        save(&path, &Notice { version: v.to_owned(), at: now() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn fixture(v: &str) -> serde_json::Value {
+        let a = "test.zip";
+        json!({"tag_name":format!("v{v}"), "html_url":format!("{RELEASES}/tag/v{v}"),
+               "draft":false,"prerelease":false,"assets":[
+            {"name":a,"browser_download_url":format!("{RELEASES}/download/v{v}/{a}")},
+            {"name":format!("{a}.sha256"),"browser_download_url":format!("{RELEASES}/download/v{v}/{a}.sha256")}
+        ]})
+    }
+    #[test]
+    fn stable_version_order_and_malformed() {
+        assert!(version("0.4.10") > version("0.4.9"));
+        for v in ["1.2", "1.2.3-rc", "01.2.3", "1.2.3.4", "v1.2.3", "1.2.+3"] {
+            assert!(version(v).is_none(), "{v}");
+        }
+    }
+    #[test]
+    fn exact_release_and_asset_identity() {
+        let mut f = fixture("1.2.3");
+        let parse = |f: &serde_json::Value| parse_release(&serde_json::to_vec(f).unwrap(), Some("test.zip"));
+        assert_eq!(parse(&f).as_deref(), Some("1.2.3"));
+        assert!(parse_release(&serde_json::to_vec(&f).unwrap(), None).is_none());
+        f["assets"][0]["browser_download_url"] = json!("https://example.com/test.zip");
+        assert!(parse(&f).is_none());
+        f = fixture("1.2.3");
+        f["prerelease"] = json!(true);
+        assert!(parse(&f).is_none());
+        f = fixture("1.2.3");
+        f["draft"] = json!(true);
+        assert!(parse(&f).is_none());
+        f = fixture("1.2.3");
+        f["assets"].as_array_mut().unwrap().pop();
+        assert!(parse(&f).is_none());
+    }
+    #[test]
+    fn scheduling_and_backoff() {
+        let mut c = Cache::default();
+        assert!(due(&c, 100, false));
+        c.checked = 100;
+        c.next_check = 100 + DAY;
+        assert!(!due(&c, 159, true));
+        assert!(due(&c, 160, true));
+        assert!(!due(&c, 160, false));
+        backoff(&mut c, 200, 10000);
+        assert_eq!(c.next_check, 10000);
+        assert!(!due(&c, 9999, true));
+        backoff(&mut c, 10000, 0);
+        assert_eq!(c.next_check, 17200);
+    }
+    #[test]
+    fn candidate_suppression_and_downgrade() {
+        let mut c = Cache { checked: 100, latest: Some("0.4.5".into()), ..Cache::default() };
+        let mut p = Preferences::default();
+        assert_eq!(candidate(&c, &p, 110, "0.4.4").as_deref(), Some("0.4.5"));
+        assert!(candidate(&c, &p, 110, "0.4.5").is_none());
+        assert!(candidate(&c, &p, 110, "0.5.0").is_none());
+        p.skipped = Some("0.4.5".into());
+        assert!(candidate(&c, &p, 110, "0.4.4").is_none());
+        p.skipped = None;
+        p.snooze_until = 200;
+        assert!(candidate(&c, &p, 199, "0.4.4").is_none());
+        assert!(candidate(&c, &p, 200, "0.4.4").is_some());
+        c.failures = 1;
+        assert!(candidate(&c, &p, 200, "0.4.4").is_none());
+        c.failures = 0;
+        assert!(candidate(&c, &p, 101 + DAY, "0.4.4").is_none());
+    }
+    #[test]
+    fn shared_lease_and_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let lease = Lease::acquire(dir.path(), "request.lock").unwrap();
+        assert!(Lease::acquire(dir.path(), "request.lock").is_none());
+        drop(lease);
+        assert!(Lease::acquire(dir.path(), "request.lock").is_some());
+        let path = dir.path().join("preferences.json");
+        let p = Preferences { enabled: false, skipped: Some("0.4.5".into()), snooze_until: 42 };
+        assert!(save(&path, &p));
+        let got: Preferences = read(&path);
+        assert!(!got.enabled);
+        assert_eq!(got.skipped, p.skipped);
+        assert_eq!(got.snooze_until, 42);
+        assert!(save(&path, &Preferences::default()));
+        assert!(read::<Preferences>(&path).enabled);
+    }
+}

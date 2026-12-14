@@ -490,8 +490,7 @@ struct MyApp {
     last_scan: Instant,
     creator_process: Option<std::process::Child>,
     runner_process: Option<std::process::Child>,
-    update_rx: std::sync::mpsc::Receiver<String>,
-    update_available: Option<String>,
+    updates: diypets::updates::UpdateChecker,
     test_bubble_text: String,
     mcp_snippet: String,
 }
@@ -513,29 +512,6 @@ impl MyApp {
             ctx_clone.request_repaint();
         });
         let (dl_tx, dl_rx) = std::sync::mpsc::channel();
-        let (upd_tx, update_rx) = std::sync::mpsc::channel();
-        let ctx_upd = ctx.clone();
-        std::thread::spawn(move || {
-            let current = env!("CARGO_PKG_VERSION");
-            if let Ok(resp) =
-                ureq::get("https://api.github.com/repos/smresponsibilities/diypets/releases/latest")
-                    .set("User-Agent", "diypets-updater")
-                    .timeout(Duration::from_secs(4))
-                    .call()
-                && let Ok(text) = resp.into_string()
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
-                && let Some(tag) = v.get("tag_name").and_then(|t| t.as_str())
-            {
-                let latest = tag.trim_start_matches('v');
-                if !latest.is_empty() && latest != current {
-                    if let Err(e) = upd_tx.send(tag.to_string()) {
-                        diypets::logging::warn(&format!("settings: update check send failed: {e}"));
-                    }
-                    ctx_upd.request_repaint();
-                }
-            }
-        });
-
         let mcp_snippet = r#"{
   "mcpServers": {
     "diypets": {
@@ -563,8 +539,7 @@ impl MyApp {
             last_scan: Instant::now(),
             creator_process: None,
             runner_process: None,
-            update_rx,
-            update_available: None,
+            updates: diypets::updates::UpdateChecker::default(),
             test_bubble_text: "Build passed!".to_string(),
             mcp_snippet,
         }
@@ -994,9 +969,8 @@ impl eframe::App for MyApp {
             }
         }
 
-        if let Ok(tag) = self.update_rx.try_recv() {
-            self.update_available = Some(tag);
-        }
+        self.updates.tick();
+        ui.ctx().request_repaint_after(Duration::from_secs(5));
         self.scan_for_new_local_pets();
 
         for pet in &mut self.pets {
@@ -1076,7 +1050,19 @@ impl eframe::App for MyApp {
                     }
             });
 
-            if let Some(tag) = &self.update_available {
+            ui.horizontal_wrapped(|ui| {
+                let mut enabled = self.updates.enabled();
+                if ui_probe::record("updates:auto", ui.checkbox(&mut enabled, "Auto-check for updates")).changed()
+                    && !self.updates.set_enabled(enabled)
+                {
+                    self.toasts.warn("Could not save update preference");
+                }
+                if ui_probe::record("updates:check", ui.button("Check for Updates")).clicked() {
+                    self.updates.manual();
+                }
+                ui.small(self.updates.status());
+            });
+            if let Some(v) = self.updates.available() {
                 ui.add_space(4.0);
                 egui::Frame::default()
                     .fill(egui::Color32::from_rgb(28, 56, 40))
@@ -1084,23 +1070,22 @@ impl eframe::App for MyApp {
                     .corner_radius(egui::CornerRadius::same(6))
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(134, 239, 172),
-                                format!(
-                                    "Update available: {tag} (current v{})",
-                                    env!("CARGO_PKG_VERSION")
-                                ),
-                            );
-                            ui.hyperlink_to(
-                                "Download Latest",
-                                "https://github.com/smresponsibilities/diypets/releases/latest",
-                            );
-                            ui.label(
-                                egui::RichText::new("or run: cargo install diypets --force")
-                                    .size(11.0)
-                                    .color(egui::Color32::LIGHT_GRAY),
-                            );
+                            ui.colored_label(egui::Color32::from_rgb(134, 239, 172),
+                                format!("New release: v{v} (installed v{})", diypets::updates::CURRENT));
+                            if let Some(url) = diypets::updates::release_url(&v) {
+                                ui.hyperlink_to("What's new", url);
+                            }
+                            ui.hyperlink_to("Update instructions", diypets::updates::INSTRUCTIONS);
+                            if ui_probe::record("updates:later", ui.button("Later")).clicked()
+                                && !self.updates.later() {
+                                self.toasts.warn("Could not save reminder");
+                            }
+                            if ui_probe::record("updates:skip", ui.button("Skip version")).clicked()
+                                && !self.updates.skip(&v) {
+                                self.toasts.warn("Could not save skipped version");
+                            }
                         });
+                        ui.small("Use your original package manager. Its version may lag behind GitHub.");
                     });
             }
 
