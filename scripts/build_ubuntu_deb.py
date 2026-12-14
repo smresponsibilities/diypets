@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create an Ubuntu 24.04 amd64 package from a pinned published Linux archive."""
+"""Create an Ubuntu 24.04 amd64 candidate from an exact successful native CI artifact."""
 import argparse
 import hashlib
 import json
@@ -10,16 +10,18 @@ import subprocess
 import tarfile
 import tempfile
 import tomllib
-import urllib.request
+import zipfile
 from pathlib import Path
 from audit_linux_abi import inspect
 
 APP = "diypets"
 REPO = "smresponsibilities/diypets"
-SOURCE = "e7a3f98046af43aaf654da735c470be8a06ff79b"
+SOURCE = "5ccd90bc1dd0e4614ea36a87d7406ae24613f620"
 VERSION = "0.4.4"
-ARCHIVE_SHA256 = "4bec0b5ef5a8664cbc4be40c12ad70b3bc5f7d616ad6cefa618f293a4c791c0e"
-CHECKSUM_SHA256 = "75b5c4e2f8dbb9f0d77c7e3956ac2074f26a472a48101195f695cdf7a4019b12"
+RUN = 49362122194
+ARTIFACT = 16798125271
+ARTIFACT_SHA256 = "35c2a532d79bbcfaec7d204ae55f608665c660113a851a56fd54131f2aac6903"
+ARCHIVE_SHA256 = "6517118cfb318197ec861cbec96e8766c5d583b06bb4913e9d9df34367710b9a"
 ARCHIVE = "diypets-x86_64-unknown-linux-gnu.tar.gz"
 NAMES = ("diypets", "diypets-settings", "diypets-creator")
 
@@ -27,31 +29,33 @@ def api(endpoint):
     return subprocess.check_output(["gh", "api", endpoint], timeout=180)
 
 def fetch(out):
-    tag = json.loads(api(f"repos/{REPO}/git/ref/tags/v{VERSION}"))
-    if tag["object"] != {"sha": SOURCE, "type": "commit", "url": f"https://api.github.com/repos/{REPO}/git/commits/{SOURCE}"}:
-        raise ValueError("Published source tag changed")
-    release = json.loads(api(f"repos/{REPO}/releases/tags/v{VERSION}"))
-    if release["tag_name"] != f"v{VERSION}" or release["draft"] or release["prerelease"] or not release["published_at"]:
-        raise ValueError("Expected published stable release")
-    assets = {}
-    for asset in release["assets"]:
-        if asset["name"] in assets:
-            raise ValueError("Duplicate release asset")
-        assets[asset["name"]] = asset
-    for name, expected in ((ARCHIVE, ARCHIVE_SHA256), (ARCHIVE + ".sha256", CHECKSUM_SHA256)):
-        asset = assets[name]
-        url = f"https://github.com/{REPO}/releases/download/v{VERSION}/{name}"
-        if asset["browser_download_url"] != url or asset.get("digest") != "sha256:" + expected:
-            raise ValueError("Published asset identity changed")
-        with urllib.request.urlopen(url, timeout=180) as response:
-            data = response.read(asset["size"] + 1)
-        if len(data) != asset["size"] or hashlib.sha256(data).hexdigest() != expected:
-            raise ValueError("Published asset integrity mismatch")
-        (out / name).write_bytes(data)
-    checksum = (out / (ARCHIVE + ".sha256")).read_text(encoding="ascii").split()
-    if checksum != [ARCHIVE_SHA256, ARCHIVE]:
-        raise ValueError("Published checksum mismatch")
-    return out / ARCHIVE, ARCHIVE_SHA256
+    run = json.loads(api(f"repos/{REPO}/actions/runs/{RUN}"))
+    if (run["head_sha"] != SOURCE or run["status"] != "completed"
+            or run["conclusion"] != "success" or run["head_repository"]["full_name"] != REPO
+            or run["name"] != "Release and native graphical acceptance"):
+        raise ValueError("Unexpected source CI run")
+    meta = json.loads(api(f"repos/{REPO}/actions/artifacts/{ARTIFACT}"))
+    if (meta["expired"] or meta["name"] != "verified-package-x86_64-unknown-linux-gnu"
+            or meta["workflow_run"]["id"] != RUN or meta["workflow_run"]["head_sha"] != SOURCE
+            or meta["digest"] != "sha256:" + ARTIFACT_SHA256):
+        raise ValueError("Unexpected source artifact")
+    raw = api(f"repos/{REPO}/actions/artifacts/{ARTIFACT}/zip")
+    if len(raw) != meta["size_in_bytes"] or hashlib.sha256(raw).hexdigest() != ARTIFACT_SHA256:
+        raise ValueError("Artifact integrity mismatch")
+    outer = out / "source.zip"
+    outer.write_bytes(raw)
+    with zipfile.ZipFile(outer) as z:
+        names = [i.filename for i in z.infolist() if not i.is_dir()]
+        expected = {ARCHIVE, ARCHIVE + ".sha256", "dist/diypets.skill"}
+        if len(names) != len(expected) or set(names) != expected:
+            raise ValueError("Unexpected artifact file set")
+        data = z.read(ARCHIVE)
+        sha = hashlib.sha256(data).hexdigest()
+        if sha != ARCHIVE_SHA256 or z.read(ARCHIVE + ".sha256").decode("ascii").split() != [sha, ARCHIVE]:
+            raise ValueError("Inner checksum mismatch")
+    path = out / ARCHIVE
+    path.write_bytes(data)
+    return path, sha
 
 def extract(path, dest):
     dest.mkdir()
@@ -75,14 +79,16 @@ def copy_file(source, target, mode):
     target.chmod(mode)
 
 def build(out):
-    # The package targets the pinned released tag, not this branch's source.
+    # The package targets the exact tested CI source; never relabel an old binary.
     subprocess.run(["git", "merge-base", "--is-ancestor", SOURCE, "HEAD"], check=True)
+    subprocess.run(["git", "diff", "--exit-code", SOURCE, "HEAD", "--", "Cargo.toml", "Cargo.lock", "src", "assets", "build.rs"], check=True)
     tagged_manifest = subprocess.check_output(["git", "show", f"{SOURCE}:Cargo.toml"], text=True)
     version = tomllib.loads(tagged_manifest)["package"]["version"]
     if version != VERSION:
-        raise ValueError("Source tag version mismatch")
+        raise ValueError("Source CI version mismatch")
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
         raise ValueError("Invalid version")
+    deb_version = f"{version}~ci{RUN}-1"
     out.mkdir(parents=True, exist_ok=False)
     out = out.resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -132,15 +138,15 @@ def build(out):
         control = root/"DEBIAN"
         control.mkdir()
         (control/"control").write_text(
-            f"Package: {APP}\nVersion: {version}-1\nArchitecture: amd64\nSection: utils\nPriority: optional\n"
+            f"Package: {APP}\nVersion: {deb_version}\nArchitecture: amd64\nSection: utils\nPriority: optional\n"
             f"Maintainer: Shivam Mahajan <sm.responsibilities@gmail.com>\nDepends: {matches[0]}, {extra}\n"
             f"Homepage: https://github.com/{REPO}\nDescription: {APP} desktop application\n"
-            " Upstream published stable archive for Ubuntu 24.04 x86-64.\n")
+            " Unpublished native CI candidate for Ubuntu 24.04 x86-64.\n")
         # No privileged maintainer scripts, input permission changes, or autostart.
-        package = out/f"{APP}_{version}-1_amd64.deb"
+        package = out/f"{APP}_{deb_version}_amd64.deb"
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(root), str(package)], check=True)
         subprocess.run(["dpkg-deb", "--info", str(package)], check=True)
-        evidence = {"source_tag": f"v{VERSION}", "source_sha": SOURCE, "archive_sha256": sha,
+        evidence = {"source_run": RUN, "source_sha": SOURCE, "artifact": ARTIFACT, "artifact_sha256": ARTIFACT_SHA256, "archive_sha256": sha, "deb_version": deb_version,
                     "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest(), "version": version,
                     "depends": matches[0] + ", " + extra, "target": "ubuntu-24.04-amd64", "publication": False}
         (out/"source-evidence.json").write_text(json.dumps(evidence, indent=2)+"\n")

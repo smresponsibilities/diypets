@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y dpkg-dev binutils desktop-file-utils libgtk-3-0t64 libayatana-appindicator3-1 libxdo3 libgl1 libegl1 libxkbcommon-x11-0 libxcb-shape0 libxcb-xfixes0 libxcb-render0 libxcb-xkb1 libgl1-mesa-dri
-      - name: Build from exact pinned published stable archive
+      - name: Build from exact successful Ubuntu 24.04 native CI artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/build_ubuntu_deb.py --out deb-out
