@@ -67,7 +67,7 @@ bash diypets-install.sh
 
 Follow the PATH instructions printed by the installer before running `diypets`.
 
-Both installation scripts verify the published SHA-256 checksum and retain bundled assets. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
+Both installation scripts verify the published SHA-256 checksum and retain bundled assets. On Linux the installer also checks shared-library resolution for all three binaries before replacing installed files. On Ubuntu 24.04 x86-64, install the required runtime libraries (including `libgtk-3-0t64`, `libayatana-appindicator3-1`, `libxdo3`, `libgl1`, `libegl1`, `libxkbcommon-x11-0`, `libxcb-shape0`, `libxcb-xfixes0` and `libxcb-render0`) if missing. Equivalent package names vary by distribution. You can also download and extract a matching archive from [GitHub Releases](https://github.com/smresponsibilities/diypets/releases/latest). Start a new terminal or follow the PATH instructions. Other architectures must build from source.
 
 ### Other package managers
 
@@ -92,7 +92,7 @@ cargo install diypets --locked
 
 Published on [crates.io](https://crates.io/crates/diypets) and the [WinGet community catalog](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets). Scoop and Homebrew use the [project's bucket](https://github.com/smresponsibilities/diypets-bucket) and [tap](https://github.com/smresponsibilities/homebrew-diypets). Package manager versions may lag behind GitHub Releases. For the complete bundled assets, prefer the checksum-verified release archive or installation scripts.
 
-The WinGet manifest declares the Microsoft Visual C++ v14 x64 runtime. For manual ZIP or Scoop installation, install the current [Microsoft x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if required. Run `diypets --version` and `diypets doctor` to check your installation.
+The WinGet manifest declares the Microsoft Visual C++ v14 x64 runtime (`Microsoft.VCRedist.2015+.x64`). For manual ZIP or Scoop installation, install the current [Microsoft x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) if required. Run `diypets --version` and `diypets doctor` to check your installation.
 
 The macOS runner uses a native alpha surface. Linux requires a composited X11 session or XWayland with a depth-32 ARGB visual and support for desktop window positioning. The Linux X11 runner also needs the runtime XKB library (Debian/Ubuntu: `sudo apt install libxkbcommon-x11-0`; Fedora: `libxkbcommon-x11`). Native Wayland global desktop movement is not supported; the runner exits with a diagnostic if no usable X11 display/compositor is available. XWayland compositor-specific behavior requires validation. Fullscreen auto-hide detection is currently Windows-only. See [the P0 audit](docs/cross-platform-rendering-p0.md) for outstanding native acceptance gates.
 

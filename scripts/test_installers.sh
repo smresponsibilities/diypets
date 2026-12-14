@@ -19,8 +19,19 @@ case "$1" in
   *) exit 1 ;;
 esac
 MOCK
-chmod +x "$tmp/mock/curl" "$tmp/mock/uname"
+# The cross-platform download/asset fixtures below are shell scripts, not
+# release ELF binaries. Stub only ldd in this synthetic test; the separate
+# test_unix_installer.py exercises real ELF dependency checks on Linux.
+cat > "$tmp/mock/ldd" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$#" == 1 && -f "$1" && -x "$1" ]] || exit 1
+[[ "$(head -n 1 "$1")" == '#!/bin/sh' ]] || exit 1
+printf 'fixture: dependency resolution succeeded\n'
+MOCK
+chmod +x "$tmp/mock/curl" "$tmp/mock/uname" "$tmp/mock/ldd"
 export PATH="$tmp/mock:$PATH"
+unset DIYPETS_LOCAL_ARCHIVE DIYPETS_LOCAL_CHECKSUM
 export DIYPETS_VERSION=v0.4.1
 for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
   case "$target" in
