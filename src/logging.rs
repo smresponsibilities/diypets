@@ -118,14 +118,7 @@ pub fn init(bin_name: &str) -> Option<PathBuf> {
 
     std::panic::set_hook(Box::new(|panic_info| {
         let bt = std::backtrace::Backtrace::force_capture();
-        let message = format!("{panic_info}\n{bt}");
-        #[cfg(not(debug_assertions))]
-        {
-            // Retain release panic diagnostics in CI stderr even if file
-            // logging fails or the log directory is not collected.
-            let _ = writeln!(std::io::stderr().lock(), "{message}");
-        }
-        write_line("PANIC", &message);
+        write_line("PANIC", &format!("{panic_info}\n{bt}"));
     }));
 
     info(&format!(

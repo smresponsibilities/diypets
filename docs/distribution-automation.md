@@ -1,16 +1,7 @@
-# Release and distribution automation
+# Release package audit and reconciliation
 
-Release tags must point to main and match Cargo.toml. The Release workflow builds all three OS archives, verifies dependencies and rendered Windows desktop windows, performs a crates.io dry run, and creates a draft only after assembly passes. The maintainer publishes the reviewed draft; published assets must not be replaced.
+PR #77 is reconciled against main `11f378cb22fbc781a2d529dfc08a5af1dd19423d`, preserving all Rust source, Cargo dependencies, lockfile, current version, native rendering and interaction gates from merged PR #81. The older alternate Windows D3D12 renderer, stale lock-resolution workflow, duplicate crates publication and distribution dispatch workflows are deliberately not restored. The existing main release workflow already contains an explicit owner-controlled publication path; separate distribution automation must be reviewed independently.
 
-## crates.io
+The current release archive is constructed once and checked for SHA-256, required assets, PE architecture and normal/delayed imports; headless packaged binary smoke runs before the unchanged native Windows graphical acceptance. Linux releases build on Ubuntu 24.04, enforce GLIBC 2.39 and inspect resolved dynamic libraries before the existing native acceptance. No Mesa DLL is placed into a public release archive. Installers accept explicitly paired local archive/checksum inputs for offline tests; Linux rejects missing shared libraries before copying files; existing Windows executable-lock protection is retained. Unit and installer fixtures are not native GUI evidence.
 
-`crates-publish.yml` discovers a published stable release, requires the complete release asset metadata including SHA256SUMS.txt, checks the live sparse registry for duplicates, and refuses a yanked version or rollback. It verifies the tag is an ancestor of main, then dry-runs the exact source. PRs run discovery unit tests only. Manual runs default to dry-run. Scheduled reconciliation also handles GitHub events that are not triggered when another workflow uses GITHUB_TOKEN.
-
-One-time activation:
-1. At https://crates.io/crates/diypets/settings configure a GitHub trusted publisher: owner smresponsibilities, repository diypets, workflow crates-publish.yml, environment crates-io.
-2. Create the GitHub environment crates-io and configure appropriate deployment restrictions and reviewer approval.
-3. Set repository Actions variable CRATES_AUTO_PUBLISH=true only after verifying the trusted publisher configuration. Without the variable, the credentialed job is skipped.
-
-No long-lived crates.io token is needed. Only the publish job receives OIDC permissions; the registry token is acquired after the repeated dry run. Registry writes are not attempted from PRs. Review failures and retry the workflow; existing versions are successful no-ops except yanked versions.
-
-WinGet uses its separate guarded workflow (PR #78), and the Homebrew tap repository owns macOS/Linux Homebrew, AUR and Nix candidate builds. Each channel advances only after its own gates pass.
+The Windows PE audit, capture helper and smoke helper match the exact blobs in #78 to avoid subsequent add/add conflicts. No publication, new tags, external submission, or automatic registry writes are enabled. Fresh standard and full native acceptance are required before approval. Older v0.4.4 candidate CI is historical evidence only.

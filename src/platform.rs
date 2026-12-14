@@ -46,7 +46,27 @@ pub fn global_cursor_pos() -> Option<(f32, f32)> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn global_cursor_pos() -> Option<(f32, f32)> {
-    None
+    use x11rb::{connection::Connection, protocol::xproto::ConnectionExt, rust_connection::RustConnection};
+    thread_local! {
+        static DISPLAY: std::cell::RefCell<Option<(RustConnection, usize)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    DISPLAY.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = x11rb::connect(None).ok();
+        }
+        let result = (|| {
+            let (conn, screen) = slot.as_ref()?;
+            let root = conn.setup().roots[*screen].root;
+            let reply = conn.query_pointer(root).ok()?.reply().ok()?;
+            reply.same_screen.then_some((reply.root_x as f32, reply.root_y as f32))
+        })();
+        if result.is_none() {
+            *slot = None;
+        }
+        result
+    })
 }
 
 /// Detect whether another non-desktop foreground window covers an entire monitor (fullscreen game/video).
