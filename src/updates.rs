@@ -242,11 +242,13 @@ impl Default for UpdateChecker {
 }
 
 impl UpdateChecker {
-    pub fn tick(&mut self) {
-        if Instant::now() < self.next_poll { return; }
+    /// Returns true only when the shared state has been refreshed.
+    pub fn tick(&mut self) -> bool {
+        if Instant::now() < self.next_poll { return false; }
         self.next_poll = Instant::now() + Duration::from_secs(5);
         self.reload();
         if self.prefs.enabled && due(&self.cache, now(), false) { self.start(false); }
+        true
     }
 
     fn reload(&mut self) {

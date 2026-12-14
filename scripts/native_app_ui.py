@@ -37,13 +37,14 @@ def sha(path):
 
 
 class App:
-    def __init__(self,exe,built,title,out,report):
+    def __init__(self,exe,built,title,out,report,extra_env=None):
         assert sha(exe)==sha(built), "installed UI binary differs from built binary"
         self.out=out
         self.title=title
         self.report=report
         self.log=(out/(exe.stem+".log")).open("wb")
         env=dict(os.environ,DIYPETS_UI_TEST_DIR=str(out))
+        if extra_env: env.update(extra_env)
         self.proc=subprocess.Popen([str(exe)],cwd=exe.parent,env=env,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=sys.platform.startswith('linux'))
         self.path=out/(str(self.proc.pid)+".json")
         self.prefix=exe.stem
@@ -202,6 +203,26 @@ def persisted(path,key,expected):
         return tomllib.loads(path.read_text()).get(key)==expected
     except (OSError,ValueError):
         return False
+
+
+def update_reminder_flow(app, directory):
+    # Real native UI; synthetic cache only, isolated from the normal user data.
+    app.wait(lambda s: "updates:later" in s["widgets"], "new release banner missing")
+    app.capture("update-available")
+    app.click("updates:later")
+    app.wait(lambda s: "updates:later" not in s["widgets"], "snooze did not hide banner")
+    prefs = directory/"preferences.json"
+    assert json.loads(prefs.read_text())["snooze_until"] > time.time()
+    app.capture("update-snoozed")
+    prefs.write_text(json.dumps({"enabled": True, "skipped": None, "snooze_until": 0}))
+    app.wait(lambda s: "updates:skip" in s["widgets"], "banner did not return", timeout=15)
+    app.click("updates:skip")
+    app.wait(lambda s: "updates:skip" not in s["widgets"], "skip did not hide banner")
+    assert json.loads(prefs.read_text())["skipped"] == "999.0.0"
+    app.capture("update-skipped")
+    app.click("updates:auto")
+    app.wait(lambda s: not json.loads(prefs.read_text())["enabled"], "auto-check preference did not persist")
+    app.capture("update-auto-disabled")
 
 
 def settings_flow(app,path):
@@ -536,6 +557,35 @@ def main():
     try:
         settings.write_text('pet_pack = "highland_cow"\nextra_pets = []\npet_size = 96\nwalk_speed = 14\nstart_on_login = false\n',encoding="utf-8")
         failures=[]
+        # Isolate only this Settings process, using the existing user-data path
+        # contract; neither the fixture nor its preferences reach real users.
+        isolated=out/"update-fixture-home"
+        isolated.mkdir(exist_ok=True)
+        if sys.platform=="win32":
+            extra_env={"APPDATA":str(isolated)}
+            updates=isolated/"diypets"/"updates"
+        elif sys.platform=="darwin":
+            extra_env={"HOME":str(isolated)}
+            updates=isolated/"Library"/"Application Support"/"diypets"/"updates"
+        else:
+            extra_env={"XDG_DATA_HOME":str(isolated)}
+            updates=isolated/"diypets"/"updates"
+        updates.mkdir(parents=True,exist_ok=True)
+        stamp=int(time.time())
+        (updates/"cache.json").write_text(json.dumps({"checked":stamp,"next_check":stamp+86400,
+            "latest":"999.0.0","etag":None,"failures":0}))
+        try:
+            app=App(installed/("diypets-settings"+suffix),args.built_dir/("diypets-settings"+suffix),
+                    "DIYPets Settings",out,report,extra_env=extra_env)
+            app.ready()
+            update_reminder_flow(app,updates)
+        except Exception as e:
+            import traceback
+            failures.append({"app":"update-reminder","error":str(e),"traceback":traceback.format_exc()})
+        finally:
+            if app:
+                app.close()
+                app=None
         for stem,title,flow in (("diypets-settings","DIYPets Settings",lambda a:settings_flow(a,settings)),("diypets-creator","DIYPets Studio V3",lambda a:studio_flow(a,installed))):
             try:
                 app=App(installed/(stem+suffix),args.built_dir/(stem+suffix),title,out,report)

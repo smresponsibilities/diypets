@@ -2119,7 +2119,7 @@ impl ApplicationHandler for DeskpetApp {
             self.process_tray_events(event_loop, now_ms);
             self.reload_settings_if_changed(event_loop, now_ms);
             self.check_fullscreen_auto_hide(event_loop, now_ms);
-            self.update_checker.tick();
+            if self.update_checker.tick() {
             let available = self.update_checker.available();
             if available != self.update_label {
                 if let Some(item) = &self.update_item {
@@ -2132,6 +2132,7 @@ impl ApplicationHandler for DeskpetApp {
                 && self.update_checker.claim_notice(v)
             {
                 self.bubble = SpeechBubbleOverlay::create(event_loop, &format!("Update v{v}! Open Settings"), now_ms + 8000);
+            }
             }
             if !self.last_visible {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
