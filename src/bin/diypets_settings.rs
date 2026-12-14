@@ -17,6 +17,8 @@ use diypets::studio_model::Archetype;
 use diypets::svg_import::import_svg_to_project;
 use diypets::ui_toast::ToastQueue;
 use eframe::egui;
+#[path = "diypets_ui_probe.rs"]
+mod ui_probe;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -664,9 +666,8 @@ impl MyApp {
     }
 
     fn import_xml_dialog(&mut self) -> bool {
-        let Some(src_path) = rfd::FileDialog::new()
-            .add_filter("DIYPets / eSheep XML or 2D SVG", &["xml", "svg"])
-            .pick_file()
+        let Some(src_path) = ui_probe::pick_file(rfd::FileDialog::new()
+            .add_filter("DIYPets / eSheep XML or 2D SVG", &["xml", "svg"]), "Import DIYPets pack")
         else {
             return false;
         };
@@ -901,7 +902,7 @@ impl MyApp {
                         if add_clicked {
                             *to_add_extra = Some(pet.id.clone());
                         } else {
-                            let response = response.interact(egui::Sense::click());
+                            let response = ui_probe::record(&format!("gallery:{}", pet.id), response.interact(egui::Sense::click()));
                             if response.clicked() && !is_downloading {
                                 if pet.installed {
                                     if *selected_pack != pet.id {
@@ -932,6 +933,7 @@ impl MyApp {
 
 impl eframe::App for MyApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui_probe::begin();
         let mut changed = false;
 
         // Drag-and-drop .xml or .svg files anywhere on Settings!
@@ -1020,7 +1022,7 @@ impl eframe::App for MyApp {
         // TOP NAVIGATION HEADER
         egui::Panel::top("settings_topbar").show(ui, |ui| {
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     egui::RichText::new("DIYPets")
                         .strong()
@@ -1035,15 +1037,16 @@ impl eframe::App for MyApp {
                 ui.separator();
 
                 let herd_len = 1 + self.settings.extra_pets.len();
-                ui.selectable_value(&mut self.tab, SettingsTab::Gallery, "Pet Gallery");
-                ui.selectable_value(
+                ui_probe::record("tab:gallery", ui.selectable_value(&mut self.tab, SettingsTab::Gallery, "Pet Gallery"));
+                ui_probe::record("tab:herd", ui.selectable_value(
                     &mut self.tab,
                     SettingsTab::Herd,
                     format!("Active Herd ({herd_len}/{MAX_ACTIVE_PETS})"),
-                );
-                ui.selectable_value(&mut self.tab, SettingsTab::Controls, "Behavior & AI Agent");
+                ));
+                ui_probe::record("tab:controls", ui.selectable_value(&mut self.tab, SettingsTab::Controls, "Behavior & AI Agent"));
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            });
+            ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(
                             egui::Button::new(
@@ -1057,22 +1060,20 @@ impl eframe::App for MyApp {
                     {
                         open_creator = true;
                     }
-                    if ui.button("Import .xml / .svg").clicked() {
+                    if ui_probe::record("import:pack", ui.button("Import .xml / .svg")).clicked() {
                         self.toasts
                             .info("Select a .xml pack or .svg file to import");
                         if self.import_xml_dialog() {
                             changed = true;
                         }
                     }
-                    if ui
-                        .button("Launch Pet")
+                    if ui_probe::record("runner:launch", ui.button("Launch Pet"))
                         .on_hover_text("Start the desktop pet runner")
                         .clicked()
                     {
                         self.toasts.success("Launching DIYPets on desktop");
                         launch_runner = true;
                     }
-                });
             });
 
             if let Some(tag) = &self.update_available {
@@ -1129,11 +1130,11 @@ impl eframe::App for MyApp {
                         .color(egui::Color32::from_rgb(150, 160, 180)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add(
+                        ui_probe::record("gallery:search", ui.add(
                             egui::TextEdit::singleline(&mut self.search)
                                 .hint_text("Search pets or authors...")
                                 .desired_width(210.0),
-                        );
+                        ));
                     });
                 });
                 ui.add_space(8.0);
@@ -1245,7 +1246,7 @@ impl eframe::App for MyApp {
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if !self.settings.extra_pets.is_empty()
-                                    && ui.button("Clear All Extras").clicked()
+                                    && ui_probe::record("herd:clear", ui.button("Clear All Extras")).clicked()
                                 {
                             self.toasts.info("Cleared extra herd pets");
                                     self.settings.extra_pets.clear();
@@ -1281,7 +1282,7 @@ impl eframe::App for MyApp {
                                                 egui::Color32::from_rgb(134, 239, 172),
                                                 "Main Pet",
                                             );
-                                        } else if ui.small_button("Dismiss").clicked() {
+                                        } else if ui_probe::record(&format!("herd:dismiss:{slot}"), ui.small_button("Dismiss")).clicked() {
                                 self.toasts.info("Dismissed pet from herd");
                                             remove_extra_idx = Some(slot - 1);
                                         }
@@ -1302,8 +1303,7 @@ impl eframe::App for MyApp {
                         let can_add = 1 + self.settings.extra_pets.len() < MAX_ACTIVE_PETS;
                         ui.horizontal_wrapped(|ui| {
                             for pet in self.pets.iter().filter(|p| p.installed) {
-                                if ui
-                                    .add_enabled(can_add, egui::Button::new(format!("+ {}", pet.name)))
+                                if ui_probe::record(&format!("herd:add:{}", pet.id), ui.add_enabled(can_add, egui::Button::new(format!("+ {}", pet.name))))
                                     .clicked()
                                 {
                                     to_add_extra = Some(pet.id.clone());
@@ -1321,39 +1321,31 @@ impl eframe::App for MyApp {
                         panel_card().show(&mut cols[0], |ui| {
                             ui.label(egui::RichText::new("Desktop Physics & System").strong().size(15.0));
                             ui.add_space(8.0);
-                            changed |= ui
-                                .add(
+                            changed |= ui_probe::record("settings:pet_size", ui.add(
                                     egui::Slider::new(&mut self.settings.pet_size, PET_SIZE_MIN..=PET_SIZE_MAX)
                                         .text("Pet Size (px)"),
-                                )
+                                ))
                                 .changed();
-                            changed |= ui
-                                .add(
+                            changed |= ui_probe::record("settings:walk_speed", ui.add(
                                     egui::Slider::new(
                                         &mut self.settings.walk_speed,
                                         WALK_SPEED_MIN..=WALK_SPEED_MAX,
                                     )
                                     .text("Walk Speed"),
-                                )
+                                ))
                                 .changed();
                             ui.add_space(8.0);
-                            changed |= ui
-                                .checkbox(&mut self.settings.always_on_top, "Always on Top")
+                            changed |= ui_probe::record("settings:always_on_top", ui.checkbox(&mut self.settings.always_on_top, "Always on Top"))
                                 .changed();
-                            changed |= ui
-                                .checkbox(&mut self.settings.climb_windows, "Climb & Ride Open Windows")
+                            changed |= ui_probe::record("settings:climb_windows", ui.checkbox(&mut self.settings.climb_windows, "Climb & Ride Open Windows"))
                                 .changed();
-                            changed |= ui
-                                .checkbox(&mut self.settings.click_through, "Click Through Transparent Corners")
+                            changed |= ui_probe::record("settings:click_through", ui.checkbox(&mut self.settings.click_through, "Click Through Transparent Corners"))
                                 .changed();
-                            changed |= ui
-                                .checkbox(&mut self.settings.typing_reflex, "Typing Cadence Reflex (Bongo Bounce)")
+                            changed |= ui_probe::record("settings:typing_reflex", ui.checkbox(&mut self.settings.typing_reflex, "Typing Cadence Reflex (Bongo Bounce)"))
                                 .changed();
-                            changed |= ui
-                                .checkbox(&mut self.settings.cpu_sprint, "CPU Build Sprint (RunCat Speed)")
+                            changed |= ui_probe::record("settings:cpu_sprint", ui.checkbox(&mut self.settings.cpu_sprint, "CPU Build Sprint (RunCat Speed)"))
                                 .changed();
-                            if ui
-                                .checkbox(&mut self.settings.start_on_login, "Start on Login (Autostart)")
+                            if ui_probe::record("settings:start_on_login", ui.checkbox(&mut self.settings.start_on_login, "Start on Login (Autostart)"))
                                 .changed()
                             {
                                 match autostart::set_enabled(self.settings.start_on_login) {
@@ -1503,6 +1495,7 @@ impl eframe::App for MyApp {
             eprintln!("Failed to save settings: {}", e);
         }
 
+        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner}));
         ui.ctx().request_repaint_after(REFRESH_INTERVAL);
     }
 }

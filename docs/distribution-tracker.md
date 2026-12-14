@@ -1,6 +1,6 @@
 # DIYPets distribution tracker
 
-Snapshot: 2026-12-08 IST. Read CONTRIBUTING.md and refresh actual PR/CI state. This tracker is an incremental agent backlog, not an exhaustive external submission inventory. Search existing issues, PRs and catalog entries before acting.
+Snapshot: 2026-12-14 IST. Read CONTRIBUTING.md and refresh actual PR/CI state. This tracker is an incremental agent backlog, not an exhaustive external submission inventory. Search existing issues, PRs and catalog entries before acting.
 
 ## Platform expansion backlog
 
@@ -8,9 +8,10 @@ Recorded 2026-12-08 IST. This is an ordered work queue, not a list of accepted p
 
 ### Existing work — resume first
 
-- [#77](https://github.com/smresponsibilities/diypets/pull/77), head `64be6b8fcaab2ceca13afb4e8b8936b992627dfe`: v0.4.4 release candidate passed [release CI 48058235982](https://github.com/smresponsibilities/diypets/actions/runs/48058235982), including Windows DX12, Linux GLIBC <=2.39 and desktop screenshots on all three platforms. Owner merge and publication outstanding at this snapshot; refresh status. Do not claim existing packages now use these fixes.
-- [#78](https://github.com/smresponsibilities/diypets/pull/78) WinGet auto-update; [diypets-bucket #1](https://github.com/smresponsibilities/diypets-bucket/pull/1) Scoop and [homebrew-tap #1](https://github.com/smresponsibilities/homebrew-tap/pull/1) Homebrew/Arch/Nix: existing candidates with older runtime/ABI failures. Retest exact fixed stable release before proposing changes. Do not duplicate or bypass native checks.
-- [#79](https://github.com/smresponsibilities/diypets/pull/79) Ubuntu 24.04 amd64 .deb draft stacked on #77. Refresh CI [48089430588](https://github.com/smresponsibilities/diypets/actions/runs/48089430588), repair real failures and integrate after #77.
+- [#81](https://github.com/smresponsibilities/diypets/pull/81) cross-platform renderer is merged; exact candidate `0860c057` passed [native CI 48569633701](https://github.com/smresponsibilities/diypets/actions/runs/48569633701) on all three platforms. Hosted VM evidence does not establish physical hardware or package-manager installation.
+- [#77](https://github.com/smresponsibilities/diypets/pull/77) Windows runtime/archive gate: old CI passed, but the branch predates #81 and conflicts with main. Reconcile its audit, packaging and distribution changes without replacing the accepted renderer or dropping the stronger native gate. No merge until the reconciled revision passes.
+- [#78](https://github.com/smresponsibilities/diypets/pull/78) WinGet auto-update: [47929930132](https://github.com/smresponsibilities/diypets/actions/runs/47929930132) passed independent manifest dry runs but failed installed GUI OpenGL. Updated candidate `58114cbc` retains main, provisions the same SHA-pinned CI-only software OpenGL as native acceptance, and checks that executable bytes are unchanged. Fresh hosted CI remains required. [Scoop PR #1](https://github.com/smresponsibilities/diypets-bucket/pull/1) and [Homebrew PR #1](https://github.com/smresponsibilities/homebrew-tap/pull/1) still require current-state review.
+- [#79](https://github.com/smresponsibilities/diypets/pull/79) Ubuntu 24.04 amd64 DEB: [48089430588](https://github.com/smresponsibilities/diypets/actions/runs/48089430588) passed on its old stacked branch. Refresh on the reconciled #77 parent and retest exact artifact provenance, install, native rendering and purge before integrating.
 - WinGet listing already accepted historically ([upstream PR](https://github.com/microsoft/winget-pkgs/pull/487350)); refresh current public availability. Cargo-binstall metadata exists; validate actual install before claiming support.
 
 ### Ordered additional channels
