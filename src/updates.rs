@@ -11,7 +11,7 @@ const RELEASES: &str = "https://github.com/smresponsibilities/diypets/releases";
 const DAY: u64 = 86400;
 const MAX_BODY: u64 = 512 * 1024;
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
-pub const INSTRUCTIONS: &str = "https://github.com/smresponsibilities/diypets#install";
+pub const INSTRUCTIONS: &str = "https://github.com/smresponsibilities/diypets#update-reminders";
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
@@ -110,8 +110,12 @@ struct Notice {
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    fs::read(path).ok().filter(|b| b.len() <= 8192)
-        .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut body = Vec::new();
+    let Ok(file) = fs::File::open(path) else { return T::default(); };
+    if file.take(8193).read_to_end(&mut body).is_err() || body.len() > 8192 {
+        return T::default();
+    }
+    serde_json::from_slice(&body).unwrap_or_default()
 }
 
 fn save<T: Serialize>(path: &Path, value: &T) -> bool {
@@ -191,14 +195,22 @@ fn refresh(dir: &Path, manual: bool) {
 
 // Only production refresh supplies API; tests use a loopback HTTP server.
 fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64) {
-    let agent = ureq::AgentBuilder::new().redirects(0).timeout(Duration::from_secs(5)).build();
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout_connect(Duration::from_secs(3))
+        .timeout(Duration::from_secs(5))
+        .build();
     let mut request = agent.get(endpoint).set("User-Agent", "diypets-update-check")
         .set("Accept", "application/vnd.github+json");
-    if let Some(etag) = cache.etag.as_deref().filter(|v| v.len() <= 256 && v.is_ascii() && !v.chars().any(char::is_control)) {
+    let mut conditional = false;
+    if cache.latest.as_deref().and_then(version).is_some()
+        && let Some(etag) = cache.etag.as_deref().filter(|v| !v.is_empty() && v.len() <= 256 && v.is_ascii() && !v.chars().any(char::is_control))
+    {
         request = request.set("If-None-Match", etag);
+        conditional = true;
     }
     match request.call() {
-        Ok(resp) if resp.status() == 304 && cache.latest.as_deref().and_then(version).is_some() => {
+        Ok(resp) if resp.status() == 304 && conditional => {
             cache.checked = at;
             cache.next_check = at.saturating_add(DAY);
             cache.failures = 0;
@@ -214,10 +226,16 @@ fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: 
                     cache.checked = at;
                     cache.next_check = at.saturating_add(DAY);
                     cache.failures = 0;
-                } else { backoff(cache, at, 0); }
-            } else { backoff(cache, at, 0); }
+                } else {
+                    cache.etag = None;
+                    backoff(cache, at, 0);
+                }
+            } else {
+                cache.etag = None;
+                backoff(cache, at, 0);
+            }
         }
-        Err(ureq::Error::Status(304, _)) if cache.latest.as_deref().and_then(version).is_some() => {
+        Err(ureq::Error::Status(304, _)) if conditional => {
             cache.checked = at;
             cache.next_check = at.saturating_add(DAY);
             cache.failures = 0;
@@ -288,6 +306,7 @@ impl UpdateChecker {
 
     pub fn enabled(&self) -> bool { self.prefs.enabled }
     pub fn set_enabled(&mut self, enabled: bool) -> bool {
+        let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.enabled = enabled;
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
@@ -315,6 +334,7 @@ impl UpdateChecker {
         else { "Up to date with last check" }
     }
     pub fn later(&mut self) -> bool {
+        let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.snooze_until = now().saturating_add(DAY);
         if !save(&self.dir.join("preferences.json"), &prefs) { return false; }
@@ -323,6 +343,7 @@ impl UpdateChecker {
         true
     }
     pub fn skip(&mut self, v: &str) -> bool {
+        let Some(_lease) = Lease::acquire(&self.dir, "preferences.lock") else { return false; };
         if version(v).is_none() { return false; }
         let mut prefs: Preferences = read(&self.dir.join("preferences.json"));
         prefs.skipped = Some(v.to_owned());
@@ -335,8 +356,13 @@ impl UpdateChecker {
         if !self.prefs.enabled || self.available().as_deref() != Some(v) { return false; }
         let Some(_lease) = Lease::acquire(&self.dir, "notice.lock") else { return false; };
         let path = self.dir.join("notice.json");
+        let prefs: Preferences = read(&self.dir.join("preferences.json"));
+        let cache: Cache = read(&self.dir.join("cache.json"));
+        if !prefs.enabled || candidate(&cache, &prefs, now(), CURRENT).as_deref() != Some(v) {
+            return false;
+        }
         let previous: Notice = read(&path);
-        if previous.version == v && previous.at >= self.prefs.snooze_until { return false; }
+        if previous.version == v && previous.at >= prefs.snooze_until { return false; }
         save(&path, &Notice { version: v.to_owned(), at: now() })
     }
 }
@@ -506,6 +532,31 @@ mod tests {
         assert!(checker.worker.is_none());
         assert!(checker.skip("999.0.0"));
         assert!(checker.available().is_none());
+    }
+
+    #[test]
+    fn unsolicited_304_and_bad_etag_recovery() {
+        let mut c = Cache { latest: Some("1.2.3".into()), ..Cache::default() };
+        let request = exchange(&mut c, "304 Not Modified", "", "", 100);
+        assert!(!request.contains("if-none-match:"));
+        assert_eq!(c.failures, 1);
+        assert_eq!(c.checked, 0);
+        c.etag = Some("\"old\"".into());
+        exchange(&mut c, "200 OK", "", "not JSON", 200);
+        assert!(c.etag.is_none());
+        assert_eq!(c.failures, 2);
+        exchange(&mut c, "200 OK", "", &fixture("1.2.4").to_string(), 300);
+        assert_eq!(c.latest.as_deref(), Some("1.2.4"));
+        assert_eq!(c.failures, 0);
+    }
+
+    #[test]
+    fn oversized_local_cache_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cache.json");
+        let body = format!("{{\"checked\":42}}{}", " ".repeat(8192));
+        fs::write(&path, body).unwrap();
+        assert_eq!(read::<Cache>(&path).checked, 0);
     }
 
     #[test]

@@ -116,6 +116,19 @@ To stop the pet, choose **Quit** from the DIYPets tray/menu-bar icon where avail
 
 DIYPets checks for a newer compatible stable GitHub release after startup and daily while running. The pet and tray can announce the release; Settings provides manual checks, an automatic-check toggle, release notes, a one-day reminder and a skip-version action. Checks share a local cache; no telemetry or automatic binary replacement. Your installed package manager may lag behind GitHub: follow the original installation method above and close DIYPets before upgrading. A notification is not proof that a package-manager update is ready. Offline checks back off and never block the desktop.
 
+Choose the **same installation method** you originally used. Quit the pet, Settings and Creator first. Check the available package version before upgrading; a GitHub release does not establish registry availability.
+
+| Original installation | Manual upgrade |
+| --- | --- |
+| WinGet | `winget upgrade --id smresponsibilities.diypets --exact` |
+| Scoop | `scoop update diypets` |
+| Homebrew | `brew upgrade smresponsibilities/diypets/diypets` |
+| Cargo | `cargo install diypets --locked` |
+| Manual archive or installer | Review the official release and checksum; follow the original installation instructions above |
+| Other package manager or unknown origin | Check the original package source; do not mix installers |
+
+No commands are executed by the reminder. AUR, Nix and DEB update availability is not certified here. Update guidance is intentionally manual until package ownership and signed upgrade artifacts are verified.
+
 ### Troubleshooting
 
 - **Command not found:** Open a new terminal and check PATH. For a manually extracted Windows ZIP, run `.\diypets.exe` from its folder.
