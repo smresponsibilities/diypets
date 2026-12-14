@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/build_ubuntu_deb.py'
+      - 'scripts/test_ubuntu_deb_source.py'
       - 'scripts/audit_linux_abi.py'
       - 'scripts/with_ci_desktop.sh'
       - 'scripts/capture_unix_desktop.py'
@@ -28,6 +29,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y dpkg-dev binutils desktop-file-utils libgtk-3-0t64 libayatana-appindicator3-1 libxdo3 libgl1 libegl1 libxkbcommon-x11-0 libxcb-shape0 libxcb-xfixes0 libxcb-render0 libxcb-xkb1 libgl1-mesa-dri
+      - name: Test squash provenance and reject changed build inputs
+        run: python3 scripts/test_ubuntu_deb_source.py
       - name: Build from exact successful Ubuntu 24.04 native CI artifact
         env:
           GH_TOKEN: ${{ github.token }}

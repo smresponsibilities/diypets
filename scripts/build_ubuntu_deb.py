@@ -17,6 +17,8 @@ from audit_linux_abi import inspect
 APP = "diypets"
 REPO = "smresponsibilities/diypets"
 SOURCE = "5ccd90bc1dd0e4614ea36a87d7406ae24613f620"
+SOURCE_MERGE = "79760e15b544dc0d60da1fafa310aa2fd4316b3b"
+SOURCE_TREE = "0f816be67973376be565392a0ebae042451d3d7d"
 VERSION = "0.4.4"
 RUN = 49362122194
 ARTIFACT = 16798125271
@@ -78,12 +80,20 @@ def copy_file(source, target, mode):
     shutil.copyfile(source, target)
     target.chmod(mode)
 
+def verify_source():
+    # PR #77 was squash-merged: its reviewed source and main merge have the
+    # exact same complete Git tree, but different commit IDs. Require the
+    # approved main merge as an ancestor and preserve all build inputs.
+    tree = subprocess.check_output(["git", "rev-parse", f"{SOURCE_MERGE}^{{tree}}"], text=True).strip()
+    if tree != SOURCE_TREE:
+        raise ValueError("Approved merge tree differs from tested source tree")
+    subprocess.run(["git", "merge-base", "--is-ancestor", SOURCE_MERGE, "HEAD"], check=True)
+    subprocess.run(["git", "diff", "--exit-code", SOURCE_MERGE, "HEAD", "--", "Cargo.toml", "Cargo.lock", "src", "assets", "build.rs", "brand", "catalog.json", "catalog_icons"], check=True)
+    manifest = subprocess.check_output(["git", "show", f"{SOURCE_MERGE}:Cargo.toml"], text=True)
+    return tomllib.loads(manifest)["package"]["version"]
+
 def build(out):
-    # The package targets the exact tested CI source; never relabel an old binary.
-    subprocess.run(["git", "merge-base", "--is-ancestor", SOURCE, "HEAD"], check=True)
-    subprocess.run(["git", "diff", "--exit-code", SOURCE, "HEAD", "--", "Cargo.toml", "Cargo.lock", "src", "assets", "build.rs"], check=True)
-    tagged_manifest = subprocess.check_output(["git", "show", f"{SOURCE}:Cargo.toml"], text=True)
-    version = tomllib.loads(tagged_manifest)["package"]["version"]
+    version = verify_source()
     if version != VERSION:
         raise ValueError("Source CI version mismatch")
     if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
@@ -146,7 +156,7 @@ def build(out):
         package = out/f"{APP}_{deb_version}_amd64.deb"
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(root), str(package)], check=True)
         subprocess.run(["dpkg-deb", "--info", str(package)], check=True)
-        evidence = {"source_run": RUN, "source_sha": SOURCE, "artifact": ARTIFACT, "artifact_sha256": ARTIFACT_SHA256, "archive_sha256": sha, "deb_version": deb_version,
+        evidence = {"source_run": RUN, "source_sha": SOURCE, "source_merge": SOURCE_MERGE, "source_tree": SOURCE_TREE, "artifact": ARTIFACT, "artifact_sha256": ARTIFACT_SHA256, "archive_sha256": sha, "deb_version": deb_version,
                     "package_sha256": hashlib.sha256(package.read_bytes()).hexdigest(), "version": version,
                     "depends": matches[0] + ", " + extra, "target": "ubuntu-24.04-amd64", "publication": False}
         (out/"source-evidence.json").write_text(json.dumps(evidence, indent=2)+"\n")
