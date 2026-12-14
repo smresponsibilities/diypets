@@ -801,7 +801,7 @@ impl SpeechBubbleOverlay {
         let layered = {
             prevent_focus_stealing(&window, true);
             let _ = window.set_cursor_hittest(false);
-            LayeredSurface::new(w, h)
+            Some(LayeredSurface::new(w, h)?)
         };
 
         #[cfg(not(windows))]
@@ -2120,19 +2120,20 @@ impl ApplicationHandler for DeskpetApp {
             self.reload_settings_if_changed(event_loop, now_ms);
             self.check_fullscreen_auto_hide(event_loop, now_ms);
             if self.update_checker.tick() {
-            let available = self.update_checker.available();
-            if available != self.update_label {
-                if let Some(item) = &self.update_item {
-                    item.set_text(available.as_ref().map_or_else(|| "Check for Updates (Settings)".to_owned(), |v| format!("Update available: v{v}")));
+                let available = self.update_checker.available();
+                if available != self.update_label {
+                    if let Some(item) = &self.update_item {
+                        item.set_text(available.as_ref().map_or_else(|| "Check for Updates (Settings)".to_owned(), |v| format!("Update available: v{v}")));
+                    }
+                    self.update_label = available;
                 }
-                self.update_label = available;
-            }
-            if self.last_visible && self.bubble.is_none()
-                && let Some(v) = self.update_label.as_deref()
-                && self.update_checker.claim_notice(v)
-            {
-                self.bubble = SpeechBubbleOverlay::create(event_loop, &format!("Update v{v}! Open Settings"), now_ms + 8000);
-            }
+                if self.last_visible && !self.quiet_mode && !self.fullscreen_hidden && self.bubble.is_none()
+                    && let Some(v) = self.update_label.as_deref()
+                {
+                    self.bubble = self.update_checker.deliver_notice(v, || {
+                        SpeechBubbleOverlay::create(event_loop, &format!("Update v{v}! Open Settings"), now_ms + 8000)
+                    });
+                }
             }
             if !self.last_visible {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));

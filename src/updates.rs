@@ -436,18 +436,21 @@ impl UpdateChecker {
         self.prefs = prefs;
         true
     }
-    pub fn claim_notice(&self, v: &str) -> bool {
-        if !self.prefs.enabled || self.available().as_deref() != Some(v) { return false; }
-        let Some(_lease) = Lease::acquire(&self.dir, "notice.lock") else { return false; };
+    /// Serialize delivery across processes. A failed renderer cannot consume a reminder.
+    pub fn deliver_notice<T>(&self, v: &str, render: impl FnOnce() -> Option<T>) -> Option<T> {
+        if !self.prefs.enabled || self.available().as_deref() != Some(v) { return None; }
+        let _lease = Lease::acquire(&self.dir, "notice.lock")?;
         let path = self.dir.join("notice.json");
         let prefs: Preferences = read(&self.dir.join("preferences.json"));
         let cache: Cache = read(&self.dir.join("cache.json"));
         if !prefs.enabled || candidate(&cache, &prefs, now(), CURRENT).as_deref() != Some(v) {
-            return false;
+            return None;
         }
         let previous: Notice = read(&path);
-        if previous.version == v && previous.at >= snooze_deadline(&prefs, v) { return false; }
-        save(&path, &Notice { version: v.to_owned(), at: now() })
+        if previous.version == v && previous.at >= snooze_deadline(&prefs, v) { return None; }
+        let rendered = render()?;
+        if !save(&path, &Notice { version: v.to_owned(), at: now() }) { return None; }
+        Some(rendered)
     }
 }
 
@@ -731,6 +734,34 @@ mod tests {
         assert!(cache.latest.as_deref().and_then(version).is_some());
         assert_eq!(cache.next_check, at + DAY);
         println!("Verified direct HTTPS production updater request: v{} / {target}", cache.latest.unwrap());
+    }
+
+    #[test]
+    fn renderer_failure_retry_and_notice_persistence() {
+        if archive().is_none() { return; }
+        let dir = tempfile::tempdir().unwrap();
+        let at = now();
+        let mut checker = UpdateChecker {
+            dir: dir.path().to_owned(),
+            next_poll: Instant::now(),
+            cache: Cache { checked: at, latest: Some("999.0.0".into()), ..Cache::default() },
+            prefs: Preferences::default(),
+            worker: None,
+            manual_view: false,
+        };
+        assert!(save(&checker.dir.join("cache.json"), &checker.cache));
+        assert!(checker.deliver_notice::<()>("999.0.0", || None).is_none());
+        assert!(!checker.dir.join("notice.json").exists());
+        assert_eq!(checker.deliver_notice("999.0.0", || Some(42)), Some(42));
+        let saved: Notice = read(&checker.dir.join("notice.json"));
+        assert_eq!(saved.version, "999.0.0");
+        checker.reload();
+        assert!(checker.deliver_notice::<()>("999.0.0", || panic!("duplicate rendered")).is_none());
+        checker.cache.latest = Some("999.0.1".into());
+        assert!(save(&checker.dir.join("cache.json"), &checker.cache));
+        assert_eq!(checker.deliver_notice("999.0.1", || Some(7)), Some(7));
+        assert!(checker.set_enabled(false));
+        assert!(checker.deliver_notice::<()>("999.0.1", || panic!("disabled rendered")).is_none());
     }
 
     #[test]
