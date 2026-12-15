@@ -496,7 +496,7 @@
 
     <div class="printed-footer">
       <span>BUILT BY SHIVAM MAHAJAN</span>
-      <span>TRY GRABBING &amp; TOSSING A PET IN THIS BROWSER</span>
+      <span>DRAG OR TOUCH &amp; TOSS A PET IN THIS BROWSER</span>
     </div>
   </section>
 
@@ -521,7 +521,7 @@
         <label class="slider-chip">SPEED <input type="range" min="1" max="10" value="6" oninput="petSpeed=Number(this.value)" /></label>
         <button class="ctrl-btn" onclick="resetHerd()">RESET</button>
       </div>
-      <div class="hint-strip">TIP: Grab &amp; toss any pet at the bottom of your screen, click a herd pill to hop, or toggle Follow Cursor to line them up.</div>
+      <div class="hint-strip">TIP: Drag or touch &amp; toss a pet. Tap a herd pill to hop, or toggle Follow Cursor to line them up. Scroll normally outside pets.</div>
     </div>
   </section>
 
@@ -797,7 +797,9 @@ let mouseX = window.innerWidth * 0.5;
 let pets = [];
 let ball = null;
 let dragPet = null;
-let lastMX = 0, lastMY = 0;
+let dragTouch = null;
+let lastMX = 0, lastMY = 0, lastDragTime = 0;
+let dragOffsetX = 0, dragOffsetY = 0;
 
 const canvas = document.getElementById("pet-stage");
 const ctx = canvas.getContext("2d");
@@ -890,6 +892,7 @@ function addPet(id, px = null) {
 
 function removeSlot(idx) {
   if (pets.length <= 1) return;
+  if (pets[idx] === dragPet) endPetDrag(true);
   pets.splice(idx, 1);
   syncUI();
 }
@@ -898,6 +901,7 @@ function removePet(id) {
   if (idx !== -1) removeSlot(idx);
 }
 function resetHerd() {
+  endPetDrag(true);
   pets = [];
   if (typeof OVERLAY_PETS !== 'undefined' && OVERLAY_PETS.length > 0) {
     OVERLAY_PETS.slice(0, 8).forEach((id, i) => addPet(id, Math.max(40, Math.min(canvas.width - petSize - 40, 110 + i * 170))));
@@ -983,32 +987,101 @@ function hitPet(mx, my) {
   return null;
 }
 
+// Pet dragging is opt-in only when a gesture starts on a pet, never on controls.
+function isInteractiveTarget(target) {
+  return Boolean(target?.closest?.("a, button, input, select, textarea, label, summary, [role=button], [contenteditable], [tabindex], .slot-pill, #gif-drop-zone"));
+}
+function beginPetDrag(point, target, touchId = null) {
+  if (dragPet || isInteractiveTarget(target)) return false;
+  const { x, y } = stagePoint(point);
+  const hit = hitPet(x, y);
+  if (!hit) return false;
+  dragPet = hit;
+  dragTouch = touchId;
+  mouseX = lastMX = x;
+  lastMY = y;
+  lastDragTime = performance.now();
+  dragOffsetX = x - hit.x;
+  dragOffsetY = y - hit.y;
+  hit.vx = hit.vy = 0;
+  hit.airborne = true;
+  hit.climbing = 0;
+  hit.climbWallX = hit.climbTargetCard = null;
+  document.body.style.cursor = touchId === null ? "grabbing" : "";
+  return true;
+}
+function movePetDrag(point) {
+  const { x, y } = stagePoint(point);
+  const now = performance.now();
+  const elapsed = Math.max(8, now - lastDragTime);
+  mouseX = x;
+  dragPet.vx = (x - lastMX) * 1000 / elapsed;
+  dragPet.vy = (y - lastMY) * 1000 / elapsed;
+  dragPet.x = Math.max(0, Math.min(canvas.width - petSize, x - dragOffsetX));
+  dragPet.y = Math.max(0, Math.min(canvas.height - 3 - petSize, y - dragOffsetY));
+  lastMX = x; lastMY = y; lastDragTime = now;
+}
+function endPetDrag(cancel = false) {
+  if (!dragPet) return;
+  // Holding still before release drops the pet instead of using a stale fling.
+  const stopped = cancel || performance.now() - lastDragTime > 100;
+  dragPet.vx = stopped ? 0 : Math.max(-520, Math.min(520, dragPet.vx));
+  dragPet.vy = stopped ? 0 : Math.max(-560, Math.min(480, dragPet.vy));
+  dragPet = null;
+  dragTouch = null;
+  document.body.style.cursor = "";
+}
 window.addEventListener("mousemove", e => {
+  if (dragTouch !== null) return;
+  if (dragPet) {
+    if (e.buttons === 0) endPetDrag(true);
+    else movePetDrag(e);
+    return;
+  }
   const { x, y } = stagePoint(e);
   mouseX = x;
-  if (dragPet) {
-    dragPet.vx = (x - lastMX) * 22;
-    dragPet.vy = (y - lastMY) * 22;
-    dragPet.x = Math.max(0, Math.min(canvas.width - petSize, x - petSize * 0.5));
-    dragPet.y = Math.max(0, Math.min(canvas.height - 3 - petSize, y - petSize * 0.4));
-    document.body.style.cursor = "grabbing";
-  } else {
-    document.body.style.cursor = hitPet(x, y) ? "grab" : "";
-  }
-  lastMX = x; lastMY = y;
+  document.body.style.cursor = !isInteractiveTarget(e.target) && hitPet(x, y) ? "grab" : "";
 });
 window.addEventListener("mousedown", e => {
-  const { x, y } = stagePoint(e);
-  const hit = hitPet(x, y);
-  lastMX = x; lastMY = y;
-  if (hit) { dragPet = hit; hit.airborne = true; document.body.style.cursor = "grabbing"; e.preventDefault(); }
+  if (e.button === 0 && beginPetDrag(e, e.target)) e.preventDefault();
 });
-window.addEventListener("mouseup", () => {
-  if (dragPet) {
-    dragPet.vx = Math.max(-520, Math.min(520, dragPet.vx));
-    dragPet.vy = Math.max(-560, Math.min(480, dragPet.vy));
-    dragPet = null; document.body.style.cursor = "";
+window.addEventListener("mouseup", e => {
+  if (e.button === 0 && dragTouch === null) endPetDrag();
+});
+
+function changedDragTouch(e) {
+  return Array.from(e.changedTouches).find(t => t.identifier === dragTouch);
+}
+// Non-passive touch listeners allow Safari to suppress scrolling only for
+// a gesture that actually grabs a pet. Ordinary swipes stay native.
+window.addEventListener("touchstart", e => {
+  if (e.touches.length !== 1) {
+    if (dragTouch !== null) endPetDrag(true);
+    return;
   }
+  if (!e.cancelable) return;
+  const touch = e.changedTouches[0];
+  if (touch && beginPetDrag(touch, e.target, touch.identifier)) e.preventDefault();
+}, { passive: false });
+window.addEventListener("touchmove", e => {
+  if (dragTouch === null) return;
+  if (e.touches.length !== 1 || !e.cancelable) { endPetDrag(true); return; }
+  const touch = changedDragTouch(e);
+  if (!touch) return;
+  e.preventDefault();
+  movePetDrag(touch);
+}, { passive: false });
+window.addEventListener("touchend", e => {
+  if (dragTouch === null || !changedDragTouch(e)) return;
+  if (e.cancelable) e.preventDefault();
+  endPetDrag();
+}, { passive: false });
+window.addEventListener("touchcancel", e => {
+  if (dragTouch !== null && changedDragTouch(e)) endPetDrag(true);
+});
+window.addEventListener("blur", () => endPetDrag(true));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) endPetDrag(true);
 });
 
 // Build Roster + Hero Sprite Preview
