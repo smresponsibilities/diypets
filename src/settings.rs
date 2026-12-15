@@ -119,12 +119,16 @@ pub fn user_packs_dir() -> PathBuf {
 }
 
 pub fn local_project_root() -> Option<PathBuf> {
+    let packaged = std::env::current_exe().ok().and_then(|exe| resource_root_for(&exe));
+    if packaged.as_ref().is_some_and(|p| p.join(".diypets-managed").is_file()) {
+        return packaged;
+    }
     if let Ok(cwd) = std::env::current_dir()
         && cwd.join("assets").is_dir()
     {
         return Some(cwd);
     }
-    std::env::current_exe().ok().and_then(|exe| resource_root_for(&exe))
+    packaged
 }
 
 fn resource_root_for(exe: &Path) -> Option<PathBuf> {
