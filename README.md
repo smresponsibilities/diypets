@@ -1,6 +1,9 @@
 # diypets
 
 [![smresponsibilities/diypets MCP server](https://glama.ai/mcp/servers/smresponsibilities/diypets/badges/score.svg)](https://glama.ai/mcp/servers/smresponsibilities/diypets)
+[![WinGet](https://img.shields.io/winget/v/smresponsibilities.diypets?label=WinGet&color=0078D4)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets)
+[![crates.io](https://img.shields.io/crates/v/diypets)](https://crates.io/crates/diypets)
+[![GitHub release](https://img.shields.io/github/v/release/smresponsibilities/diypets)](https://github.com/smresponsibilities/diypets/releases/latest)
 
 ![DIYPets — Make your own desktop pets](brand/social-preview-v2/diypets-social-card.png)
 
