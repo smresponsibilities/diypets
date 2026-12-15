@@ -85,9 +85,10 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: diypets-x86_64-pc-windows-msvc
-          # macos-15 failed runner allocation three times; standard CI on
-          # macos-26-arm64 succeeded. Keep the exact Apple Silicon target.
-          - os: macos-26
+          # Version-specific labels repeatedly failed runner allocation.
+          # Match the actual successful standard CI scheduling label.
+          # The architecture assertion below still requires Apple Silicon.
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
           - os: ubuntu-24.04
