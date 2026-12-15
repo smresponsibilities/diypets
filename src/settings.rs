@@ -124,17 +124,33 @@ pub fn local_project_root() -> Option<PathBuf> {
     {
         return Some(cwd);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent();
-        for _ in 0..5 {
-            let Some(candidate) = dir else { break };
-            if candidate.join("assets").is_dir() {
-                return Some(candidate.to_path_buf());
-            }
-            dir = candidate.parent();
+    std::env::current_exe().ok().and_then(|exe| resource_root_for(&exe))
+}
+
+fn resource_root_for(exe: &Path) -> Option<PathBuf> {
+    let mut dir = exe.parent();
+    for _ in 0..5 {
+        let Some(candidate) = dir else { break };
+        if candidate.join("assets").is_dir() {
+            return Some(candidate.to_path_buf());
         }
+        let shared = candidate.join("share/diypets");
+        if shared.join(".diypets-managed").is_file() && shared.join("assets").is_dir() {
+            return Some(shared);
+        }
+        dir = candidate.parent();
     }
     None
+}
+
+// Package managers own the resource tree. Never put preferences, downloads,
+// thumbnails or exported pets in a marked immutable system/store location.
+fn writable_resource_root(root: Option<PathBuf>) -> Option<PathBuf> {
+    root.filter(|p| !p.join(".diypets-managed").is_file())
+}
+
+pub fn writable_project_root() -> Option<PathBuf> {
+    writable_resource_root(local_project_root())
 }
 
 pub fn resolve_project_root() -> PathBuf {
@@ -154,7 +170,7 @@ pub fn catalog_icons_dir() -> Option<PathBuf> {
 }
 
 pub fn thumb_cache_dir() -> PathBuf {
-    if let Some(root) = local_project_root() {
+    if let Some(root) = writable_project_root() {
         root.join(".thumb_cache")
     } else {
         user_data_dir().join("thumb_cache")
@@ -218,7 +234,7 @@ pub fn sibling_binary(stem: &str) -> Option<PathBuf> {
 
 impl Settings {
     pub fn default_path() -> PathBuf {
-        resolve_project_root().join("settings.toml")
+        writable_project_root().unwrap_or_else(user_data_dir).join("settings.toml")
     }
 
     pub fn active_herd(&self) -> Vec<String> {
@@ -534,5 +550,34 @@ mod tests {
         assert_eq!(s.pet_size, PET_SIZE_MAX);
         assert_eq!(s.walk_speed, WALK_SPEED_MIN);
         assert_eq!(s.always_on_top, Settings::default().always_on_top);
+    }
+}
+
+#[cfg(test)]
+mod managed_package_tests {
+    use super::*;
+
+    #[test]
+    fn immutable_and_portable_resource_roots() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let portable = root.join("portable");
+        std::fs::create_dir_all(portable.join("assets")).unwrap();
+        assert_eq!(resource_root_for(&portable.join("diypets")), Some(portable.clone()));
+        assert_eq!(writable_resource_root(Some(portable.clone())), Some(portable));
+        let prefix = root.join("prefix");
+        let share = prefix.join("share/diypets");
+        std::fs::create_dir_all(share.join("assets")).unwrap();
+        std::fs::create_dir_all(prefix.join("bin")).unwrap();
+        let exe = prefix.join("bin/diypets");
+        assert_eq!(resource_root_for(&exe), None);
+        std::fs::write(share.join(".diypets-managed"), "").unwrap();
+        assert_eq!(resource_root_for(&exe), Some(share.clone()));
+        assert_eq!(writable_resource_root(Some(share)), None);
+        let system = root.join("usr/lib/diypets");
+        std::fs::create_dir_all(system.join("assets")).unwrap();
+        std::fs::write(system.join(".diypets-managed"), "").unwrap();
+        assert_eq!(resource_root_for(&system.join("diypets")), Some(system.clone()));
+        assert_eq!(writable_resource_root(Some(system)), None);
     }
 }
