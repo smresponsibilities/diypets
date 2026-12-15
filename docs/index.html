@@ -387,6 +387,8 @@
   .itab.active { opacity: 1; color: var(--time-accent); background: var(--panel); }
   .itab:focus-visible, #copy-btn:focus-visible { outline: 2px solid var(--time-accent); outline-offset: -2px; }
   .install-box a { color: var(--time-accent); overflow-wrap: anywhere; }
+  .package-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 12px; }
+  .package-badges img { display: block; height: 20px; max-width: 100%; }
   @media (max-width: 480px) { .install-code-row { flex-wrap: wrap; } .install-code-row pre { flex-basis: 100%; } }
   .install-code-row {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -664,6 +666,11 @@
     <h2 id="install-heading" style="font-size:14px;margin:0;padding:12px 14px">Install DIYPets on your computer</h2>
     <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">Choose one installation method. Windows x64: WinGet. Apple Silicon Mac or Linux x64: macOS / Linux. Already use Scoop or Homebrew? Select that option instead. Native compatibility varies by platform; the browser demo needs no installation.</p>
     <p class="install-downloads" style="padding:0 14px 12px;margin:0;font-size:12px"><strong>Prefer a direct download?</strong> Published archives: <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-aarch64-apple-darwin.tar.gz">Apple Silicon Mac</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest/download/diypets-x86_64-unknown-linux-gnu.tar.gz">Linux x64</a>. <a href="https://github.com/smresponsibilities/diypets/releases/latest">Verify the matching SHA-256 sidecar</a>, extract the complete archive, and see the <a href="https://github.com/smresponsibilities/diypets#install">installation guide</a> for runtime dependencies. Native features vary by platform.</p>
+    <div class="package-badges" aria-label="Package listings">
+      <a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets"><img src="https://img.shields.io/winget/v/smresponsibilities.diypets?label=WinGet&amp;color=0078D4" alt="WinGet version" height="20" referrerpolicy="no-referrer"></a>
+      <a href="https://crates.io/crates/diypets"><img src="https://img.shields.io/crates/v/diypets" alt="crates.io version" height="20" referrerpolicy="no-referrer"></a>
+      <a href="https://github.com/smresponsibilities/diypets/releases/latest"><img src="https://img.shields.io/github/v/release/smresponsibilities/diypets" alt="GitHub release version" height="20" referrerpolicy="no-referrer"></a>
+    </div>
     <div class="install-tabs">
       <button type="button" class="itab active" aria-pressed="true" onclick="setTab('winget', this)">WINDOWS · WINGET</button>
       <button type="button" class="itab" aria-pressed="false" onclick="setTab('wingetUpgrade', this)">UPDATE WINGET</button>
@@ -675,11 +682,11 @@
       <button type="button" class="itab" aria-pressed="false" onclick="setTab('mcp', this)">MCP SETUP</button>
     </div>
     <div class="install-code-row">
-      <pre id="install-code" tabindex="0">winget install --id smresponsibilities.diypets --exact</pre>
+      <pre id="install-code" tabindex="0">winget install diypets</pre>
       <button type="button" class="chip-btn" id="copy-btn" onclick="copyCode()" aria-label="Copy displayed command">COPY</button>
     </div>
     <p id="copy-status" role="status" style="padding:0 14px;margin:0;font-size:12px"></p>
-    <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Open PowerShell or Windows Terminal and run this command. Package versions may lag behind GitHub Releases.</p>
+    <p id="install-note" style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)" aria-live="polite">Windows x64 · Open PowerShell or Windows Terminal. If the name is ambiguous, use winget install --id smresponsibilities.diypets --exact --source winget. Package versions may lag behind GitHub Releases.</p>
     <p style="padding:0 14px 12px;margin:0;font-size:12px"><a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets">WinGet catalog</a> · <a href="https://github.com/smresponsibilities/diypets-bucket">Scoop bucket</a> · <a href="https://github.com/smresponsibilities/homebrew-diypets">Homebrew tap</a> · <a href="https://github.com/smresponsibilities/diypets/releases/latest">Latest release &amp; checksums</a></p>
     <p style="padding:0 14px 12px;margin:0;font-size:12px;color:var(--dim)">After installing, open a terminal (follow the installer’s PATH instructions if needed). Run <code>diypets</code> to start a pet. Use a second terminal for <code>diypets-settings</code> or <code>diypets-creator</code>. Choose Quit from the DIYPets tray icon where available. Run <code>diypets --version</code> or <code>diypets doctor</code> if you need help. <a href="https://github.com/smresponsibilities/diypets#troubleshooting">Troubleshooting</a> · <a href="claude-code-desktop-pet/">Agent setup</a></p>
     <noscript><p style="padding:0 14px 12px">JavaScript is disabled. The WinGet command above still works; see <a href="https://github.com/smresponsibilities/diypets#install">all installation instructions</a>.</p></noscript>
@@ -711,8 +718,8 @@ function cycleTime() { applyTime(timeIdx + 1); }
 applyTime(timeIdx);
 
 const SNIPPETS = {
-  winget: "winget install --id smresponsibilities.diypets --exact",
-  wingetUpgrade: "winget upgrade --id smresponsibilities.diypets --exact",
+  winget: "winget install diypets",
+  wingetUpgrade: "winget upgrade diypets",
   scoop: "scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket\nscoop install diypets",
   brew: "brew install smresponsibilities/diypets/diypets",
   win: "$installer = Join-Path $env:TEMP \"diypets-install.ps1\"\nInvoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/smresponsibilities/diypets/main/install.ps1 -OutFile $installer\n# After reviewing the file, run separately: & $installer",
@@ -721,13 +728,13 @@ const SNIPPETS = {
   mcp: '{\n  "mcpServers": {\n    "diypets": { "command": "diypets", "args": ["mcp"] }\n  }\n}'
 };
 const INSTALL_NOTES = {
-  winget: "Windows x64 · Open PowerShell or Windows Terminal and run this command. Package versions may lag behind GitHub Releases.",
-  wingetUpgrade: "Close DIYPets, Settings and Creator before updating. WinGet may not have the latest GitHub release yet.",
+  winget: "Windows x64 · Open PowerShell or Windows Terminal. If the name is ambiguous, use winget install --id smresponsibilities.diypets --exact --source winget. Package versions may lag behind GitHub Releases.",
+  wingetUpgrade: "Close DIYPets, Settings and Creator before updating. If the name is ambiguous, use winget upgrade --id smresponsibilities.diypets --exact --source winget. WinGet may lag behind GitHub Releases.",
   win: "Windows x64 · Run the download commands, review the script, then run the command shown in the comment separately. The installer checks the release checksum.",
   unix: "Linux x86-64 / Apple Silicon macOS · Run the download line, review the script, then run the command shown in the comment separately. Follow the PATH instructions it prints.",
-  scoop: "Windows x64 · Project-maintained bucket. If needed, install the Microsoft Visual C++ v14 x64 runtime. Use scoop update diypets to upgrade.",
-  brew: "Apple Silicon macOS / Linux x64 · Project-maintained tap; use the complete release archive if bundled assets are needed.",
-  cargo: "Requires Rust and platform development dependencies. The crates.io release may lag behind GitHub Releases.",
+  scoop: "Windows x64 · Add the bucket once; after that, scoop install diypets is sufficient. Update with scoop update diypets. Install the Microsoft Visual C++ v14 x64 runtime if needed.",
+  brew: "Apple Silicon macOS / Linux x64 · After adding the tap, brew install diypets and brew upgrade diypets work when the name is unambiguous. Use the complete release archive if bundled assets are needed.",
+  cargo: "Requires Rust and platform development dependencies. Run the same command to upgrade. The crates.io release may lag behind GitHub Releases.",
   mcp: "Add this to your MCP client configuration. Run the native app for visible reactions; see the Claude Code setup guide for hooks."
 };
 function setTab(k, btn) {
