@@ -53,6 +53,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require configured WinGet submission when explicitly requested
+        if: inputs.submit_winget
+        env:
+          WINGET_OPT_IN: ${{ vars.WINGET_AUTO_SUBMIT }}
+          WINGET_TOKEN_PRESENT: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN != '' }}
+        run: |
+          test "$WINGET_OPT_IN" = true || { echo "Set WINGET_AUTO_SUBMIT=true"; exit 1; }
+          test "$WINGET_TOKEN_PRESENT" = true || { echo "Configure WINGET_CREATE_GITHUB_TOKEN"; exit 1; }
       - name: Require current main, matching version and exact successful CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -508,11 +516,15 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           [[ "$RECOVERY_ID" =~ ^[1-9][0-9]*$ && "$RECOVERY_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$RECOVERY_SHA"
-          # Update only the exact stale tag, with a server-enforced expected SHA.
-          # Do not force a tag that changed since the owner approved recovery.
-          gh auth setup-git
-          git push --force-with-lease="refs/tags/$TAG:$RECOVERY_SHA" origin "$GITHUB_SHA:refs/tags/$TAG"
+          current_tag="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')"
+          if [[ "$current_tag" == "commit:$RECOVERY_SHA" ]]; then
+            # Server-enforced expected SHA; no unguarded force push.
+            gh auth setup-git
+            git push --force-with-lease="refs/tags/$TAG:$RECOVERY_SHA" origin "$GITHUB_SHA:refs/tags/$TAG"
+          elif [[ "$current_tag" != "commit:$GITHUB_SHA" ]]; then
+            echo "Recovery tag changed unexpectedly" >&2; exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
           # Recheck the same unpublished draft immediately before removal.
           gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID"
