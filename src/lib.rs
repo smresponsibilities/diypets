@@ -12,6 +12,7 @@ pub mod logging;
 pub mod pixel_core;
 pub mod platform;
 pub mod reactive;
+pub mod registry_updates;
 pub mod rotsprite;
 pub mod settings;
 pub mod sprite_ingest;

@@ -127,7 +127,7 @@ In the update banner, open **Upgrade options** and choose your original installa
 | Manual archive or installer | Review the official release and checksum; follow the original installation instructions above |
 | Other package manager or unknown origin | Check the original package source; do not mix installers |
 
-No commands are executed by the reminder. AUR, Nix and DEB update availability is not certified here. Update guidance is intentionally manual until package ownership and signed upgrade artifacts are verified.
+No commands are executed by the reminder. **Check package source** in Upgrade options explicitly checks whether the displayed stable version is listed by crates.io, WinGet, Scoop, Homebrew or AUR (where supported). It uses bounded read-only HTTPS metadata requests, no installed-package detection, no package-manager invocation and no automatic registry polling. A listed version does not prove installability, verified archive bytes or successful installation; check your original package manager before upgrading. Nix and DEB availability remains unverified.
 
 ### Troubleshooting
 

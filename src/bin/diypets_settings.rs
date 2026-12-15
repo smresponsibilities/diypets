@@ -494,6 +494,7 @@ struct MyApp {
     update_help: bool,
     update_copied: bool,
     install_method: diypets::updates::InstallMethod,
+    registry_check: diypets::registry_updates::RegistryCheck,
     test_bubble_text: String,
     mcp_snippet: String,
 }
@@ -546,6 +547,7 @@ impl MyApp {
             update_help: false,
             update_copied: false,
             install_method: diypets::updates::InstallMethod::default(),
+            registry_check: diypets::registry_updates::RegistryCheck::default(),
             test_bubble_text: "Build passed!".to_string(),
             mcp_snippet,
         }
@@ -1476,6 +1478,20 @@ impl eframe::App for MyApp {
                                 });
                                 if self.update_copied {
                                     ui.small("Copied to clipboard. No command was run.");
+                                }
+                            }
+                            self.registry_check.poll();
+                            if self.registry_check.supports(self.install_method) {
+                                if ui_probe::record("updates:registry-check", ui.add_enabled(
+                                    self.registry_check.can_start(self.install_method, &v),
+                                    egui::Button::new("Check package source"))).clicked() {
+                                    self.registry_check.start(self.install_method, &v);
+                                }
+                                if let Some(status) = self.registry_check.status(self.install_method, &v) {
+                                    ui_probe::record("updates:registry-status", ui.small(status));
+                                }
+                                if self.registry_check.busy() {
+                                    ui.ctx().request_repaint_after(Duration::from_millis(250));
                                 }
                             }
                         });

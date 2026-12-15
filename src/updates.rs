@@ -86,7 +86,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
-fn version(s: &str) -> Option<[u64; 3]> {
+pub(crate) fn version(s: &str) -> Option<[u64; 3]> {
     let mut parts = s.split('.');
     let mut v = [0; 3];
     for item in &mut v {
@@ -101,7 +101,7 @@ fn version(s: &str) -> Option<[u64; 3]> {
     Some(v)
 }
 
-fn archive() -> Option<&'static str> {
+pub(crate) fn archive() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => Some("diypets-x86_64-pc-windows-msvc.zip"),
         ("macos", "aarch64") => Some("diypets-aarch64-apple-darwin.tar.gz"),
