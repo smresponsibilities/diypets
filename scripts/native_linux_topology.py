@@ -16,7 +16,7 @@ from native_randr_topology import DummyTopology
 from native_x11_window import X11Windows
 from native_visual_oracle import sprite_tiles
 from native_capture_registration import registered_capture, RegistrationError
-from native_drag_target import interior_grab
+from native_drag_target import registered_grab
 from native_monitor_route import contains, source_output, cross_display_route
 
 
@@ -139,15 +139,35 @@ def main():
             region=(pos[0],pos[1],pos[0]+800,pos[1]+600)
             root.lower();root.update()
             for attempt in range(3):
-                rect,im,_,_=sample(baseline[layout],label+f'-pre-drag-{attempt+1}')
-                if not contains(rect,source):
-                    continue
-                ox,oy=interior_grab(baseline[layout],im,rect)
-                x,y,w,h=bounds()
-                if not contains((x,y,w,h),source) or max(abs(x-rect[0]),abs(y-rect[1]))>4:
-                    continue
-                gx,gy=x+ox,y+oy
-                move(gx,gy)
+                # Keep the full artwork oracle, but do not use its now-stale
+                # screenshot to select the click point. A walking pet can move
+                # several pixels while matching its complete frame library.
+                sample(baseline[layout],label+f'-pre-drag-{attempt+1}')
+                source_region=(source[0],source[1],source[0]+800,source[1]+600)
+                deadline=time.monotonic()+8
+                rejected={}
+                grab=None
+                while time.monotonic()<deadline:
+                    r1=bounds()
+                    im=shot()
+                    r2=bounds()
+                    try:
+                        gx,gy=registered_grab(baseline[layout],im,r1,r2,source_region)
+                        move(gx,gy)
+                        current=bounds()
+                        if not contains(current,source) or current[2:]!=r2[2:] or max(abs(current[0]-r2[0]),abs(current[1]-r2[1]))>4:
+                            raise AssertionError('grab window moved before input')
+                    except AssertionError as e:
+                        reason=str(e)
+                        rejected[reason]=rejected.get(reason,0)+1
+                        time.sleep(.03)
+                        continue
+                    grab=(gx,gy)
+                    break
+                report.setdefault("grab_registration",[]).append({"layout":label,"attempt":attempt+1,"rejected":rejected,"point":grab})
+                if grab is None:
+                    raise AssertionError(f'no registered native drag start on {source}: {rejected}')
+                gx,gy=grab
                 xtest.fake_input(d,X.ButtonPress,1);d.sync()
                 try:
                     for i in range(1,13):

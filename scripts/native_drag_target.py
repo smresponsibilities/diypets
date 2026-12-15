@@ -25,3 +25,20 @@ def interior_grab(before, after, rect):
     if depth<3:
         raise AssertionError('visible sprite has no sufficiently wide drag target')
     return int(xx[i]),int(yy[i])
+
+
+def registered_grab(before, after, r1, r2, region):
+    """Find a fresh visible interior point in a tightly bracketed capture.
+
+    The separate artwork oracle still validates the sprite. This helper only
+    registers the grab, avoiding expensive artwork matching between capture
+    and input. Reject moving or off-output bounds rather than guessing.
+    """
+    l,t,r,b=region
+    for x,y,w,h in (r1,r2):
+        if not (w>0 and h>0 and l<=x and t<=y and x+w<=r and y+h<=b):
+            raise AssertionError('grab window not fully on source output')
+    if r1[2:]!=r2[2:] or max(abs(r1[0]-r2[0]),abs(r1[1]-r2[1]))>4:
+        raise AssertionError('grab window moved during capture')
+    ox,oy=interior_grab(before,after,r2)
+    return r2[0]+ox,r2[1]+oy
