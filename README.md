@@ -2,6 +2,8 @@
 
 [![smresponsibilities/diypets MCP server](https://glama.ai/mcp/servers/smresponsibilities/diypets/badges/score.svg)](https://glama.ai/mcp/servers/smresponsibilities/diypets)
 
+![DIYPets — Make your own desktop pets](brand/social-preview-v2/diypets-social-card.png)
+
 Free animated pets that walk around your desktop. Choose one of five built-in animals, keep up to eight pets on screen, or create your own sprite. You can also connect Claude Code or Cursor to make your pets react while you work.
 
 DIYPets is open source, written in Rust, and works without an AI agent.
