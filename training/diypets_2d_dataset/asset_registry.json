@@ -1,0 +1,90 @@
+{
+  "auto_discover_objaverse": true,
+  "objaverse_approved": {},
+  "rig_packs": [
+    {
+      "page": "https://opengameart.org/content/lowpoly-animated-farm-animal-pack",
+      "filename": "Farm Animals by @Quaternius.zip",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://opengameart.org/content/animated-animales-low-poly",
+      "filename": "Animal Pack Vol.2 by @Quaternius.zip",
+      "forward": "-Y"
+    },
+    {
+      "page": "https://opengameart.org/content/lowpoly-animated-monsters",
+      "filename": "Animated Monster Pack by @Quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/textured-cute-monster-pack",
+      "filename": "cute_animated_monsters_-_aug_2020.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/frilled-dino",
+      "filename": "frilled_dino_base.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/prototype-kit",
+      "filename": "kenney_prototype-kit.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/5-low-poly-animals",
+      "filename": "Animals Pack by Quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
+    },
+    {
+      "page": "https://opengameart.org/content/animated-characters-pack",
+      "filename": "ultimate_animated_character_pack_by_quaternius.zip",
+      "forward": "-Y",
+      "max_models": 80
+    }
+  ],
+  "sprite_packs": [
+    {
+      "page": "https://opengameart.org/content/pixel-cat-0",
+      "url": "https://opengameart.org/sites/default/files/cat_run.png",
+      "action": "run",
+      "cell_width": 66,
+      "cell_height": 66,
+      "trim_padding": true
+    }
+  ],
+  "notes": "Curated sprite entries require page, url, action, cell_width, cell_height, row and optional sha256; linked asset-specific CC0 evidence is rechecked.",
+  "sprite_archives": [
+    {
+      "page": "https://opengameart.org/content/animated-wild-animals",
+      "url": "https://opengameart.org/sites/default/files/All.zip"
+    },
+    {
+      "page": "https://opengameart.org/content/fox-animated",
+      "url": "https://opengameart.org/sites/default/files/Fox_0.zip",
+      "action_widths": {
+        "idle": 17,
+        "run": 19
+      },
+      "cell_height": 16
+    },
+    {
+      "page": "https://kenney.nl/assets/animal-pack-remastered",
+      "url": "https://kenney.nl/media/pages/assets/animal-pack-remastered/54a307a369-1774771709/kenney_animal-pack-remastered.zip"
+    },
+    {
+      "page": "https://kenney.nl/assets/toon-characters",
+      "url": "https://kenney.nl/media/pages/assets/toon-characters/4e8a6e4e53-1774770819/kenney_toon-characters.zip"
+    }
+  ],
+  "v2_targets": {
+    "tier_a": 1500,
+    "tier_b": 60
+  }
+}

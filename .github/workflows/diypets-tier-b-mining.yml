@@ -1,0 +1,39 @@
+name: DIYPets Tier B Mining Review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'training/diypets_2d_dataset/**'
+      - '.github/workflows/diypets-tier-b-mining.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tier-b-mining-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  mine:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/diypets-2d-dataset'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/diypets-tier-b-cache
+          key: tier-b-mining-${{ hashFiles('training/diypets_2d_dataset/tier_b_manifest.json') }}
+          restore-keys: |
+            tier-b-
+      - run: pip install -r training/diypets_2d_dataset/requirements.txt
+      - run: python training/diypets_2d_dataset/tier_b_mine.py --output mining-output --limit 420
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tier-b-mining-review
+          path: mining-output/
+          if-no-files-found: error
