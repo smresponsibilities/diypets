@@ -273,6 +273,67 @@ mod tests {
         assert_eq!(check(&aur), Some(false));
     }
 
+    // Exercise the actual HTTP boundary, not only the JSON parser.
+    fn exchange(status: &str, headers: &str, body: &str) -> Observation {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/registry", listener.local_addr().unwrap());
+        let response = format!("HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n{body}", body.len());
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                    Err(e) => panic!("fixture accept: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with("GET /registry "));
+            loop {
+                line.clear();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" { break; }
+            }
+            drop(reader);
+            // A deliberately oversized body may cause the client to close early.
+            let _ = stream.write_all(response.as_bytes());
+        });
+        let result = query(&url, InstallMethod::Cargo, V, WIN);
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn http_registry_contract() {
+        let body = json!({"name":"diypets","vers":V,"yanked":false,"cksum":"a".repeat(64)}).to_string();
+        assert_eq!(exchange("200 OK", "", &body), Observation::Listed);
+        assert_eq!(exchange("200 OK", "", &body.replace(V,"0.4.3")), Observation::NotConfirmed);
+        assert_eq!(exchange("404 Not Found", "", ""), Observation::NotConfirmed);
+        assert_eq!(exchange("429 Too Many Requests", "", ""), Observation::Unavailable);
+        assert_eq!(exchange("302 Found", "Location: https://example.invalid/\r\n", ""), Observation::Unavailable);
+        assert_eq!(exchange("200 OK", "", "not json"), Observation::Unavailable);
+        let oversized = format!("{body}\n{}", " ".repeat(MAX_BODY as usize));
+        assert_eq!(exchange("200 OK", "", &oversized), Observation::Unavailable);
+    }
+
+    #[test]
+    #[ignore = "requires public registry HTTPS"]
+    fn public_cargo_source_contract() {
+        let url = endpoint(InstallMethod::Cargo, V).unwrap();
+        let result = query(&url, InstallMethod::Cargo, V, WIN);
+        assert!(matches!(result, Observation::Listed | Observation::NotConfirmed), "public Cargo index response could not be validated");
+        let absent = query(&url, InstallMethod::Cargo, "999.0.0", WIN);
+        assert_eq!(absent, Observation::NotConfirmed);
+        println!("Verified public Cargo sparse index response: {V} {result:?}; 999.0.0 not confirmed");
+    }
+
     #[test]
     fn no_untrusted_url_and_result_scoping() {
         assert!(endpoint(InstallMethod::WinGet, "../other").is_none());

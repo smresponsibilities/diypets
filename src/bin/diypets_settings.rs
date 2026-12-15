@@ -1563,7 +1563,7 @@ impl eframe::App for MyApp {
             eprintln!("Failed to save settings: {}", e);
         }
 
-        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner}));
+        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner,"registry_status":self.updates.available().and_then(|v|self.registry_check.status(self.install_method,&v))}));
         ui.ctx().request_repaint_after(REFRESH_INTERVAL);
     }
 }

@@ -252,6 +252,21 @@ def update_reminder_flow(app, directory):
     app.click("updates:copy")
     app.wait(lambda s:clipboard()=="cargo install diypets --locked","native clipboard did not receive exact command")
     app.report["cases"][-1]["clipboard_verified"]=True
+    # Exercise the real package-source button with a deliberately unpublished
+    # release. Network outages are represented as unavailable, never listed.
+    layout_case(app,["updates:registry-check","updates:close"],960,640,"update-registry-ready")
+    assert app.wait(lambda s:s["state"]["registry_status"] is None,"unexpected prior registry result")
+    app.click("updates:registry-check")
+    terminal={"This version is not confirmed in the package source; it may lag GitHub.",
+              "Package source check unavailable. Check your package manager manually."}
+    snap=app.wait(lambda s:s["state"]["registry_status"] in terminal
+                  and "updates:registry-status" in s["widgets"],"registry check never reached honest terminal result",timeout=25)
+    assert not snap["widgets"]["updates:registry-check"]["enabled"],"registry retry throttle not active"
+    app.capture("update-registry-result")
+    app.click("updates:method:Not sure")
+    app.wait(lambda s:s["state"]["registry_status"] is None
+             and "updates:registry-check" not in s["widgets"],"registry result leaked across install methods")
+    app.capture("update-registry-origin-isolated")
     app.click("updates:close")
     app.wait(lambda s: "updates:method:Cargo" not in s["widgets"], "upgrade dialog did not close")
     app.click("updates:later")

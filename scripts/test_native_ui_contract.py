@@ -21,6 +21,11 @@ def main():
         for case in report["cases"]:
             if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
                 case.update(sha256="2"*64,release="999.1.0")
+        for case in report["cases"]:
+            if case["case"]=="update-registry-result":
+                case["state"]={"registry_status":"This version is not confirmed in the package source; it may lag GitHub."}
+            elif case["case"]=="update-registry-origin-isolated":
+                case["state"]={"registry_status":None}
         compact=next(c for c in report["cases"] if c["case"]=="update-origin-cargo-compact")
         compact.update(clipboard_verified=True,layout={"navigation":3,"width":640,"height":480,"dialog_bounds":[90,90,550,400]})
         custom=next(c for c in report["cases"] if c["case"]=="custom-export-playback")
@@ -62,6 +67,8 @@ def main():
         reject(lambda r:compact_case(r).update(clipboard_verified=False))
         reject(lambda r:compact_case(r)["layout"].update(height=900))
         reject(lambda r:compact_case(r)["layout"].update(dialog_bounds=[90,90,650,400]))
+        reject(lambda r:next(c for c in r["cases"] if c["case"]=="update-registry-result")["state"].update(registry_status="Version listed"))
+        reject(lambda r:next(c for c in r["cases"] if c["case"]=="update-registry-origin-isolated")["state"].update(registry_status="stale"))
         reject(lambda r:r.pop("updater_idle_benchmark"))
         reject(lambda r:r["updater_idle_benchmark"].update(sha256="9"*64))
         # Match the sidecar deliberately so these exercise semantic checks,
@@ -95,7 +102,7 @@ def main():
         reject(lambda r:None)
         (root/"fixture.png").write_bytes(b"not a PNG")
         reject(lambda r:None)
-        print(f"Evidence contract: {expected} required checkpoints, 40 negative controls passed")
+        print(f"Evidence contract: {expected} required checkpoints, 45 negative controls passed")
 
 if __name__=="__main__":
     main()

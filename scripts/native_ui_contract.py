@@ -14,6 +14,7 @@ REQUIRED={
    "slider-pet_size","slider-walk_speed","tab-gallery","import-pack-cancelled","clean-close",
    "update-available","update-origin-unknown","update-origin-cargo","update-origin-cargo-compact","update-snoozed",
    "update-new-version-after-snooze","update-skipped","update-manual-check","update-auto-disabled",
+   "update-registry-ready","update-registry-result","update-registry-origin-isolated",
  },
  "diypets-creator":{
    "compact-layout","normal-layout","draw-start","shortcuts-open","paint","undo","redo",
@@ -84,6 +85,12 @@ def validate(report,commit,root):
             assert layout["navigation"]==3 and abs(layout["width"]-640)<=45 and abs(layout["height"]-480)<=65,"compact upgrade dialog layout missing"
             x0,y0,x1,y1=layout["dialog_bounds"]
             assert 0<=x0<x1<=layout["width"] and 0<=y0<y1<=layout["height"],"full dialog clipped"
+        if case["case"]=="update-registry-result":
+            assert case["state"]["registry_status"] in {
+                "This version is not confirmed in the package source; it may lag GitHub.",
+                "Package source check unavailable. Check your package manager manually."},"invalid registry outcome"
+        if case["case"]=="update-registry-origin-isolated":
+            assert case["state"]["registry_status"] is None,"stale registry result across install methods"
         if case["case"] in {"update-runner-bubble","update-runner-restart-dedup"}:
             assert re.fullmatch(r"[0-9a-f]{64}",case["sha256"]),"update runner identity absent"
             assert case["release"]=="999.1.0","update runner fixture identity absent"
