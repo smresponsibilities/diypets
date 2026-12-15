@@ -8,7 +8,7 @@ DIYPets is open source, written in Rust, and works without an AI agent.
 
 Live sandbox: [shivammahajan.com/diypets](https://shivammahajan.com/diypets/) · Package: [crates.io/crates/diypets](https://crates.io/crates/diypets)
 
-![DIYPets built-in mascots](docs/og-image.png)
+![DIYPets — Make your own desktop pets](brand/social-preview-v2/diypets-social-card.png)
 
 ## Install
 
