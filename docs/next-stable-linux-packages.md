@@ -11,3 +11,5 @@ Nix is a pinned first-party flake, not an entry in nixpkgs. The Nix CI builds th
 Managed-package resource markers keep user preferences, thumbnail caches and exported pets in user-owned directories, not immutable package trees. Portable archive behavior remains unchanged.
 
 The currently published v0.4.4 remains unchanged; release candidates must receive a new stable version and pass all applicable CI before a release dispatch. No APT repository is created by a standalone DEB.
+
+Arch's Rust packaging guidelines require disabling makepkg LTO for cross-language crates such as ring when using GCC. The source candidate disables that packaging option, preserving Cargo's locked dependencies and all runtime verification. See https://wiki.archlinux.org/title/Rust_package_guidelines.

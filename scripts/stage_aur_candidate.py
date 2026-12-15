@@ -21,7 +21,8 @@ license=('MIT' 'Apache-2.0')
 depends=('gtk3' 'libayatana-appindicator' 'xdotool' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'mesa' 'libglvnd')
 makedepends=('git' 'rust' 'pkgconf')
 conflicts=('diypets-bin')
-options=('!strip' '!debug')
+# GCC LTO objects from ring cannot be linked by Rust's LLVM linker.
+options=('!strip' '!debug' '!lto')
 _commit=@COMMIT@
 source=("diypets-source::git+https://github.com/smresponsibilities/diypets.git#commit=$_commit")
 sha256sums=('SKIP')
