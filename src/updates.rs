@@ -593,6 +593,10 @@ mod tests {
     }
 
     fn exchange_for_target(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64, target: &str) -> String {
+        exchange_outcome(cache, status, headers, body, at, target, None).0
+    }
+
+    fn exchange_outcome(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64, target: &str, ci_token: Option<&str>) -> (String, RequestOutcome) {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -627,8 +631,32 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
             request
         });
-        request_release(cache, &endpoint, Some(target), at);
-        server.join().unwrap().to_ascii_lowercase()
+        let outcome = request_release_inner(cache, &endpoint, Some(target), at, ci_token);
+        (server.join().unwrap().to_ascii_lowercase(), outcome)
+    }
+
+    #[test]
+    fn http_ci_outcome_classification_and_credential_scope() {
+        let cases = [
+            ("403 Forbidden", "X-RateLimit-Remaining: 0\r\n", "", RequestOutcome::RateLimited),
+            ("403 Forbidden", "", "", RequestOutcome::Rejected),
+            ("429 Too Many Requests", "", "", RequestOutcome::RateLimited),
+            ("503 Service Unavailable", "", "", RequestOutcome::Transient),
+            ("200 OK", "", "bad metadata", RequestOutcome::Rejected),
+            ("302 Found", "Location: https://example.invalid/\r\n", "", RequestOutcome::Rejected),
+        ];
+        for (status, headers, body, expected) in cases {
+            let mut cache = Cache::default();
+            let (request, actual) = exchange_outcome(&mut cache, status, headers, body, 100, "test.zip", Some("fixture-token"));
+            assert_eq!(actual, expected);
+            assert_eq!(cache.failures, 1);
+            assert!(!request.contains("authorization:"));
+            assert!(!request.contains("fixture-token"));
+        }
+        let mut cache = Cache::default();
+        let (_, actual) = exchange_outcome(&mut cache, "200 OK", "", &fixture("1.2.3").to_string(), 100, "test.zip", None);
+        assert_eq!(actual, RequestOutcome::Verified);
+        assert_eq!(cache.failures, 0);
     }
 
     #[test]
