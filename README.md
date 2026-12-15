@@ -26,19 +26,23 @@ Native rendering and interactions vary by platform and display server. The brows
 
 ### Windows (x64)
 
-Open PowerShell or Windows Terminal and install from the Microsoft WinGet community catalog:
+Open PowerShell or Windows Terminal:
 
 ```powershell
-winget install --id smresponsibilities.diypets --exact
+winget install diypets
 ```
+
+If WinGet finds multiple matches, select the official package explicitly with `winget install --id smresponsibilities.diypets --exact --source winget`.
 
 Once installation finishes, open a new terminal and run `diypets` to start your first pet.
 
 To update later, quit the pet and close Settings and Creator, then run:
 
 ```powershell
-winget upgrade --id smresponsibilities.diypets --exact
+winget upgrade diypets
 ```
+
+If the upgrade query is ambiguous, use `winget upgrade --id smresponsibilities.diypets --exact --source winget`.
 
 Alternatively, download and review the PowerShell installer before running it:
 
@@ -80,17 +84,23 @@ scoop bucket add diypets https://github.com/smresponsibilities/diypets-bucket
 scoop install diypets
 ```
 
+Update with `scoop update diypets`. The bucket only needs to be added once.
+
 **Homebrew (Apple Silicon macOS / Linux x64)** — requires Homebrew already installed:
 
 ```bash
 brew install smresponsibilities/diypets/diypets
 ```
 
+Update with `brew upgrade smresponsibilities/diypets/diypets`. If the tap is already installed, `brew install diypets` and `brew upgrade diypets` are shorter alternatives when the formula name is unambiguous.
+
 **Cargo (build from source)** — requires Rust and platform development dependencies:
 
 ```bash
 cargo install diypets --locked
 ```
+
+Run the same command again to update to the latest published crate. Keep `--locked` for reproducible dependency resolution.
 
 Published on [crates.io](https://crates.io/crates/diypets) and the [WinGet community catalog](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets). Scoop and Homebrew use the [project's bucket](https://github.com/smresponsibilities/diypets-bucket) and [tap](https://github.com/smresponsibilities/homebrew-diypets). Package manager versions may lag behind GitHub Releases. For the complete bundled assets, prefer the checksum-verified release archive or installation scripts.
 
