@@ -1,5 +1,5 @@
 // Read-only release verification. Exact names and SHA-256; no publication here.
-import {readdirSync, readFileSync, lstatSync} from "node:fs";
+import {readdirSync, readFileSync, lstatSync, mkdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {pathToFileURL} from "node:url";
@@ -65,6 +65,32 @@ export function verifyLocalAssets(root,flat=false,tag=null){
  }
  return digests;
 }
+export function assembleVerifiedArtifacts(root,out,tag){
+ const deb=debArchive(tag);
+ const groups={
+  "verified-package-x86_64-pc-windows-msvc":[archives[0],archives[0]+".sha256"],
+  "verified-package-aarch64-apple-darwin":[archives[1],archives[1]+".sha256"],
+  "verified-package-x86_64-unknown-linux-gnu":[archives[2],archives[2]+".sha256",deb,deb+".sha256","dist"]
+ };
+ checkAssetNames(readdirSync(root),Object.keys(groups));
+ const files=[];
+ for(const [group,expected] of Object.entries(groups)){
+  const dir=join(root,group);
+  if(!lstatSync(dir).isDirectory())throw Error("Nonregular artifact directory: "+group);
+  checkAssetNames(readdirSync(dir),expected);
+  for(const name of expected){
+   if(name==="dist"){
+    if(!lstatSync(join(dir,"dist")).isDirectory())throw Error("Nonregular skill directory");
+    checkAssetNames(readdirSync(join(dir,"dist")),["diypets.skill"]);
+    files.push(["dist/diypets.skill",regularFile(join(dir,"dist","diypets.skill"))]);
+   }else files.push([name,regularFile(join(dir,name))]);
+  }
+ }
+ checkAssetNames(files.map(([name])=>name==="dist/diypets.skill"?"diypets.skill":name),releaseNames(tag));
+ mkdirSync(out);mkdirSync(join(out,"dist"));
+ for(const [name,body] of files)writeFileSync(join(out,name),body,{flag:"wx"});
+ return verifyLocalAssets(out,false,tag);
+}
 export function compareAssetSets(local,remote,tag=null){
  const required=releaseNames(tag);
  checkAssetNames(Object.keys(local),required);checkAssetNames(Object.keys(remote),required);
@@ -78,7 +104,8 @@ export async function requireUnpublishedCrate(tag,{read=(url,options)=>fetch(url
 }
 async function main(){
  const [mode,a,b,c]=process.argv.slice(2);
- if(mode==="local"){debArchive(b);verifyLocalAssets(a,false,b)}
+ if(mode==="assemble")assembleVerifiedArtifacts(a,b,c);
+ else if(mode==="local"){debArchive(b);verifyLocalAssets(a,false,b)}
  else if(mode==="compare"){debArchive(c);compareAssetSets(verifyLocalAssets(a,false,c),verifyLocalAssets(b,true,c),c)}
  else if(mode==="metadata")verifyReleaseMetadata(JSON.parse(readFileSync(a,"utf8")),b,c==="draft",true);
  else if(mode==="crate-absent")await requireUnpublishedCrate(a);

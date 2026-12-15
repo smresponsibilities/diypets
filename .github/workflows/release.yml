@@ -396,6 +396,10 @@ jobs:
           name: native-evidence-${{ matrix.target }}
           path: native-evidence/
           if-no-files-found: warn
+      - name: Exclude the checked-in skill from non-Linux artifacts
+        if: runner.os != 'Linux'
+        shell: bash
+        run: rm -f dist/diypets.skill
       - name: Preserve the exact tested release archives
         uses: actions/upload-artifact@v4
         with:
@@ -441,8 +445,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: verified-package-*
-          merge-multiple: true
-          path: verified
+          merge-multiple: false
+          path: verified-input
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -451,7 +455,7 @@ jobs:
       - name: Verify complete exact archive set and SHA-256
         env:
           TAG: ${{ inputs.draft_tag }}
-        run: node release-source/scripts/release_checks.mjs local verified "$TAG"
+        run: node release-source/scripts/release_checks.mjs assemble verified-input verified "$TAG"
       - name: Recheck release eligibility immediately before mutation
         id: final-check
         if: github.event_name == 'workflow_dispatch'
@@ -517,8 +521,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: verified-package-*
-          merge-multiple: true
-          path: verified
+          merge-multiple: false
+          path: verified-input
       - name: Compare all nine uploaded assets with this run's tested packages
         shell: bash
         env:
@@ -528,8 +532,9 @@ jobs:
           set -euo pipefail
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/publish-release.json"
           node scripts/release_checks.mjs metadata "$RUNNER_TEMP/publish-release.json" "$TAG" stable
+          node scripts/release_checks.mjs assemble verified-input verified "$TAG"
           dest="$(mktemp -d)"
-          trap 'rm -rf "$dest" verified' EXIT
+          trap 'rm -rf "$dest" verified verified-input' EXIT
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
           node scripts/release_checks.mjs compare verified "$dest" "$TAG"
       - name: Reject an already published crate version
