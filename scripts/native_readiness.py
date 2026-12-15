@@ -29,6 +29,21 @@ def stable_ready(read, timeout=12, dwell=.65, clock=time.monotonic, sleep=time.s
     raise AssertionError('native panel did not become stably ready')
 
 
+def mac_panel_chrome(root, value):
+    """Traverse dialog chrome, not hundreds of file-browser rows."""
+    from collections import deque
+    queue = deque([(root, 0)])
+    items = []
+    while queue and len(items) < 240:
+        item, depth = queue.popleft()
+        items.append(item)
+        role = value(item, "AXRole")
+        if depth < 12 and role not in {"AXTable", "AXOutline", "AXList", "AXBrowser", "AXRow", "AXCell"}:
+            queue.extend((child, depth + 1) for child in value(item, "AXChildren") or [])
+    # A truncated search cannot establish uniqueness.
+    return items if not queue else []
+
+
 def unique_mac_action(items, value, labels):
     """Resolve an enabled native button, deduplicating identical AX objects."""
     matches = []

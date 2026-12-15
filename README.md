@@ -127,6 +127,23 @@ Run `diypets` in a terminal. A pet should appear on your desktop. Open Settings 
 
 To stop the pet, choose **Quit** from the DIYPets tray/menu-bar icon where available. On Windows, the pet context menu also provides interactions. If no pet appears, follow the troubleshooting steps below.
 
+### Update reminders
+
+DIYPets checks for a newer compatible stable GitHub release after startup and daily while running. The pet and tray can announce the release; Settings provides manual checks, an automatic-check toggle, release notes, a one-day reminder and a skip-version action. Checks share a local cache; no telemetry or automatic binary replacement. Your installed package manager may lag behind GitHub: follow the original installation method above and close DIYPets before upgrading. A notification is not proof that a package-manager update is ready. Offline checks back off and never block the desktop.
+
+In the update banner, open **Upgrade options** and choose your original installation method. DIYPets never guesses package ownership or executes the command; you can copy a supported, package-scoped command. Choose the **same installation method** you originally used. Quit the pet, Settings and Creator first. Check the available package version before upgrading; a GitHub release does not establish registry availability.
+
+| Original installation | Manual upgrade |
+| --- | --- |
+| WinGet | `winget upgrade --id smresponsibilities.diypets --exact` |
+| Scoop | `scoop update diypets` |
+| Homebrew | `brew upgrade smresponsibilities/diypets/diypets` |
+| Cargo | `cargo install diypets --locked` |
+| Manual archive or installer | Review the official release and checksum; follow the original installation instructions above |
+| Other package manager or unknown origin | Check the original package source; do not mix installers |
+
+No commands are executed by the reminder. **Check package source** in Upgrade options explicitly checks whether the displayed stable version is listed by crates.io, WinGet, Scoop, Homebrew, AUR, Nix or DEB (where supported). It uses bounded read-only HTTPS metadata requests, no installed-package detection, no package-manager invocation and no automatic registry polling. A listed version does not prove installability, verified archive bytes or successful installation; check your original package manager before upgrading. Nix checks the official tagged flake plus the matching Cargo manifest; DEB checks the exact stable GitHub release for the amd64 package and its checksum metadata. These checks do not establish nixpkgs, APT repository or install availability. See [next stable Linux package acceptance](docs/next-stable-linux-packages.md).
+
 ### Troubleshooting
 
 - **Command not found:** Open a new terminal and check PATH. For a manually extracted Windows ZIP, run `.\diypets.exe` from its folder.

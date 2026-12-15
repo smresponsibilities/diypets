@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from native_readiness import stable_ready, selected_exact, unique_mac_action
+from native_readiness import stable_ready, selected_exact, unique_mac_action, mac_panel_chrome
 
 
 def active_dialog(pid,title):
@@ -62,7 +62,7 @@ def wait(predicate,description,timeout=20):
     raise AssertionError(description)
 
 
-def mac_controls(pid):
+def mac_controls(pid, chrome_only=False):
     """Read the focused native panel and its accessibility descendants."""
     import ApplicationServices as AX
     element=AX.AXUIElementCreateApplication(pid)
@@ -72,6 +72,8 @@ def mac_controls(pid):
     focused=value(element,"AXFocusedWindow")
     if focused is None:
         return AX,value,[]
+    if chrome_only:
+        return AX,value,mac_panel_chrome(focused,value)
     queue=[(focused,0)]
     controls=[]
     for _ in range(600):
@@ -96,7 +98,7 @@ def mac_panel_ready(pid,title,observed):
     observed["owned_focused_dialog"]=owned
     if not owned:
         return None
-    AX,value,items=mac_controls(pid)
+    AX,value,items=mac_controls(pid,chrome_only=True)
     cancel=unique_mac_action(items,value,{"cancel"})
     observed["control_count"]=len(items)
     observed["buttons"]=[(str(value(item,"AXTitle") or ""),bool(value(item,"AXEnabled")))

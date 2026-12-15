@@ -5,14 +5,24 @@ on:
     paths:
       - "packaging/**"
       - "scripts/update_package_manifests.py"
+      - "scripts/distribution_status.py"
+      - "scripts/test_distribution_status.py"
       - ".github/workflows/packages.yml"
   pull_request:
     paths:
+      - ".github/workflows/packages.yml"
       - "packaging/**"
       - "scripts/update_package_manifests.py"
+      - "scripts/distribution_status.py"
+      - "scripts/test_distribution_status.py"
   release:
     types: [published]
   workflow_dispatch:
+  schedule:
+    - cron: '47 4 * * *'
+
+permissions:
+  contents: read
 
 jobs:
   validate-scoop-and-homebrew:
@@ -32,3 +42,33 @@ jobs:
       - name: Validate Winget multi-file manifest
         shell: pwsh
         run: winget validate --manifest packaging/winget
+
+  distribution-status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Repeat offline regression tests
+        run: |
+          python scripts/test_distribution_status.py
+          python scripts/test_distribution_status.py
+      - name: Collect read-only live registry observations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/distribution_status.py > distribution-status.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distribution-status
+          path: distribution-status.json
+          if-no-files-found: error
+      - name: Record snapshot in durable workflow summary
+        run: |
+          echo '### Distribution status (observations, not acceptance)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat distribution-status.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

@@ -122,7 +122,7 @@ jobs:
         id: native-deps
         shell: bash
         run: |
-          python -m pip install pillow numpy pyautogui mss imageio-ffmpeg
+          python -m pip install pillow numpy pyautogui mss imageio-ffmpeg psutil==7.1.3
           if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install pywinauto==0.6.9; fi
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get install -y xvfb picom openbox x11-utils xauth python3-tk scrot ffmpeg zenity xclip wmctrl libxkbcommon-x11-0 xserver-xorg-core xserver-xorg-video-dummy x11-xserver-utils
@@ -289,6 +289,75 @@ jobs:
           picom --backend xrender --no-vsync --config /dev/null >native-evidence/xorg-picom.log 2>&1 & picom_pid=$!
           sleep 2
           python scripts/native_linux_topology.py --installed "native-installed/$ARTIFACT/diypets" --built "target/$TARGET/release/diypets" --out native-evidence --commit "$(git rev-parse HEAD)"
+      - name: Build stable DEB from the accepted Linux archive
+        if: runner.os == 'Linux'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y dpkg-dev binutils desktop-file-utils imagemagick xcompmgr python3-pil xdotool dbus-x11
+          python scripts/build_stable_deb.py --archive diypets-x86_64-unknown-linux-gnu.tar.gz --built-dir "target/$TARGET/release" --out stable-deb
+          cp stable-deb/source-evidence.json native-evidence/stable-deb-source.json
+          docker run --rm -v "$PWD/stable-deb:/packages:ro" ubuntu:24.04 bash -euc '
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /packages/*.deb
+            for n in diypets diypets-settings diypets-creator; do
+              test -x "/usr/bin/$n"
+              ldd "/usr/bin/$n" > /tmp/libs
+              if grep -q "not found" /tmp/libs; then cat /tmp/libs; exit 1; fi
+            done
+            cd /tmp
+            diypets --version; diypets --check-builtins; diypets-settings --check-builtins
+            apt-get purge -y diypets
+            for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
+          '
+      - name: Native stable DEB install, capture and purge
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y ./stable-deb/*.deb
+          trap 'sudo apt-get purge -y diypets || true' EXIT
+          for f in /usr/share/applications/diypets*.desktop; do desktop-file-validate "$f"; done
+          for tool in xdotool xwininfo xdpyinfo xvfb-run dbus-run-session openbox xcompmgr import; do command -v "$tool"; done
+          mkdir -p "$RUNNER_TEMP/deb-home"
+          HOME="$RUNNER_TEMP/deb-home" XDG_DATA_HOME="$RUNNER_TEMP/deb-home/data" bash scripts/with_ci_desktop.sh /usr/bin/python3 scripts/capture_unix_desktop.py --app diypets --bin-dir /usr/bin --out native-evidence/stable-deb
+          sudo apt-get purge -y diypets
+          trap - EXIT
+          for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
+          cp stable-deb/*.deb stable-deb/*.deb.sha256 .
+      - name: Build and test the pinned AUR source package on Arch
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          python scripts/stage_aur_candidate.py --commit "$(git rev-parse HEAD)" --out aur-out
+          docker run --rm -v "$PWD/aur-out:/out" archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed git rust gtk3 libayatana-appindicator xdotool libxcb libxkbcommon libxkbcommon-x11 mesa libglvnd
+            useradd -m builder
+            mkdir -p /home/builder/work
+            cp /out/PKGBUILD /home/builder/work/
+            chown -R builder:builder /home/builder/work
+            cd /home/builder/work
+            runuser -u builder -- makepkg --printsrcinfo > /out/.SRCINFO
+            runuser -u builder -- makepkg --verifysource
+            runuser -u builder -- makepkg --holdver --noconfirm
+            pacman -U --noconfirm ./*.pkg.tar.zst
+            for n in diypets diypets-settings diypets-creator; do
+              cmp "/usr/lib/diypets/$n" "src/diypets-source/target/release/$n"
+              ldd "/usr/lib/diypets/$n" > /out/"$n"-ldd.txt
+              if grep -q "not found" /out/"$n"-ldd.txt; then cat /out/"$n"-ldd.txt; exit 1; fi
+            done
+            runuser -u builder -- git -C src/diypets-source rev-parse HEAD > /out/built-commit.txt
+            pacman -Qi diypets > /out/package-info.txt
+            cd /tmp
+            runuser -u builder -- diypets --version
+            runuser -u builder -- diypets --check-builtins
+            runuser -u builder -- diypets-settings --check-builtins
+            pacman -Rns --noconfirm diypets
+            for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
+          '
+          test "$(cat aur-out/built-commit.txt)" = "$(git rev-parse HEAD)"
+          test -s aur-out/.SRCINFO
+          cp -r aur-out native-evidence/aur-candidate
       - name: Native acceptance summary
         if: always()
         shell: bash
@@ -331,6 +400,8 @@ jobs:
             diypets-*.zip.sha256
             diypets-*.tar.gz
             diypets-*.tar.gz.sha256
+            diypets_*.deb
+            diypets_*.deb.sha256
             dist/diypets.skill
           if-no-files-found: error
   cargo-package-dry-run:
@@ -355,7 +426,7 @@ jobs:
           test -z "$(git status --porcelain)"
           cargo publish --locked --dry-run
   publish:
-    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != ''
     needs: [build, cargo-package-dry-run]
     runs-on: ubuntu-latest
     permissions:
@@ -373,7 +444,9 @@ jobs:
           persist-credentials: false
           path: release-source
       - name: Verify complete exact archive set and SHA-256
-        run: node release-source/scripts/release_checks.mjs local verified
+        env:
+          TAG: ${{ inputs.draft_tag }}
+        run: node release-source/scripts/release_checks.mjs local verified "$TAG"
       - name: Recheck release eligibility immediately before mutation
         id: final-check
         if: github.event_name == 'workflow_dispatch'
@@ -401,21 +474,11 @@ jobs:
             verified/diypets-x86_64-pc-windows-msvc.zip verified/diypets-x86_64-pc-windows-msvc.zip.sha256 \
             verified/diypets-aarch64-apple-darwin.tar.gz verified/diypets-aarch64-apple-darwin.tar.gz.sha256 \
             verified/diypets-x86_64-unknown-linux-gnu.tar.gz verified/diypets-x86_64-unknown-linux-gnu.tar.gz.sha256 \
+            verified/"diypets_${TAG#v}-1_amd64.deb" verified/"diypets_${TAG#v}-1_amd64.deb.sha256" \
             verified/dist/diypets.skill
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
           node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
           printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload exact tested assets to a draft, never publish automatically
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: |
-            verified/diypets-*.zip
-            verified/diypets-*.zip.sha256
-            verified/diypets-*.tar.gz
-            verified/diypets-*.tar.gz.sha256
-            verified/dist/diypets.skill
 
   publish-crate:
     # This is explicitly opted in at dispatch, never triggered by ordinary pushes,
@@ -451,7 +514,7 @@ jobs:
           pattern: verified-package-*
           merge-multiple: true
           path: verified
-      - name: Compare all seven uploaded assets with this run's tested packages
+      - name: Compare all nine uploaded assets with this run's tested packages
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -463,7 +526,7 @@ jobs:
           dest="$(mktemp -d)"
           trap 'rm -rf "$dest" verified' EXIT
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
-          node scripts/release_checks.mjs compare verified "$dest"
+          node scripts/release_checks.mjs compare verified "$dest" "$TAG"
       - name: Reject an already published crate version
         env:
           TAG: ${{ inputs.draft_tag }}

@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync,rmSync,symli
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
-import {archives,names,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,requireUnpublishedCrate,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
+import {archives,names,debArchive,releaseNames,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,requireUnpublishedCrate,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
 const hash="a".repeat(64),metadata={"tagName":"v0.4.4","isDraft":true,"isPrerelease":false,"assets":[{"name":"diypets-aarch64-apple-darwin.tar.gz","size":5},{"name":"diypets-aarch64-apple-darwin.tar.gz.sha256","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip.sha256","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","size":5},{"name":"diypets.skill","size":5}]};
 const fixtures=[
 ["exact names",false,()=>checkAssetNames(names,names)],
@@ -56,6 +56,18 @@ try{
  symlinkSync(join(b,archives[0]),archive);assert.throws(()=>verifyLocalAssets(a));
  unlinkSync(archive);writeFileSync(archive,body);
  compareAssetSets(original,verifyLocalAssets(a));
+ const tag="v0.4.5",deb=debArchive(tag),debBody=Buffer.from("fixture deb");
+ assert.equal(deb,"diypets_0.4.5-1_amd64.deb");
+ assert.throws(()=>debArchive("v0.4.5-rc"));
+ assert.throws(()=>verifyLocalAssets(a,false,tag));
+ put(deb,debBody);put(deb+".sha256",createHash("sha256").update(debBody).digest("hex")+"  "+deb+"\n");
+ compareAssetSets(verifyLocalAssets(a,false,tag),verifyLocalAssets(b,true,tag),tag);
+ const newMetadata={...metadata,tagName:tag,assets:releaseNames(tag).map(name=>({name,size:5}))};
+ verifyReleaseMetadata(newMetadata,tag,true,true);
+ assert.throws(()=>verifyReleaseMetadata({...newMetadata,assets:newMetadata.assets.slice(0,-1)},tag,true,true));
+ assert.throws(()=>verifyReleaseMetadata({...newMetadata,assets:newMetadata.assets.map(x=>x.name===deb?{...x,name:debArchive("v0.4.4")}:x)},tag,true,true));
+ writeFileSync(join(b,deb),"tampered");
+ assert.throws(()=>verifyLocalAssets(b,true,tag));
 }finally{rmSync(root,{recursive:true,force:true})}
 console.log(fixtures.length+retries.length+" release decision fixtures and 7 on-disk scenarios passed");
 

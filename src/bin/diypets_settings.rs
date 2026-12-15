@@ -490,8 +490,11 @@ struct MyApp {
     last_scan: Instant,
     creator_process: Option<std::process::Child>,
     runner_process: Option<std::process::Child>,
-    update_rx: std::sync::mpsc::Receiver<String>,
-    update_available: Option<String>,
+    updates: diypets::updates::UpdateChecker,
+    update_help: bool,
+    update_copied: bool,
+    install_method: diypets::updates::InstallMethod,
+    registry_check: diypets::registry_updates::RegistryCheck,
     test_bubble_text: String,
     mcp_snippet: String,
 }
@@ -513,29 +516,6 @@ impl MyApp {
             ctx_clone.request_repaint();
         });
         let (dl_tx, dl_rx) = std::sync::mpsc::channel();
-        let (upd_tx, update_rx) = std::sync::mpsc::channel();
-        let ctx_upd = ctx.clone();
-        std::thread::spawn(move || {
-            let current = env!("CARGO_PKG_VERSION");
-            if let Ok(resp) =
-                ureq::get("https://api.github.com/repos/smresponsibilities/diypets/releases/latest")
-                    .set("User-Agent", "diypets-updater")
-                    .timeout(Duration::from_secs(4))
-                    .call()
-                && let Ok(text) = resp.into_string()
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
-                && let Some(tag) = v.get("tag_name").and_then(|t| t.as_str())
-            {
-                let latest = tag.trim_start_matches('v');
-                if !latest.is_empty() && latest != current {
-                    if let Err(e) = upd_tx.send(tag.to_string()) {
-                        diypets::logging::warn(&format!("settings: update check send failed: {e}"));
-                    }
-                    ctx_upd.request_repaint();
-                }
-            }
-        });
-
         let mcp_snippet = r#"{
   "mcpServers": {
     "diypets": {
@@ -563,8 +543,11 @@ impl MyApp {
             last_scan: Instant::now(),
             creator_process: None,
             runner_process: None,
-            update_rx,
-            update_available: None,
+            updates: diypets::updates::UpdateChecker::default(),
+            update_help: false,
+            update_copied: false,
+            install_method: diypets::updates::InstallMethod::default(),
+            registry_check: diypets::registry_updates::RegistryCheck::default(),
             test_bubble_text: "Build passed!".to_string(),
             mcp_snippet,
         }
@@ -994,9 +977,8 @@ impl eframe::App for MyApp {
             }
         }
 
-        if let Ok(tag) = self.update_rx.try_recv() {
-            self.update_available = Some(tag);
-        }
+        self.updates.tick();
+        ui.ctx().request_repaint_after(Duration::from_secs(5));
         self.scan_for_new_local_pets();
 
         for pet in &mut self.pets {
@@ -1076,7 +1058,19 @@ impl eframe::App for MyApp {
                     }
             });
 
-            if let Some(tag) = &self.update_available {
+            ui.horizontal_wrapped(|ui| {
+                let mut enabled = self.updates.enabled();
+                if ui_probe::record("updates:auto", ui.checkbox(&mut enabled, "Auto-check for updates")).changed()
+                    && !self.updates.set_enabled(enabled)
+                {
+                    self.toasts.warn("Could not save update preference");
+                }
+                if ui_probe::record("updates:check", ui.button("Check for Updates")).clicked() {
+                    self.updates.manual();
+                }
+                ui.small(self.updates.status());
+            });
+            if let Some(v) = self.updates.available() {
                 ui.add_space(4.0);
                 egui::Frame::default()
                     .fill(egui::Color32::from_rgb(28, 56, 40))
@@ -1084,23 +1078,26 @@ impl eframe::App for MyApp {
                     .corner_radius(egui::CornerRadius::same(6))
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(134, 239, 172),
-                                format!(
-                                    "Update available: {tag} (current v{})",
-                                    env!("CARGO_PKG_VERSION")
-                                ),
-                            );
-                            ui.hyperlink_to(
-                                "Download Latest",
-                                "https://github.com/smresponsibilities/diypets/releases/latest",
-                            );
-                            ui.label(
-                                egui::RichText::new("or run: cargo install diypets --force")
-                                    .size(11.0)
-                                    .color(egui::Color32::LIGHT_GRAY),
-                            );
+                            ui.colored_label(egui::Color32::from_rgb(134, 239, 172),
+                                format!("New release: v{v} (installed v{})", diypets::updates::CURRENT));
+                            if let Some(url) = diypets::updates::release_url(&v) {
+                                ui.hyperlink_to("What's new", url);
+                            }
+                            ui.hyperlink_to("Update instructions", diypets::updates::INSTRUCTIONS);
+                            if ui_probe::record("updates:later", ui.button("Later")).clicked()
+                                && !self.updates.later(&v) {
+                                self.toasts.warn("Could not save reminder");
+                            }
+                            if ui_probe::record("updates:skip", ui.button("Skip version")).clicked()
+                                && !self.updates.skip(&v) {
+                                self.toasts.warn("Could not save skipped version");
+                            }
                         });
+                        ui.small("Use your original package manager. Its version may lag behind GitHub.");
+                        if ui_probe::record("updates:options", ui.button("Upgrade options")).clicked() {
+                            self.update_help = true;
+                            self.update_copied = false;
+                        }
                     });
             }
 
@@ -1441,6 +1438,77 @@ impl eframe::App for MyApp {
             }
         });
 
+        // Expanded instructions belong in a bounded modal, not the top
+        // panel: a tall header can clip the copy control on compact displays.
+        if self.update_help {
+            if let Some(v) = self.updates.available() {
+                let viewport = ui.ctx().content_rect();
+                let size = viewport.size();
+                let id = egui::Id::new("upgrade_diypets");
+                egui::Modal::new(id)
+                    .area(egui::Modal::default_area(id).constrain_to(viewport.shrink(8.0)))
+                    .show(ui.ctx(), |ui| {
+                    ui.set_width((size.x - 80.0).clamp(280.0, 440.0));
+                    ui.heading("Upgrade DIYPets");
+                    ui.label(format!("v{} to v{v}", diypets::updates::CURRENT));
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height((size.y - 150.0).clamp(100.0, 290.0))
+                        .show(ui, |ui| {
+                            ui.label("Choose your original installation method. DIYPets does not install updates.");
+                            ui.horizontal_wrapped(|ui| {
+                                for method in diypets::updates::InstallMethod::ALL {
+                                    if method.supported() {
+                                        let key = format!("updates:method:{}", method.label());
+                                        if ui_probe::record(&key, ui.selectable_value(&mut self.install_method, method, method.label())).changed() {
+                                            self.update_copied = false;
+                                        }
+                                    }
+                                }
+                            });
+                            ui.label(self.install_method.guidance());
+                            ui.label("Close DIYPets, Settings and Creator before upgrading.");
+                            if let Some(command) = self.install_method.command() {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui_probe::record("updates:command", ui.monospace(command));
+                                    if ui_probe::record("updates:copy", ui.button("Copy command")).clicked() {
+                                        ui.ctx().copy_text(command.to_owned());
+                                        self.update_copied = true;
+                                    }
+                                });
+                                if self.update_copied {
+                                    ui.small("Copied to clipboard. No command was run.");
+                                }
+                            }
+                            self.registry_check.poll();
+                            if self.registry_check.supports(self.install_method) {
+                                if ui_probe::record("updates:registry-check", ui.add_enabled(
+                                    self.registry_check.can_start(self.install_method, &v),
+                                    egui::Button::new("Check package source"))).clicked() {
+                                    self.registry_check.start(self.install_method, &v);
+                                }
+                                if let Some(status) = self.registry_check.status(self.install_method, &v) {
+                                    ui_probe::record("updates:registry-status", ui.small(status));
+                                }
+                                if self.registry_check.busy() {
+                                    ui.ctx().request_repaint_after(Duration::from_millis(250));
+                                }
+                            }
+                        });
+                    ui.separator();
+                    if ui_probe::record("updates:close", ui.button("Done")).clicked() {
+                        self.update_help = false;
+                    }
+                    ui_probe::rect("updates:dialog-content", ui.min_rect(), true);
+                });
+                if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.update_help = false;
+                }
+            } else {
+                self.update_help = false;
+            }
+        }
+
         if open_creator {
             Self::launch_sibling(&mut self.creator_process, "diypets-creator");
         }
@@ -1495,7 +1563,7 @@ impl eframe::App for MyApp {
             eprintln!("Failed to save settings: {}", e);
         }
 
-        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner}));
+        ui_probe::finish(ui.ctx(), || serde_json::json!({"tab":format!("{:?}",self.tab),"settings":self.settings,"loading":self.loading,"search":self.search,"status":self.status_banner,"registry_status":self.updates.available().and_then(|v|self.registry_check.status(self.install_method,&v))}));
         ui.ctx().request_repaint_after(REFRESH_INTERVAL);
     }
 }

@@ -9,7 +9,7 @@ use diypets::pixel_core::{
     BayerMatrixSize, IndexedPalette, PixelGridSize, apply_bayer_dither, clean_fringe_and_specks,
     cleanup_pixel_perfect_l_doubles, quantize_to_palette, snap_to_native_grid_and_back,
 };
-use diypets::settings::{Settings, local_project_root, user_packs_dir};
+use diypets::settings::{Settings, user_packs_dir};
 use diypets::sprite_ingest::{
     IngestedSheet, SliceMode, ingest_sprite_sheet, strip_border_background,
 };
@@ -96,7 +96,7 @@ enum RigPin {
 }
 
 fn export_root_dir() -> PathBuf {
-    local_project_root()
+    diypets::settings::writable_project_root()
         .map(|r| r.join("assets"))
         .unwrap_or_else(user_packs_dir)
 }
