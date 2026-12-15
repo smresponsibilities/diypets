@@ -346,7 +346,7 @@ jobs:
               ldd "/usr/lib/diypets/$n" > /out/"$n"-ldd.txt
               if grep -q "not found" /out/"$n"-ldd.txt; then cat /out/"$n"-ldd.txt; exit 1; fi
             done
-            git -C src/diypets-source rev-parse HEAD > /out/built-commit.txt
+            runuser -u builder -- git -C src/diypets-source rev-parse HEAD > /out/built-commit.txt
             pacman -Qi diypets > /out/package-info.txt
             cd /tmp
             runuser -u builder -- diypets --version
