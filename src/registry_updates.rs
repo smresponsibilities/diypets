@@ -23,6 +23,8 @@ fn endpoint(method: InstallMethod, target: &str) -> Option<String> {
         InstallMethod::Scoop => "https://raw.githubusercontent.com/smresponsibilities/diypets-bucket/main/bucket/diypets.json".into(),
         InstallMethod::Homebrew => "https://raw.githubusercontent.com/smresponsibilities/homebrew-tap/main/Formula/diypets.rb".into(),
         InstallMethod::Aur => "https://aur.archlinux.org/rpc/v5/info/diypets-bin".into(),
+        InstallMethod::Nix => format!("https://raw.githubusercontent.com/smresponsibilities/diypets/v{target}/flake.nix"),
+        InstallMethod::Deb => format!("https://api.github.com/repos/smresponsibilities/diypets/releases/tags/v{target}"),
         _ => return None,
     };
     Some(url)
@@ -107,6 +109,46 @@ fn parse(method: InstallMethod, body: &[u8], target: &str, asset: &str) -> Optio
             if count != 1 { return None; }
             v == target
         }
+        InstallMethod::Nix => {
+            if asset != "diypets-x86_64-unknown-linux-gnu.tar.gz" { return None; }
+            // Inspect the official tagged flake only. Do not interpret Nix,
+            // execute it, or imply that nixpkgs or a user's profile is current.
+            if one_field(text, "            pname = ")? != "\"diypets\";"
+                || !text.lines().any(|l| l.trim() == "systems = [ \"x86_64-linux\" \"aarch64-darwin\" \"x86_64-darwin\" ];") {
+                return None;
+            }
+            let field = one_field(text, "            version = ")?;
+            if field == "(builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;" {
+                // The caller must also verify the exact tag's Cargo manifest.
+                true
+            } else {
+                let v = quoted(field.strip_suffix(';')?)?;
+                version(v)?;
+                v == target
+            }
+        }
+        InstallMethod::Deb => {
+            if asset != "diypets-x86_64-unknown-linux-gnu.tar.gz" { return None; }
+            let row: Value = serde_json::from_slice(body).ok()?;
+            if row["tag_name"].as_str()? != format!("v{target}")
+                || row["html_url"].as_str()? != format!("https://github.com/smresponsibilities/diypets/releases/tag/v{target}")
+                || row["draft"].as_bool()? || row["prerelease"].as_bool()? { return None; }
+            let name = format!("diypets_{target}-1_amd64.deb");
+            let checksum = format!("{name}.sha256");
+            let assets = row["assets"].as_array()?;
+            let mut present = 0;
+            for expected in [&name, &checksum] {
+                let mut matches = assets.iter().filter(|a| a["name"].as_str() == Some(expected.as_str()));
+                if let Some(a) = matches.next() {
+                    if matches.next().is_some() || a["browser_download_url"].as_str()? != asset_url(target, expected)
+                        || a["state"].as_str()? != "uploaded"
+                        || a["size"].as_u64()? == 0
+                        || !digest(a["digest"].as_str()?.strip_prefix("sha256:")?) { return None; }
+                    present += 1;
+                }
+            }
+            present == 2
+        }
         InstallMethod::Aur => {
             let row: Value = serde_json::from_slice(body).ok()?;
             if row["version"].as_u64()? != 5 || row["type"].as_str()? != "multiinfo" { return None; }
@@ -128,6 +170,13 @@ fn parse(method: InstallMethod, body: &[u8], target: &str, asset: &str) -> Optio
     Some(result)
 }
 
+fn cargo_manifest_matches(body: &[u8], target: &str) -> bool {
+    let Ok(text) = std::str::from_utf8(body) else { return false; };
+    let Ok(value) = toml::from_str::<toml::Value>(text) else { return false; };
+    value.get("package").and_then(|p| p.get("name")).and_then(toml::Value::as_str) == Some("diypets")
+        && value.get("package").and_then(|p| p.get("version")).and_then(toml::Value::as_str) == Some(target)
+}
+
 fn query(url: &str, method: InstallMethod, target: &str, asset: &str) -> Observation {
     let agent = ureq::AgentBuilder::new().redirects(0)
         .timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(5)).build();
@@ -137,6 +186,20 @@ fn query(url: &str, method: InstallMethod, target: &str, asset: &str) -> Observa
             if response.into_reader().take(MAX_BODY + 1).read_to_end(&mut body).is_err()
                 || body.len() as u64 > MAX_BODY { return Observation::Unavailable; }
             match parse(method, &body, target, asset) {
+                Some(true) if method == InstallMethod::Nix => {
+                    let manifest = format!("https://raw.githubusercontent.com/smresponsibilities/diypets/v{target}/Cargo.toml");
+                    match agent.get(&manifest).set("User-Agent", "diypets-package-source-check").call() {
+                        Ok(response) if response.status() == 200 => {
+                            let mut bytes = Vec::new();
+                            if response.into_reader().take(MAX_BODY + 1).read_to_end(&mut bytes).is_ok()
+                                && bytes.len() as u64 <= MAX_BODY && cargo_manifest_matches(&bytes, target) {
+                                Observation::Listed
+                            } else { Observation::Unavailable }
+                        }
+                        Err(ureq::Error::Status(404, _)) => Observation::NotConfirmed,
+                        _ => Observation::Unavailable,
+                    }
+                }
                 Some(true) => Observation::Listed,
                 Some(false) => Observation::NotConfirmed,
                 None => Observation::Unavailable,
@@ -205,6 +268,8 @@ impl RegistryCheck {
             return Some("Checking package source...");
         }
         self.result(method, target).map(|(_, _, _, result)| match result {
+            Observation::Listed if method == InstallMethod::Nix => "Official tagged flake and Cargo version found. Build and profile availability not verified.",
+            Observation::Listed if method == InstallMethod::Deb => "Official release DEB and checksum metadata found. APT availability and installability not verified.",
             Observation::Listed => "Version listed in source metadata. Installability not verified.",
             Observation::NotConfirmed => "This version is not confirmed in the package source; it may lag GitHub.",
             Observation::Unavailable => "Package source check unavailable. Check your package manager manually.",
@@ -335,9 +400,46 @@ mod tests {
     }
 
     #[test]
+    fn official_nix_and_deb_sources() {
+        let linux = "diypets-x86_64-unknown-linux-gnu.tar.gz";
+        let flake = "      systems = [ \"x86_64-linux\" \"aarch64-darwin\" \"x86_64-darwin\" ];\n            pname = \"diypets\";\n            version = \"0.4.4\";\n";
+        assert_eq!(parse(InstallMethod::Nix, flake.as_bytes(), V, linux), Some(true));
+        assert_eq!(parse(InstallMethod::Nix, flake.as_bytes(), "0.4.5", linux), Some(false));
+        let derived = flake.replace("\"0.4.4\";", "(builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;");
+        assert_eq!(parse(InstallMethod::Nix, derived.as_bytes(), V, linux), Some(true));
+        assert_eq!(parse(InstallMethod::Nix, flake.replace("pname = \"diypets\"", "pname = \"other\"").as_bytes(), V, linux), None);
+        assert_eq!(parse(InstallMethod::Nix, flake.as_bytes(), V, WIN), None);
+        assert!(cargo_manifest_matches(b"[package]\nname=\"diypets\"\nversion=\"0.4.4\"\n", V));
+        assert!(!cargo_manifest_matches(b"[package]\nname=\"other\"\nversion=\"0.4.4\"\n", V));
+        assert!(!cargo_manifest_matches(b"[package]\nname=\"diypets\"\nversion=\"0.4.3\"\n", V));
+        let name = format!("diypets_{V}-1_amd64.deb");
+        let checksum = format!("{name}.sha256");
+        let mut release = json!({"tag_name":format!("v{V}"),"html_url":format!("https://github.com/smresponsibilities/diypets/releases/tag/v{V}"),"draft":false,"prerelease":false,"assets":[]});
+        let check = |v: &Value| parse(InstallMethod::Deb,v.to_string().as_bytes(),V,linux);
+        assert_eq!(check(&release),Some(false));
+        for a in [&name, &checksum] {
+            release["assets"].as_array_mut().unwrap().push(json!({"name":a,"browser_download_url":asset_url(V,a),"state":"uploaded","size":1,"digest":format!("sha256:{}", "a".repeat(64))}));
+        }
+        assert_eq!(check(&release),Some(true));
+        let mut bad = release.clone();
+        bad["assets"][0]["browser_download_url"] = json!("https://example.invalid/deb");
+        assert_eq!(check(&bad),None);
+        bad = release.clone();
+        bad["assets"][0]["digest"] = json!("invalid");
+        assert_eq!(check(&bad),None);
+        bad = release.clone();
+        bad["prerelease"] = json!(true);
+        assert_eq!(check(&bad),None);
+        let duplicate = release["assets"][0].clone();
+        release["assets"].as_array_mut().unwrap().push(duplicate);
+        assert_eq!(check(&release),None);
+    }
+
+    #[test]
     fn no_untrusted_url_and_result_scoping() {
         assert!(endpoint(InstallMethod::WinGet, "../other").is_none());
-        assert!(endpoint(InstallMethod::Nix, V).is_none());
+        assert!(endpoint(InstallMethod::Nix, V).unwrap().ends_with("/v0.4.4/flake.nix"));
+        assert!(endpoint(InstallMethod::Deb, "../other").is_none());
         let mut state = RegistryCheck::default();
         let (tx, rx) = mpsc::channel();
         state.pending = Some((InstallMethod::Cargo, V.into(), rx));

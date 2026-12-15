@@ -17,7 +17,7 @@
         in {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "diypets";
-            version = "0.4.1";
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
             src = ./.;
             cargoLock.lockFile = ./Cargo.lock;
             nativeBuildInputs = pkgs.lib.optionals isLinux [ pkgs.pkg-config ];

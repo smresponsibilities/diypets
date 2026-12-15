@@ -74,8 +74,8 @@ impl InstallMethod {
         match self {
             Self::Unknown => "Identify your original installer before upgrading. Do not mix installation methods.",
             Self::Aur => "Check the installed AUR package and use its original helper or reviewed PKGBUILD. Availability is not verified.",
-            Self::Nix => "Inspect your profile or declarative configuration and update the original package input. Availability is not verified.",
-            Self::Deb => "Check the original APT repository or DEB provider and its available version. Availability is not verified.",
+            Self::Nix => "Check the official tagged flake, then inspect your profile or declarative configuration. Nixpkgs and build availability are not verified.",
+            Self::Deb => "Check for an official release DEB, then confirm your original APT repository or DEB provider. APT availability is not verified.",
             Self::Archive => "Use the matching official release archive or original installer. Verify the published checksum first.",
             _ => "Check your package manager's available version before running this command; its release may lag behind GitHub.",
         }
