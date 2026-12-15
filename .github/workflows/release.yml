@@ -85,7 +85,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: diypets-x86_64-pc-windows-msvc
-          - os: macos-15
+          # macos-15 failed runner allocation three times; standard CI on
+          # macos-26-arm64 succeeded. Keep the exact Apple Silicon target.
+          - os: macos-26
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
           - os: ubuntu-24.04
@@ -106,6 +108,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify native Apple Silicon runner identity
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustc -vV
       - name: Build release binaries
         run: cargo build --locked --release --target ${{ matrix.target }}
       - name: Package Windows zip + SHA256
