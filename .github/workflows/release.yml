@@ -295,7 +295,7 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          sudo apt-get install -y dpkg-dev binutils desktop-file-utils imagemagick xcompmgr python3-pil
+          sudo apt-get install -y dpkg-dev binutils desktop-file-utils imagemagick xcompmgr python3-pil xdotool dbus-x11
           python scripts/build_stable_deb.py --archive diypets-x86_64-unknown-linux-gnu.tar.gz --built-dir "target/$TARGET/release" --out stable-deb
           cp stable-deb/source-evidence.json native-evidence/stable-deb-source.json
           docker run --rm -v "$PWD/stable-deb:/packages:ro" ubuntu:24.04 bash -euc '
@@ -318,6 +318,7 @@ jobs:
           sudo apt-get install -y ./stable-deb/*.deb
           trap 'sudo apt-get purge -y diypets || true' EXIT
           for f in /usr/share/applications/diypets*.desktop; do desktop-file-validate "$f"; done
+          for tool in xdotool xwininfo xdpyinfo xvfb-run dbus-run-session openbox xcompmgr import; do command -v "$tool"; done
           mkdir -p "$RUNNER_TEMP/deb-home"
           HOME="$RUNNER_TEMP/deb-home" XDG_DATA_HOME="$RUNNER_TEMP/deb-home/data" bash scripts/with_ci_desktop.sh /usr/bin/python3 scripts/capture_unix_desktop.py --app diypets --bin-dir /usr/bin --out native-evidence/stable-deb
           sudo apt-get purge -y diypets
