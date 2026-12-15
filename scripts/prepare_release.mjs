@@ -85,7 +85,7 @@ export function checkTarget(ref,sha,current,tagRef,releases,tag,existing=false,r
 
 async function main(){
   const { GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GITHUB_API_URL: api, GH_TOKEN: token, DRAFT_TAG: tag, GITHUB_OUTPUT: output, RUNNER_TEMP: tmp }=process.env;
-  if(event!=="workflow_dispatch"||repo!=="smresponsibilities/diypets"||!api||!token||!output||!tmp)throw Error("Not an authorized repository dispatch");
+  if(event!=="workflow_dispatch"||repo!=="smresponsibilities/diypets"||process.env.GITHUB_ACTOR!=="smresponsibilities"||!api||!token||!output||!tmp)throw Error("Not an authorized owner repository dispatch");
   const notes=checkVersion(tag,readFileSync("Cargo.toml","utf8"),readFileSync("Cargo.lock","utf8"),readFileSync("CHANGELOG.md","utf8"));
   async function get(path,allowMissing=false){
     const r=await readWithRetry(()=>fetch(api+"/repos/"+repo+path,{headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},signal:AbortSignal.timeout(20000)}),{sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))});

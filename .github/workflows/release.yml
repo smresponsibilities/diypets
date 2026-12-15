@@ -564,6 +564,10 @@ jobs:
             verified/dist/diypets.skill
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
           node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
+          dest="$(mktemp -d)"
+          trap 'rm -rf "$dest"' EXIT
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
+          node release-source/scripts/release_checks.mjs compare verified "$dest" "$TAG"
           printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
   publish-crate:
@@ -638,6 +642,8 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           set -euo pipefail
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
           draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
           if [[ "$draft" == true ]]; then
