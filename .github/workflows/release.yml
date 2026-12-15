@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      recover_draft:
+        description: "Optional explicit failed-draft recovery: exact draft ID:old tag commit SHA"
+        required: false
+        default: ""
+        type: string
   # One-shot, explicit expensive acceptance. A label left on a PR does
   # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
@@ -37,7 +42,7 @@ concurrency:
 
 jobs:
   release-preflight:
-    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all)
+    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all || inputs.submit_winget || inputs.recover_draft != '')
     runs-on: ubuntu-latest
     timeout-minutes: 100
     permissions:
@@ -53,9 +58,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
           WAIT_FOR_CI: "true"
+          RECOVER_DRAFT: ${{ inputs.recover_draft }}
+          PUBLISH_ALL: ${{ inputs.publish_all }}
+          SUBMIT_WINGET: ${{ inputs.submit_winget }}
         run: node scripts/prepare_release.mjs
       - name: Confirm crate version is not published before native builds
-        if: inputs.publish_all
+        if: inputs.publish_all || inputs.recover_draft != ''
         env:
           TAG: ${{ inputs.draft_tag }}
         run: node scripts/release_checks.mjs crate-absent "$TAG"
@@ -434,9 +442,29 @@ jobs:
           set -euo pipefail
           test -z "$(git status --porcelain)"
           cargo publish --locked --dry-run
+  verify-package-assembly:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: false
+          path: verified-input
+      - name: Assemble actual three-platform artifacts without collisions
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -c 'import tomllib; print("v"+tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          node scripts/release_checks.mjs assemble verified-input verified "$TAG"
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != ''
-    needs: [build, cargo-package-dry-run]
+    needs: [build, cargo-package-dry-run, verify-package-assembly]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -463,7 +491,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
+          RECOVER_DRAFT: ${{ inputs.recover_draft }}
         run: node scripts/prepare_release.mjs
+      - name: Recover only the explicitly identified unpublished draft after fresh acceptance
+        if: inputs.recover_draft != ''
+        working-directory: release-source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+          RECOVERY_ID: ${{ steps.final-check.outputs.recovery_id }}
+          RECOVERY_SHA: ${{ steps.final-check.outputs.recovery_sha }}
+        run: |
+          set -euo pipefail
+          node scripts/release_checks.mjs crate-absent "$TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          [[ "$RECOVERY_ID" =~ ^[1-9][0-9]*$ && "$RECOVERY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$RECOVERY_SHA"
+          # Update only the exact stale tag, with a server-enforced expected SHA.
+          # Do not force a tag that changed since the owner approved recovery.
+          gh auth setup-git
+          git push --force-with-lease="refs/tags/$TAG:$RECOVERY_SHA" origin "$GITHUB_SHA:refs/tags/$TAG"
+          # Recheck the same unpublished draft immediately before removal.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
       - name: Create exact tag and draft from verified archives
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -471,11 +524,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.draft_tag }}
           NEEDS_TAG: ${{ steps.final-check.outputs.needs_tag }}
+          RECOVERY_ID: ${{ steps.final-check.outputs.recovery_id }}
         run: |
           set -euo pipefail
-          if [[ "$NEEDS_TAG" == true ]]; then
+          if [[ "$NEEDS_TAG" == true && -z "$RECOVERY_ID" ]]; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
-          elif [[ "$NEEDS_TAG" != false ]]; then
+          elif [[ "$NEEDS_TAG" != false && -z "$RECOVERY_ID" ]]; then
             echo "Missing tag decision" >&2; exit 1
           fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"

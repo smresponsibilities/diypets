@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkVersion, checkRun, checkJobs, checkTarget, waitForCI } from "./prepare_release.mjs";
+import { checkVersion, checkRun, checkJobs, checkTarget, waitForCI, recoveryIdentity } from "./prepare_release.mjs";
 const sampleSha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",tag="v0.4.4",sampleRun={"id":22,"run_number":3,"run_attempt":1,"head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_branch":"main","event":"push","status":"completed","conclusion":"success"},jobs=[{"name":"Native harness preflight (no GUI)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Format & Clippy","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Security Audit","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Docker headless MCP smoke","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Build & Test (windows-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Installer checks (windows-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Build & Test (ubuntu-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Installer checks (ubuntu-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Build & Test (macos-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1},{"name":"Installer checks (macos-latest)","status":"completed","conclusion":"success","run_id":22,"run_attempt":1}],sampleManifest="[package]\nname = \"diypets\"\nversion = \"0.4.4\"\n[dependencies]\n",sampleLock="[[package]]\nname = \"diypets\"\nversion = \"0.4.4\"\n[[package]]\nname = \"abc\"\nversion = \"1.0.0\"\n",sampleChanges="# Changelog\n\n## [0.4.4] - 2026-12-10\n\nFix\n\n## [0.4.3]\nOld\n",target={"object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}};
 const fixtures=[
 ["matching version",false,()=>checkVersion(tag,sampleManifest,sampleLock,sampleChanges)==="Fix\n"],
@@ -41,3 +41,13 @@ const targetCases=[["draft existing",[{"tag_name":"v0.4.4","prerelease":false,"d
 for(const [n,rels,t,existing,fail] of targetCases){let threw=false;try{checkTarget("refs/heads/main",sha,target,t,rels,tag,existing)}catch{threw=true}assert.equal(threw,fail,n)}
 console.log(cases.length+targetCases.length+" sequential release fixtures passed");
 }
+
+const oldSha="b".repeat(40),oldTag={object:{type:"commit",sha:oldSha}},recovery=recoveryIdentity("483793080:"+oldSha),oldDraft={id:483793080,tag_name:tag,draft:true,prerelease:false};
+assert.equal(checkTarget("refs/heads/main",sampleSha,target,oldTag,[oldDraft],tag,false,recovery),false);
+assert.equal(checkTarget("refs/heads/main",sampleSha,target,target,[oldDraft],tag,false,recovery),false);
+for(const [ref,releases] of [[oldTag,[{...oldDraft,draft:false}]],[oldTag,[{...oldDraft,id:123}]],[oldTag,[{...oldDraft,prerelease:true}]],[oldTag,[oldDraft,oldDraft]],[null,[oldDraft]],[{object:{type:"commit",sha:"c".repeat(40)}},[oldDraft]]]){
+ assert.throws(()=>checkTarget("refs/heads/main",sampleSha,target,ref,releases,tag,false,recovery));
+}
+for(const raw of ["123","123:main","0:"+oldSha,"1:"+oldSha+";echo x"])assert.throws(()=>recoveryIdentity(raw));
+assert.throws(()=>checkTarget("refs/heads/main",sampleSha,target,oldTag,[oldDraft],tag,true,recovery));
+console.log("13 explicit draft recovery identity and refusal checks passed");

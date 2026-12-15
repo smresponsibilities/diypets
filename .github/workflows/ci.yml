@@ -95,6 +95,8 @@ jobs:
           DIYPETS_RELEASE_FIXTURE="$PWD/published-release.json" cargo test --locked --lib updates::tests::published_release_contract -- --ignored --nocapture
       - name: Exercise direct public HTTPS release discovery
         if: runner.os == 'Linux'
+        env:
+          DIYPETS_CI_READ_TOKEN: ${{ github.token }}
         run: |
           cargo test --locked --lib updates::tests::public_https_release_contract -- --ignored --nocapture
           cargo test --locked --lib registry_updates::tests::public_cargo_source_contract -- --ignored --nocapture

@@ -52,9 +52,30 @@ export function checkJobs(jobs,run){
   for(const name of required){const m=jobs.filter(j=>j.name===name);if(m.length!==1||m[0].status!=="completed"||m[0].conclusion!=="success"||m[0].run_id!==run.id||m[0].run_attempt!==run.run_attempt)throw Error("Missing or unsuccessful exact-attempt job: "+name);}
 }
 
-export function checkTarget(ref,sha,current,tagRef,releases,tag,existing=false){
+export function recoveryIdentity(raw){
+  if(!raw)return null;
+  const m=/^([1-9]\d{0,14}):([0-9a-f]{40})$/.exec(raw);
+  if(!m)throw Error("Recovery requires exact draft ID:old tag commit SHA");
+  return {id:Number(m[1]),sha:m[2]};
+}
+
+export function checkRecovery(recovery,tagRef,releases,tag,sha){
+  if(!recovery)return;
+  const matches=releases.filter(r=>r.tag_name===tag);
+  if(matches.length!==1||matches[0].id!==recovery.id||matches[0].draft!==true||matches[0].prerelease!==false)
+    throw Error("Recovery requires the explicitly identified unpublished stable draft");
+  if(!tagRef||tagRef.object?.type!=="commit"||![recovery.sha,sha].includes(tagRef.object.sha))
+    throw Error("Recovery tag differs from the approved old commit or current main");
+}
+
+export function checkTarget(ref,sha,current,tagRef,releases,tag,existing=false,recovery=null){
   if(ref!=="refs/heads/main"||!/^[0-9a-f]{40}$/.test(sha)||current?.object?.type!=="commit"||current.object.sha!==sha)throw Error("Release requires the current main commit");
   const matches=releases.filter(r=>r.tag_name===tag);
+  if(recovery){
+    if(existing)throw Error("Recovery and existing-publication modes are mutually exclusive");
+    checkRecovery(recovery,tagRef,releases,tag,sha);
+    return false;
+  }
   if(existing){
     if(matches.length!==1||matches[0].prerelease!==false||!tagRef)throw Error("Expected one existing stable release and exact tag");
   }else if(matches.length)throw Error("Release already exists (including drafts); inspect it instead of overwriting");
@@ -80,22 +101,24 @@ async function main(){
     }throw Error("Pagination limit reached");
   }
   const existing=process.env.ALLOW_EXISTING_RELEASE==="true";
+  const recovery=recoveryIdentity(process.env.RECOVER_DRAFT||"");
+  if(process.env.SUBMIT_WINGET==="true"&&process.env.PUBLISH_ALL!=="true")throw Error("WinGet submission requires publish_all");
   const waitMs=process.env.WAIT_FOR_CI==="true"?90*60*1000:0;
   if(existing&&waitMs)throw Error("Publication cannot wait on a new CI run");
   const assertCurrent=async()=>{const current=await get("/git/ref/heads/main");if(ref!=="refs/heads/main"||current?.object?.type!=="commit"||current.object.sha!==sha)throw Error("Main advanced or selected branch is not main; restart on current main");return current;};
   const readRuns=()=>pages("/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha="+sha,"workflow_runs");
   await assertCurrent();
   const initialTag=await get("/git/ref/tags/"+encodeURIComponent(tag),true);
-  checkTarget(ref,sha,await assertCurrent(),initialTag,await pages("/releases"),tag,existing);
+  checkTarget(ref,sha,await assertCurrent(),initialTag,await pages("/releases"),tag,existing,recovery);
   const run=waitMs?await waitForCI({readRuns,assertCurrent,sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms)),clock:Date.now,sha,waitMs}):checkRun(await readRuns(),sha);
-  const needsTag=checkTarget(ref,sha,await assertCurrent(),await get("/git/ref/tags/"+encodeURIComponent(tag),true),await pages("/releases"),tag,existing);
+  const needsTag=checkTarget(ref,sha,await assertCurrent(),await get("/git/ref/tags/"+encodeURIComponent(tag),true),await pages("/releases"),tag,existing,recovery);
   const jobs=await pages("/actions/runs/"+run.id+"/attempts/"+run.run_attempt+"/jobs","jobs");
   checkJobs(jobs,run);
   const currentRun=checkRun(await readRuns(),sha);
   if(currentRun.id!==run.id||currentRun.run_attempt!==run.run_attempt)throw Error("CI attempt changed during verification");
   await assertCurrent();
   writeFileSync(join(tmp,"diypets-release-notes.md"),notes);
-  appendFileSync(output,"needs_tag="+needsTag+"\n");
+  appendFileSync(output,"needs_tag="+needsTag+"\nrecovery_id="+(recovery?.id??"")+"\nrecovery_sha="+(recovery?.sha??"")+"\n");
   console.log("Exact main CI verified: "+run.id+" attempt "+run.run_attempt+"; "+tag+"; commit "+sha);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1});
