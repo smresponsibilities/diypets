@@ -355,7 +355,7 @@ jobs:
           test -z "$(git status --porcelain)"
           cargo publish --locked --dry-run
   publish:
-    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != '')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != ''
     needs: [build, cargo-package-dry-run]
     runs-on: ubuntu-latest
     permissions:
@@ -405,17 +405,6 @@ jobs:
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
           node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
           printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload exact tested assets to a draft, never publish automatically
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          files: |
-            verified/diypets-*.zip
-            verified/diypets-*.zip.sha256
-            verified/diypets-*.tar.gz
-            verified/diypets-*.tar.gz.sha256
-            verified/dist/diypets.skill
 
   publish-crate:
     # This is explicitly opted in at dispatch, never triggered by ordinary pushes,
