@@ -801,7 +801,7 @@ impl SpeechBubbleOverlay {
         let layered = {
             prevent_focus_stealing(&window, true);
             let _ = window.set_cursor_hittest(false);
-            LayeredSurface::new(w, h)
+            Some(LayeredSurface::new(w, h)?)
         };
 
         #[cfg(not(windows))]
@@ -1074,6 +1074,9 @@ struct DeskpetApp {
     next_frame: Instant,
     last_settings_poll: u64,
     tray: Option<TrayIcon>,
+    update_checker: diypets::updates::UpdateChecker,
+    update_item: Option<MenuItem>,
+    update_label: Option<String>,
     settings_process: Option<std::process::Child>,
     creator_process: Option<std::process::Child>,
     #[allow(dead_code)]
@@ -1573,7 +1576,7 @@ impl DeskpetApp {
                             .set_state(DeskpetStateId::Custom("sleep".to_string()));
                     }
                 }
-                "settings" => {
+                "settings" | "updates" => {
                     Self::spawn_sibling(&mut self.settings_process, "diypets-settings");
                 }
                 "creator" => {
@@ -2021,6 +2024,8 @@ impl ApplicationHandler for DeskpetApp {
             let sleep = MenuItem::with_id("sleep", "Sleep All", true, None);
             let creator = MenuItem::with_id("creator", "DIYPets Studio", true, None);
             let settings = MenuItem::with_id("settings", "Application Settings", true, None);
+            let updates = MenuItem::with_id("updates", "Check for Updates (Settings)", true, None);
+            self.update_item = Some(updates.clone());
             let topmost =
                 CheckMenuItem::with_id("topmost", "Always on Top", true, self.is_topmost, None);
             let autostart_item = CheckMenuItem::with_id(
@@ -2044,6 +2049,7 @@ impl ApplicationHandler for DeskpetApp {
             let _ = menu.append(&PredefinedMenuItem::separator());
             let _ = menu.append(&creator);
             let _ = menu.append(&settings);
+            let _ = menu.append(&updates);
             let _ = menu.append(&topmost);
             let _ = menu.append(&autostart_item);
             let _ = menu.append(&PredefinedMenuItem::separator());
@@ -2113,6 +2119,22 @@ impl ApplicationHandler for DeskpetApp {
             self.process_tray_events(event_loop, now_ms);
             self.reload_settings_if_changed(event_loop, now_ms);
             self.check_fullscreen_auto_hide(event_loop, now_ms);
+            if self.update_checker.tick() {
+                let available = self.update_checker.available();
+                if available != self.update_label {
+                    if let Some(item) = &self.update_item {
+                        item.set_text(available.as_ref().map_or_else(|| "Check for Updates (Settings)".to_owned(), |v| format!("Update available: v{v}")));
+                    }
+                    self.update_label = available;
+                }
+                if self.last_visible && !self.quiet_mode && !self.fullscreen_hidden && self.bubble.is_none()
+                    && let Some(v) = self.update_label.as_deref()
+                {
+                    self.bubble = self.update_checker.deliver_notice(v, || {
+                        SpeechBubbleOverlay::create(event_loop, &format!("Update v{v}! Open Settings"), now_ms + 8000)
+                    });
+                }
+            }
             if !self.last_visible {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_frame));
                 return;
@@ -3140,6 +3162,9 @@ fn main() {
         next_frame: Instant::now(),
         last_settings_poll: 0,
         tray: None,
+        update_checker: diypets::updates::UpdateChecker::default(),
+        update_item: None,
+        update_label: None,
         settings_process: None,
         creator_process: None,
         agent_tx,

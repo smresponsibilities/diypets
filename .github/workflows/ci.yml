@@ -79,6 +79,20 @@ jobs:
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
       - name: Run unit, roster & stress tests
         run: cargo test --locked --all-targets
+      - name: Repeat updater regressions on native target
+        run: cargo test --locked --lib updates::tests
+      - name: Verify live published release metadata with production parser
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET repos/smresponsibilities/diypets/releases/latest > published-release.json
+          DIYPETS_RELEASE_FIXTURE="$PWD/published-release.json" cargo test --locked --lib updates::tests::published_release_contract -- --ignored --nocapture
+      - name: Exercise direct public HTTPS release discovery
+        if: runner.os == 'Linux'
+        run: cargo test --locked --lib updates::tests::public_https_release_contract -- --ignored --nocapture
 
   audit:
     name: Security Audit
@@ -184,33 +198,84 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
-      - name: Build both revisions with their committed lockfiles
+      - name: Build both revisions with isolated targets and committed lockfiles
         shell: bash
         run: |
           set -euo pipefail
-          export CARGO_TARGET_DIR="$PWD/size-target"
-          cargo build --manifest-path baseline/Cargo.toml --locked --release --bins
-          mkdir -p size-baseline
-          for bin in diypets diypets-settings diypets-creator; do
-            suffix=""
-            if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
-            cp "$CARGO_TARGET_DIR/release/$bin$suffix" "size-baseline/$bin$suffix"
-          done
-          cargo build --manifest-path candidate/Cargo.toml --locked --release --bins
+          git -C baseline rev-parse HEAD
+          git -C candidate rev-parse HEAD
+          # Separate targets prevent Cargo from reusing another checkout's crate.
+          cargo build --manifest-path baseline/Cargo.toml --target-dir "$PWD/size-baseline-target" --locked --release --bins
+          cargo build --manifest-path candidate/Cargo.toml --target-dir "$PWD/size-candidate-target" --locked --release --bins
           python - <<'PY'
+          import hashlib
+          import json
           import os
+          import subprocess
           from pathlib import Path
           suffix = ".exe" if os.environ["RUNNER_OS"] == "Windows" else ""
+          def revision(path):
+              return subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
+          def info(path):
+              with path.open("rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              return {"bytes": path.stat().st_size, "sha256": digest}
+          data = {"baseline": revision("baseline"), "candidate": revision("candidate"), "binaries": {}}
+          assert data["baseline"] != data["candidate"], "comparison must use distinct revisions"
           rows = ["| Binary | Before (bytes) | After (bytes) | Delta (bytes) |", "| --- | ---: | ---: | ---: |"]
           for name in ("diypets", "diypets-settings", "diypets-creator"):
-              before = (Path("size-baseline") / (name + suffix)).stat().st_size
-              after = (Path("size-target/release") / (name + suffix)).stat().st_size
-              rows.append(f"| {name} | {before} | {after} | {after-before:+} |")
+              before = info(Path("size-baseline-target/release") / (name + suffix))
+              after = info(Path("size-candidate-target/release") / (name + suffix))
+              data["binaries"][name] = {"before": before, "after": after}
+              rows.append(f"| {name} | {before['bytes']} | {after['bytes']} | {after['bytes']-before['bytes']:+} |")
+          base_module = Path("baseline/src/updates.rs")
+          new_module = Path("candidate/src/updates.rs")
+          if new_module.is_file() and (not base_module.is_file() or base_module.read_bytes() != new_module.read_bytes()):
+              for name in ("diypets", "diypets-settings"):
+                  assert data["binaries"][name]["before"]["sha256"] != data["binaries"][name]["after"]["sha256"], f"{name}: unchanged binary despite updater changes"
+          Path("size-comparison.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
           report = "\n".join(rows)
           print(report)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
               f.write(report + "\n")
           PY
+      - name: Measure paired idle CPU and RSS on a composited Linux desktop
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb picom openbox x11-utils xauth libxkbcommon-x11-0
+          python -m pip install python-xlib
+          python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
+          export DISPLAY=:95 XDG_SESSION_TYPE=x11
+          export XAUTHORITY="$(mktemp)"
+          xauth -f "$XAUTHORITY" add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(python -c 'import secrets; print(secrets.token_hex(16))')"
+          mkdir -p idle-evidence
+          Xvfb "$DISPLAY" -auth "$XAUTHORITY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >idle-evidence/xvfb.log 2>&1 &
+          xvfb_pid=$!
+          trap 'kill ${picom_pid:-} ${wm_pid:-} "$xvfb_pid" 2>/dev/null || true; rm -f "$XAUTHORITY"' EXIT
+          for i in {1..30}; do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 1; done
+          xdpyinfo >/dev/null
+          openbox >idle-evidence/openbox.log 2>&1 & wm_pid=$!
+          sleep 1
+          picom --backend xrender --no-vsync --config /dev/null >idle-evidence/picom.log 2>&1 & picom_pid=$!
+          sleep 2
+          kill -0 "$picom_pid"
+          python candidate/scripts/benchmark_idle_linux.py --baseline baseline --candidate candidate --baseline-exe size-baseline-target/release/diypets --candidate-exe size-candidate-target/release/diypets --out idle-evidence
+      - name: Upload Linux idle evidence
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: idle-comparison-linux
+          path: idle-evidence/
+          if-no-files-found: warn
+      - name: Upload independent size evidence
+        if: always() && hashFiles('size-comparison.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: size-comparison-${{ matrix.os }}
+          path: size-comparison.json
+          if-no-files-found: error
 
   prerelease-lockfile:
     name: Verify targeted pre-release lockfile resolution
