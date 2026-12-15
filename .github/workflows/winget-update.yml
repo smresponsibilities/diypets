@@ -15,6 +15,19 @@ on:
         description: Submit validated manifests to Microsoft
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      version:
+        description: Exact published stable version
+        required: true
+        type: string
+      submit:
+        description: Explicitly approved package submission
+        required: true
+        type: boolean
+    secrets:
+      WINGET_CREATE_GITHUB_TOKEN:
+        required: false
   pull_request:
     paths:
       - '.github/workflows/winget-update.yml'

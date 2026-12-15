@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      submit_winget:
+        description: Submit WinGet PR after GitHub and crates.io publication (opt-in)
+        required: false
+        default: false
+        type: boolean
   # One-shot, explicit expensive acceptance. A label left on a PR does
   # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
@@ -568,3 +573,15 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           printf 'Published GitHub release: https://github.com/%s/releases/tag/%s\nPublished crate: https://crates.io/crates/diypets/%s\n' "$GITHUB_REPOSITORY" "$TAG" "${TAG#v}" >> "$GITHUB_STEP_SUMMARY"
+
+  distribute-winget:
+    # Reuse the fully validated workflow. Do not rely on a release event from
+    # GITHUB_TOKEN, which may be suppressed by GitHub Actions.
+    needs: publish-crate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_all && inputs.submit_winget
+    uses: ./.github/workflows/winget-update.yml
+    with:
+      version: ${{ inputs.draft_tag }}
+      submit: true
+    secrets:
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}

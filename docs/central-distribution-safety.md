@@ -7,3 +7,7 @@ The read-only dashboard runs in the existing package workflow and records an eig
 The legacy tag release upload route is removed because an upload action may otherwise mutate an existing release. Scheduled WinGet submission is removed to meet per-update approval. Explicit dispatch is the owner approval mechanism in this patch; branch protection and GitHub environment required reviewers are repository settings outside this patch. Do not merge before review.
 
 The integrated release candidate also observes the official tagged Nix flake and exact DEB/checksum release metadata, without treating either as proof of installability. See `docs/next-stable-linux-packages.md`.
+
+## Single-dispatch WinGet handoff
+
+The optional submit_winget release input explicitly authorizes the reusable WinGet workflow after publish-crate succeeds. It does not bypass WINGET_AUTO_SUBMIT, the submission token, package validation, native installation tests, or duplicate protection. A manual WinGet dispatch remains available to retry a published release. A GitHub release created by GITHUB_TOKEN may not trigger independent release-event workflows, so the explicit dependency is necessary. Scoop and Homebrew live in separate repositories and currently have no verified automated submission workflow; AUR upload needs authorized maintainer credentials, Nix upstream submission and APT hosting are separate from the published tagged flake and DEB asset. Do not treat those channels as submitted merely because release assets exist.
