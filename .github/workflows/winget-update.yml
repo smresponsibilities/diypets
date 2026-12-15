@@ -15,6 +15,19 @@ on:
         description: Submit validated manifests to Microsoft
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      version:
+        description: Exact published stable version
+        required: true
+        type: string
+      submit:
+        description: Explicitly approved package submission
+        required: true
+        type: boolean
+    secrets:
+      WINGET_CREATE_GITHUB_TOKEN:
+        required: false
   pull_request:
     paths:
       - '.github/workflows/winget-update.yml'
@@ -50,6 +63,15 @@ jobs:
         with:
           ref: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && github.sha || 'main' }}
           persist-credentials: false
+      - name: Reject unconfigured explicit submission
+        if: github.event_name == 'workflow_dispatch' && inputs.submit
+        shell: pwsh
+        env:
+          WINGET_OPT_IN: ${{ vars.WINGET_AUTO_SUBMIT }}
+          WINGET_TOKEN_PRESENT: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN != '' }}
+        run: |
+          if ($env:WINGET_OPT_IN -ne 'true') { throw 'Set WINGET_AUTO_SUBMIT=true' }
+          if ($env:WINGET_TOKEN_PRESENT -ne 'true') { throw 'Configure WINGET_CREATE_GITHUB_TOKEN' }
       - name: Record exact automation revision
         id: source
         shell: pwsh

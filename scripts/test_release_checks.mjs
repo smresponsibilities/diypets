@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,unlinkSync,rmSync,symli
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
-import {archives,names,debArchive,releaseNames,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,requireUnpublishedCrate,verifyLocalAssets,compareAssetSets} from "./release_checks.mjs";
+import {archives,names,debArchive,releaseNames,checkAssetNames,parseChecksum,checkDigest,verifyReleaseMetadata,readWithRetry,verifyCrateAbsence,requireUnpublishedCrate,verifyLocalAssets,compareAssetSets,assembleVerifiedArtifacts} from "./release_checks.mjs";
 const hash="a".repeat(64),metadata={"tagName":"v0.4.4","isDraft":true,"isPrerelease":false,"assets":[{"name":"diypets-aarch64-apple-darwin.tar.gz","size":5},{"name":"diypets-aarch64-apple-darwin.tar.gz.sha256","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip","size":5},{"name":"diypets-x86_64-pc-windows-msvc.zip.sha256","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz","size":5},{"name":"diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","size":5},{"name":"diypets.skill","size":5}]};
 const fixtures=[
 ["exact names",false,()=>checkAssetNames(names,names)],
@@ -66,6 +66,22 @@ try{
  verifyReleaseMetadata(newMetadata,tag,true,true);
  assert.throws(()=>verifyReleaseMetadata({...newMetadata,assets:newMetadata.assets.slice(0,-1)},tag,true,true));
  assert.throws(()=>verifyReleaseMetadata({...newMetadata,assets:newMetadata.assets.map(x=>x.name===deb?{...x,name:debArchive("v0.4.4")}:x)},tag,true,true));
+ const staged=join(root,"staged");mkdirSync(staged);
+ const groupNames=["verified-package-x86_64-pc-windows-msvc","verified-package-aarch64-apple-darwin","verified-package-x86_64-unknown-linux-gnu"];
+ for(const [i,group] of groupNames.entries()){
+  const dir=join(staged,group);mkdirSync(dir);
+  for(const name of [archives[i],archives[i]+".sha256",...(i===2?[deb,deb+".sha256"]:[])])writeFileSync(join(dir,name),readFileSync(join(a,name)));
+  if(i===2){mkdirSync(join(dir,"dist"));writeFileSync(join(dir,"dist","diypets.skill"),readFileSync(join(a,"dist","diypets.skill")))}
+ }
+ compareAssetSets(verifyLocalAssets(a,false,tag),assembleVerifiedArtifacts(staged,join(root,"assembled"),tag),tag);
+ const duplicate=join(staged,groupNames[0],"dist");mkdirSync(duplicate);writeFileSync(join(duplicate,"diypets.skill"),"stale skill");
+ assert.throws(()=>assembleVerifiedArtifacts(staged,join(root,"duplicate"),tag));rmSync(duplicate,{recursive:true});
+ const missing=join(staged,groupNames[2],"dist","diypets.skill");unlinkSync(missing);
+ assert.throws(()=>assembleVerifiedArtifacts(staged,join(root,"missing"),tag));writeFileSync(missing,"fixture skill");
+ assert.throws(()=>assembleVerifiedArtifacts(staged,join(root,"assembled"),tag));
+ writeFileSync(join(staged,groupNames[1],archives[0]),"cross-platform duplicate");
+ assert.throws(()=>assembleVerifiedArtifacts(staged,join(root,"wrong-owner"),tag));
+ console.log("Platform artifact assembly: exact set, duplicate skill, missing skill, existing output and wrong producer passed");
  writeFileSync(join(b,deb),"tampered");
  assert.throws(()=>verifyLocalAssets(b,true,tag));
 }finally{rmSync(root,{recursive:true,force:true})}

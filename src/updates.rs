@@ -295,7 +295,19 @@ fn refresh(dir: &Path, manual: bool) {
 }
 
 // Only production refresh supplies API; tests use a loopback HTTP server.
-fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64) {
+#[derive(Debug, PartialEq, Eq)]
+enum RequestOutcome {
+    Verified,
+    RateLimited,
+    Transient,
+    Rejected,
+}
+
+fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64) -> RequestOutcome {
+    request_release_inner(cache, endpoint, target, at, None)
+}
+
+fn request_release_inner(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: u64, ci_token: Option<&str>) -> RequestOutcome {
     cache.attempted = at;
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
@@ -304,6 +316,11 @@ fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: 
         .build();
     let mut request = agent.get(endpoint).set("User-Agent", "diypets-update-check")
         .set("Accept", "application/vnd.github+json");
+    // Only the ignored CI integration test supplies a token, never the app.
+    // The exact host/path guard plus zero redirects prevents credential forwarding.
+    if let Some(token) = ci_token.filter(|_| endpoint == API) {
+        request = request.set("Authorization", &format!("Bearer {token}"));
+    }
     let mut conditional = false;
     if cache.latest.as_deref().and_then(version).is_some()
         && let Some(etag) = cache.etag.as_deref().filter(|v| !v.is_empty() && v.len() <= 256 && v.is_ascii() && !v.chars().any(char::is_control))
@@ -316,6 +333,7 @@ fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: 
             cache.checked = at;
             cache.next_check = at.saturating_add(DAY);
             cache.failures = 0;
+            RequestOutcome::Verified
         }
         Ok(resp) if resp.status() == 200 => {
             let etag = resp.header("ETag").filter(|v| v.len() <= 256).map(str::to_owned);
@@ -328,22 +346,37 @@ fn request_release(cache: &mut Cache, endpoint: &str, target: Option<&str>, at: 
                     cache.checked = at;
                     cache.next_check = at.saturating_add(DAY);
                     cache.failures = 0;
+                    RequestOutcome::Verified
                 } else {
                     cache.etag = None;
                     backoff(cache, at, 0);
+                    RequestOutcome::Rejected
                 }
             } else {
                 cache.etag = None;
                 backoff(cache, at, 0);
+                RequestOutcome::Rejected
             }
         }
         Err(ureq::Error::Status(304, _)) if conditional => {
             cache.checked = at;
             cache.next_check = at.saturating_add(DAY);
             cache.failures = 0;
+            RequestOutcome::Verified
         }
-        Err(ureq::Error::Status(403 | 429, resp)) => backoff(cache, at, retry_at(&resp, at)),
-        _ => backoff(cache, at, 0),
+        Err(ureq::Error::Status(code @ (403 | 429), resp)) => {
+            let limited = code == 429 || resp.header("X-RateLimit-Remaining") == Some("0") || resp.header("Retry-After").is_some();
+            backoff(cache, at, retry_at(&resp, at));
+            if limited { RequestOutcome::RateLimited } else { RequestOutcome::Rejected }
+        }
+        Err(ureq::Error::Status(500 | 502 | 503 | 504, _)) | Err(ureq::Error::Transport(_)) => {
+            backoff(cache, at, 0);
+            RequestOutcome::Transient
+        }
+        _ => {
+            backoff(cache, at, 0);
+            RequestOutcome::Rejected
+        },
     }
 }
 
@@ -560,6 +593,10 @@ mod tests {
     }
 
     fn exchange_for_target(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64, target: &str) -> String {
+        exchange_outcome(cache, status, headers, body, at, target, None).0
+    }
+
+    fn exchange_outcome(cache: &mut Cache, status: &str, headers: &str, body: &str, at: u64, target: &str, ci_token: Option<&str>) -> (String, RequestOutcome) {
         use std::io::{BufRead, BufReader, Write};
         use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -594,8 +631,32 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
             request
         });
-        request_release(cache, &endpoint, Some(target), at);
-        server.join().unwrap().to_ascii_lowercase()
+        let outcome = request_release_inner(cache, &endpoint, Some(target), at, ci_token);
+        (server.join().unwrap().to_ascii_lowercase(), outcome)
+    }
+
+    #[test]
+    fn http_ci_outcome_classification_and_credential_scope() {
+        let cases = [
+            ("403 Forbidden", "X-RateLimit-Remaining: 0\r\n", "", RequestOutcome::RateLimited),
+            ("403 Forbidden", "", "", RequestOutcome::Rejected),
+            ("429 Too Many Requests", "", "", RequestOutcome::RateLimited),
+            ("503 Service Unavailable", "", "", RequestOutcome::Transient),
+            ("200 OK", "", "bad metadata", RequestOutcome::Rejected),
+            ("302 Found", "Location: https://example.invalid/\r\n", "", RequestOutcome::Rejected),
+        ];
+        for (status, headers, body, expected) in cases {
+            let mut cache = Cache::default();
+            let (request, actual) = exchange_outcome(&mut cache, status, headers, body, 100, "test.zip", Some("fixture-token"));
+            assert_eq!(actual, expected);
+            assert_eq!(cache.failures, 1);
+            assert!(!request.contains("authorization:"));
+            assert!(!request.contains("fixture-token"));
+        }
+        let mut cache = Cache::default();
+        let (_, actual) = exchange_outcome(&mut cache, "200 OK", "", &fixture("1.2.3").to_string(), 100, "test.zip", None);
+        assert_eq!(actual, RequestOutcome::Verified);
+        assert_eq!(cache.failures, 0);
     }
 
     #[test]
@@ -757,8 +818,21 @@ mod tests {
         let target = archive().expect("CI must use a supported release target");
         let at = now();
         let mut cache = Cache::default();
-        request_release(&mut cache, API, Some(target), at);
-        assert_eq!(cache.failures, 0, "public release request failed; check connectivity and rate limits");
+        let mut outcome = request_release(&mut cache, API, Some(target), at);
+        // Never hide rejected metadata or unexpected HTTP responses. Allow one
+        // bounded transport retry and, only on an explicit shared-IP quota
+        // response, verify the same endpoint/parser with the CI read-only token.
+        if outcome == RequestOutcome::Transient {
+            std::thread::sleep(Duration::from_secs(2));
+            outcome = request_release(&mut cache, API, Some(target), at);
+        }
+        if outcome == RequestOutcome::RateLimited {
+            let token = std::env::var("DIYPETS_CI_READ_TOKEN").expect("public API rate limited; CI read token required");
+            println!("Unauthenticated GitHub quota exhausted; verifying same production parser over authenticated HTTPS");
+            outcome = request_release_inner(&mut cache, API, Some(target), at, Some(&token));
+        }
+        assert_eq!(outcome, RequestOutcome::Verified, "live release request must be verified");
+        assert_eq!(cache.failures, 0);
         assert_eq!(cache.checked, at);
         assert!(cache.latest.as_deref().and_then(version).is_some());
         assert_eq!(cache.next_check, at + DAY);
