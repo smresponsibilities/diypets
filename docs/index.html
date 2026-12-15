@@ -407,12 +407,13 @@
 
   /* Subtle Floor Hairline at Bottom of Viewport (Zero floating black bar covering content!) */
   .floor-line {
-    position: fixed; left: 0; right: 0; bottom: 0; height: 3px;
+    position: fixed; left: 0; top: 0; height: 3px;
+    margin-bottom: env(safe-area-inset-bottom, 0px);
     background: linear-gradient(90deg, transparent, var(--time-accent), transparent);
     opacity: 0.65; pointer-events: none; z-index: 9990;
   }
   #pet-stage {
-    position: fixed; left: 0; top: 0; width: 100vw; height: 100vh;
+    position: fixed; left: 0; top: 0; width: 100%; height: 100%;
     pointer-events: none; z-index: 9999;
   }
   .toast-bar {
@@ -793,9 +794,45 @@ let lastMX = 0, lastMY = 0;
 
 const canvas = document.getElementById("pet-stage");
 const ctx = canvas.getContext("2d");
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+const floorLine = document.querySelector(".floor-line");
+const visualViewport = window.visualViewport;
+const overlayMode = URL_PARAMS.get("overlay") === "1";
+function resize() {
+  const vp = overlayMode ? null : visualViewport;
+  const left = vp?.offsetLeft ?? 0;
+  const top = vp?.offsetTop ?? 0;
+  const safeBottom = overlayMode ? 0 : (parseFloat(getComputedStyle(floorLine).marginBottom) || 0);
+  const width = Math.max(1, Math.floor(vp?.width ?? window.innerWidth));
+  const height = Math.max(1, Math.floor((vp?.height ?? window.innerHeight) - safeBottom));
+  const oldFloor = canvas.height - 3 - petSize;
+  const newFloor = Math.max(0, height - 3 - petSize);
+
+  // CSS pixels, backing buffer and floor share exactly the same viewport.
+  Object.assign(canvas.style, { left: left + "px", top: top + "px", width: width + "px", height: height + "px" });
+  Object.assign(floorLine.style, { left: left + "px", top: (top + Math.max(0, height - 3)) + "px", width: width + "px" });
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    for (const p of pets) {
+      if (!p.airborne && !p.climbing && Math.abs(p.y - oldFloor) < 2) p.y = newFloor;
+      p.x = Math.max(0, Math.min(Math.max(0, width - petSize), p.x));
+      p.y = Math.max(0, Math.min(newFloor, p.y));
+    }
+    if (ball) {
+      ball.x = Math.max(11, Math.min(width - 11, ball.x));
+      ball.y = Math.max(11, Math.min(height - 14, ball.y));
+    }
+  }
+}
 window.addEventListener("resize", resize);
+visualViewport?.addEventListener("resize", resize);
+visualViewport?.addEventListener("scroll", resize);
 resize();
+
+function stagePoint(e) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
 
 let toastTimer = null;
 function showToast(msg) {
@@ -829,10 +866,11 @@ function hopPet(idx) {
 
 function addPet(id, px = null) {
   if (pets.length >= 8) return;
-  const floorY = canvas.height - 3 - petSize;
-  const x = px !== null ? px : Math.max(24, Math.min(canvas.width - petSize - 24, 90 + ((pets.length * 165) % Math.max(260, canvas.width - 200))));
+  const floorY = Math.max(0, canvas.height - 3 - petSize);
+  const candidateX = px !== null ? px : 90 + ((pets.length * 165) % Math.max(260, canvas.width - 200));
+  const x = Math.max(0, Math.min(Math.max(0, canvas.width - petSize), candidateX));
   pets.push({
-    id, x, y: floorY - 75 - (pets.length % 3) * 24,
+    id, x, y: Math.max(0, floorY - 75 - (pets.length % 3) * 24),
     vx: (pets.length % 2 === 0 ? 1 : -1) * (petSpeed * 22),
     vy: 0, dir: pets.length % 2 === 0 ? 1 : -1,
     frame: 1 + (pets.length % 4), frameT: 0,
@@ -903,10 +941,12 @@ function toggleClimb() {
 function getCardLedges() {
   if (!climbCards) return [];
   const out = [];
+  const stage = canvas.getBoundingClientRect();
   document.querySelectorAll(".printed-project, .dex-panel, .install-box").forEach(el => {
     const r = el.getBoundingClientRect();
-    if (r.top > 56 && r.top < canvas.height - 64 && r.width > 160) {
-      out.push({ left: r.left + 10, right: r.right - 10, top: r.top, bottom: r.bottom });
+    const top = r.top - stage.top;
+    if (top > 56 && top < canvas.height - 64 && r.width > 160) {
+      out.push({ left: r.left - stage.left + 10, right: r.right - stage.left - 10, top, bottom: r.bottom - stage.top });
     }
   });
   return out;
@@ -937,20 +977,23 @@ function hitPet(mx, my) {
 }
 
 window.addEventListener("mousemove", e => {
-  mouseX = e.clientX;
+  const { x, y } = stagePoint(e);
+  mouseX = x;
   if (dragPet) {
-    dragPet.vx = (e.clientX - lastMX) * 22;
-    dragPet.vy = (e.clientY - lastMY) * 22;
-    dragPet.x = Math.max(0, Math.min(canvas.width - petSize, e.clientX - petSize * 0.5));
-    dragPet.y = Math.max(48, Math.min(canvas.height - 3 - petSize, e.clientY - petSize * 0.4));
+    dragPet.vx = (x - lastMX) * 22;
+    dragPet.vy = (y - lastMY) * 22;
+    dragPet.x = Math.max(0, Math.min(canvas.width - petSize, x - petSize * 0.5));
+    dragPet.y = Math.max(0, Math.min(canvas.height - 3 - petSize, y - petSize * 0.4));
     document.body.style.cursor = "grabbing";
   } else {
-    document.body.style.cursor = hitPet(e.clientX, e.clientY) ? "grab" : "";
+    document.body.style.cursor = hitPet(x, y) ? "grab" : "";
   }
-  lastMX = e.clientX; lastMY = e.clientY;
+  lastMX = x; lastMY = y;
 });
 window.addEventListener("mousedown", e => {
-  const hit = hitPet(e.clientX, e.clientY);
+  const { x, y } = stagePoint(e);
+  const hit = hitPet(x, y);
+  lastMX = x; lastMY = y;
   if (hit) { dragPet = hit; hit.airborne = true; document.body.style.cursor = "grabbing"; e.preventDefault(); }
 });
 window.addEventListener("mouseup", () => {
@@ -1024,7 +1067,7 @@ function loop(now) {
   ctx.imageSmoothingEnabled = false;
 
   const floorLineY = canvas.height - 3;
-  const floorY = floorLineY - petSize;
+  const floorY = Math.max(0, floorLineY - petSize);
 
   if (ball) {
     if (now > ball.until) {
