@@ -48,7 +48,7 @@ export function checkRun(runs,sha){
 }
 
 export function checkJobs(jobs,run){
-  const required=["Native harness preflight (no GUI)","Format & Clippy","Security Audit","Docker headless MCP smoke",...["windows-latest","ubuntu-latest","macos-latest"].flatMap(os=>["Build & Test ("+os+")","Installer checks ("+os+")"])];
+  const required=["Native harness preflight (no GUI)","Format & Clippy","Security Audit","Docker headless MCP smoke","Windows package audit regression (no GUI)",...["windows-latest","ubuntu-latest","macos-latest"].flatMap(os=>["Build & Test ("+os+")","Installer checks ("+os+")"])];
   for(const name of required){const m=jobs.filter(j=>j.name===name);if(m.length!==1||m[0].status!=="completed"||m[0].conclusion!=="success"||m[0].run_id!==run.id||m[0].run_attempt!==run.run_attempt)throw Error("Missing or unsuccessful exact-attempt job: "+name);}
 }
 
