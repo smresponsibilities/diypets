@@ -210,12 +210,12 @@ def collect(fetch=get):
         return {"version": v, "approval": "tap_formula", "downloads": None, "asset_integrity": integrity}
 
     def aur():
-        obj = fetch("https://aur.archlinux.org/rpc/v5/info/diypets-bin")
+        obj = fetch("https://aur.archlinux.org/rpc/v5/info/diypets")
         rows = obj["results"]
         if not rows:
             return {"version": None, "approval": "not_listed", "downloads": None}
         row, = rows
-        if row["Name"] != "diypets-bin":
+        if row["Name"] != "diypets":
             raise ValueError("wrong AUR package")
         v = row["Version"]
         match = re.fullmatch(r"(\d+\.\d+\.\d+)-\d+(?:\.\d+)?", v)
@@ -228,7 +228,7 @@ def collect(fetch=get):
         ("winget", "https://github.com/microsoft/winget-pkgs/tree/master/" + wingpath, winget),
         ("scoop", "https://github.com/smresponsibilities/diypets-bucket", scoop),
         ("homebrew", "https://github.com/smresponsibilities/homebrew-tap", brew),
-        ("aur", "https://aur.archlinux.org/packages/diypets-bin", aur),
+        ("aur", "https://aur.archlinux.org/packages/diypets", aur),
     ]:
         rows[name] = channel(source, read, target)
     rows["scoop"]["submission"] = pr(fetch, "smresponsibilities/diypets-bucket", 1)

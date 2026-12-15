@@ -325,33 +325,37 @@ jobs:
           trap - EXIT
           for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
           cp stable-deb/*.deb stable-deb/*.deb.sha256 .
-      - name: Stage and test AUR package against the exact accepted archive
+      - name: Build and test the pinned AUR source package on Arch
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          python scripts/stage_aur_candidate.py --archive diypets-x86_64-unknown-linux-gnu.tar.gz --out aur-out
-          docker run --rm -v "$PWD/aur-out:/out" -v "$PWD/diypets-x86_64-unknown-linux-gnu.tar.gz:/archive.tar.gz:ro" archlinux:base-devel bash -euc '
-            pacman -Syu --noconfirm --needed gtk3 libayatana-appindicator xdotool libxcb libxkbcommon libxkbcommon-x11 mesa libglvnd
+          python scripts/stage_aur_candidate.py --commit "$(git rev-parse HEAD)" --out aur-out
+          docker run --rm -v "$PWD/aur-out:/out" archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed git rust gtk3 libayatana-appindicator xdotool libxcb libxkbcommon libxkbcommon-x11 mesa libglvnd
             useradd -m builder
             mkdir -p /home/builder/work
             cp /out/PKGBUILD /home/builder/work/
-            cp /archive.tar.gz /home/builder/work/diypets-x86_64-unknown-linux-gnu.tar.gz
             chown -R builder:builder /home/builder/work
             cd /home/builder/work
             runuser -u builder -- makepkg --printsrcinfo > /out/.SRCINFO
             runuser -u builder -- makepkg --verifysource
-            runuser -u builder -- makepkg --noconfirm
+            runuser -u builder -- makepkg --holdver --noconfirm
             pacman -U --noconfirm ./*.pkg.tar.zst
             for n in diypets diypets-settings diypets-creator; do
-              cmp "/usr/lib/diypets/$n" "src/diypets-x86_64-unknown-linux-gnu/$n"
+              cmp "/usr/lib/diypets/$n" "src/diypets-source/target/release/$n"
+              ldd "/usr/lib/diypets/$n" > /out/"$n"-ldd.txt
+              if grep -q "not found" /out/"$n"-ldd.txt; then cat /out/"$n"-ldd.txt; exit 1; fi
             done
+            git -C src/diypets-source rev-parse HEAD > /out/built-commit.txt
+            pacman -Qi diypets > /out/package-info.txt
             cd /tmp
             runuser -u builder -- diypets --version
             runuser -u builder -- diypets --check-builtins
             runuser -u builder -- diypets-settings --check-builtins
-            pacman -Rns --noconfirm diypets-bin
+            pacman -Rns --noconfirm diypets
             for n in diypets diypets-settings diypets-creator; do test ! -e "/usr/bin/$n"; done
           '
+          test "$(cat aur-out/built-commit.txt)" = "$(git rev-parse HEAD)"
           test -s aur-out/.SRCINFO
           cp -r aur-out native-evidence/aur-candidate
       - name: Native acceptance summary

@@ -4,7 +4,7 @@ The native Linux release job now builds an Ubuntu 24.04 amd64 DEB from the exact
 
 Only successful jobs retain the exact DEB and named SHA-256 sidecar alongside the seven historical release assets. Draft creation is dispatch-only on main; the release gate now requires all nine exact assets and their digests. Existing releases are never modified by this candidate.
 
-The same Linux job stages an AUR PKGBUILD from the verified archive hash. A real Arch Linux container generates .SRCINFO as an unprivileged builder, checks the source, builds, installs, compares executable bytes, verifies builtins and uninstalls. The staged PKGBUILD/.SRCINFO is evidence, not an AUR publication. Before submission, ensure the **published** release has that exact version and digest, review the AUR submission rules, and use authorized maintainer credentials.
+The same Linux job stages an AUR source PKGBUILD pinned to the exact Git commit. Arch ships libxdo.so.4, whereas the Ubuntu binary links libxdo.so.3; reusing that binary is invalid. A real Arch Linux container generates .SRCINFO as an unprivileged builder, fetches locked dependencies, builds offline with Cargo --frozen, installs, compares executable bytes, checks runtime libraries and builtins, and uninstalls. The staged package is named diypets (source), not diypets-bin. The old unpublished binary template is not a supported distribution route. Before AUR submission, regenerate from the approved stable release commit and review the package with authorized maintainer credentials.
 
 Nix is a pinned first-party flake, not an entry in nixpkgs. The Nix CI builds the x86_64-linux output and validates its version and builtins. Nixpkgs submission and other Nix platforms are not certified.
 

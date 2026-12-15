@@ -22,7 +22,7 @@ fn endpoint(method: InstallMethod, target: &str) -> Option<String> {
         InstallMethod::WinGet => format!("https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/s/smresponsibilities/diypets/{target}/smresponsibilities.diypets.installer.yaml"),
         InstallMethod::Scoop => "https://raw.githubusercontent.com/smresponsibilities/diypets-bucket/main/bucket/diypets.json".into(),
         InstallMethod::Homebrew => "https://raw.githubusercontent.com/smresponsibilities/homebrew-tap/main/Formula/diypets.rb".into(),
-        InstallMethod::Aur => "https://aur.archlinux.org/rpc/v5/info/diypets-bin".into(),
+        InstallMethod::Aur => "https://aur.archlinux.org/rpc/v5/info/diypets".into(),
         InstallMethod::Nix => format!("https://raw.githubusercontent.com/smresponsibilities/diypets/v{target}/flake.nix"),
         InstallMethod::Deb => format!("https://api.github.com/repos/smresponsibilities/diypets/releases/tags/v{target}"),
         _ => return None,
@@ -156,7 +156,7 @@ fn parse(method: InstallMethod, body: &[u8], target: &str, asset: &str) -> Optio
             if row["resultcount"].as_u64()? != results.len() as u64 { return None; }
             match results.as_slice() {
                 [] => false,
-                [item] if item["Name"].as_str()? == "diypets-bin" => {
+                [item] if item["Name"].as_str()? == "diypets" => {
                     let (v, rel) = item["Version"].as_str()?.rsplit_once('-')?;
                     version(v)?;
                     if rel.is_empty() || !rel.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) { return None; }
@@ -326,7 +326,7 @@ mod tests {
         assert_eq!(parse(InstallMethod::Homebrew, formula.as_bytes(), V, MAC), Some(true));
         assert_eq!(parse(InstallMethod::Homebrew, formula.as_bytes(), "0.4.5", MAC), Some(false));
         assert_eq!(parse(InstallMethod::Homebrew, formula.replace("class Diypets", "class Other").as_bytes(), V, MAC), None);
-        let mut aur = json!({"version":5,"type":"multiinfo","resultcount":1,"results":[{"Name":"diypets-bin","Version":"0.4.4-1"}]});
+        let mut aur = json!({"version":5,"type":"multiinfo","resultcount":1,"results":[{"Name":"diypets","Version":"0.4.4-1"}]});
         let check = |v: &Value| parse(InstallMethod::Aur, v.to_string().as_bytes(), V, MAC);
         assert_eq!(check(&aur), Some(true));
         aur["results"][0]["Version"] = json!("0.4.3-1");
