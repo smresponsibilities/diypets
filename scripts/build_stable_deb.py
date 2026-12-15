@@ -104,7 +104,7 @@ def build(archive, built, manifest, out):
             desktop.write_text(f"[Desktop Entry]\nType=Application\nName={title}\nExec={name}\nTerminal=false\nCategories=Utility;\n")
         debian = work/"debian"
         debian.mkdir()
-        (debian/"control").write_text("Source: diypets\nSection: utils\nPriority: optional\nMaintainer: DIYPets maintainers <https://github.com/smresponsibilities/diypets>\n\nPackage: diypets\nArchitecture: amd64\nDescription: DIYPets desktop application\n")
+        (debian/"control").write_text("Source: diypets\nSection: utils\nPriority: optional\nMaintainer: Shivam Mahajan <sm.responsibilities@gmail.com>\n\nPackage: diypets\nArchitecture: amd64\nDescription: DIYPets desktop application\n")
         result = subprocess.check_output(["dpkg-shlibdeps","-O",*[f"-e{bin_dir/n}" for n in NAMES]], cwd=work, text=True)
         deps = [line.removeprefix("shlibs:Depends=") for line in result.splitlines() if line.startswith("shlibs:Depends=")]
         if len(deps)!=1 or not deps[0]:
@@ -112,7 +112,7 @@ def build(archive, built, manifest, out):
         depends = deps[0]+", libxkbcommon-x11-0, libgl1-mesa-dri, libegl1"
         control = root/"DEBIAN"
         control.mkdir()
-        (control/"control").write_text(f"Package: diypets\nVersion: {version}-1\nArchitecture: amd64\nSection: utils\nPriority: optional\nMaintainer: DIYPets maintainers <https://github.com/smresponsibilities/diypets>\nDepends: {depends}\nHomepage: https://github.com/smresponsibilities/diypets\nDescription: DIYPets desktop mascot application\n")
+        (control/"control").write_text(f"Package: diypets\nVersion: {version}-1\nArchitecture: amd64\nSection: utils\nPriority: optional\nMaintainer: Shivam Mahajan <sm.responsibilities@gmail.com>\nDepends: {depends}\nHomepage: https://github.com/smresponsibilities/diypets\nDescription: DIYPets desktop mascot application\n")
         package = out/f"diypets_{version}-1_amd64.deb"
         subprocess.run(["dpkg-deb","--root-owner-group","--build",str(root),str(package)],check=True)
         subprocess.run(["dpkg-deb","--info",str(package)],check=True)

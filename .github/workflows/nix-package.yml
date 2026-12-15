@@ -25,6 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           nix flake lock
+          git add -f flake.lock
           nix flake metadata --json > nix-metadata.json
           expected="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
           test "$(nix eval --raw .#packages.x86_64-linux.default.version)" = "$expected"

@@ -6,6 +6,14 @@ import {pathToFileURL} from "node:url";
 
 export const archives=["diypets-x86_64-pc-windows-msvc.zip","diypets-aarch64-apple-darwin.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz"];
 export const names=["diypets-aarch64-apple-darwin.tar.gz","diypets-aarch64-apple-darwin.tar.gz.sha256","diypets-x86_64-pc-windows-msvc.zip","diypets-x86_64-pc-windows-msvc.zip.sha256","diypets-x86_64-unknown-linux-gnu.tar.gz","diypets-x86_64-unknown-linux-gnu.tar.gz.sha256","diypets.skill"];
+export function debArchive(tag){
+ if(!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag))throw Error("Expected exact stable tag for DEB");
+ return "diypets_"+tag.slice(1)+"-1_amd64.deb";
+}
+export function releaseNames(tag=null){
+ if(tag===null)return names;
+ const deb=debArchive(tag);return [...names,deb,deb+".sha256"];
+}
 export function checkAssetNames(actual,expected){
  if(actual.length!==expected.length||new Set(actual).size!==actual.length||[...actual].sort().some((n,i)=>n!==[...expected].sort()[i]))throw Error("Unexpected, missing or duplicate release assets");
 }
@@ -17,9 +25,9 @@ export function parseChecksum(text,name){
 export function checkDigest(expected,actual,name){
  if(!/^[0-9a-f]{64}$/.test(expected)||expected!==actual)throw Error("Digest mismatch: "+name);
 }
-export function verifyReleaseMetadata(release,tag,draftRequired){
+export function verifyReleaseMetadata(release,tag,draftRequired,withDeb=false){
  if(release.tagName!==tag||release.isPrerelease!==false||typeof release.isDraft!=="boolean"||(draftRequired&&!release.isDraft)||!Array.isArray(release.assets))throw Error("Unexpected release metadata");
- checkAssetNames(release.assets.map(a=>a.name),names);
+ checkAssetNames(release.assets.map(a=>a.name),releaseNames(withDeb?tag:null));
  if(release.assets.some(a=>!Number.isSafeInteger(a.size)||a.size<=0))throw Error("Empty or invalid release asset");
 }
 export async function readWithRetry(read,{sleep,attempts=4}){
@@ -38,27 +46,29 @@ function regularFile(path){
  if(!s.isFile()||s.size<=0)throw Error("Missing, empty or nonregular asset: "+path);
  return readFileSync(path);
 }
-export function verifyLocalAssets(root,flat=false){
- const expected=flat?names:names.filter(n=>n!=="diypets.skill").concat("dist");
+export function verifyLocalAssets(root,flat=false,tag=null){
+ const required=releaseNames(tag);
+ const expected=flat?required:required.filter(n=>n!=="diypets.skill").concat("dist");
  checkAssetNames(readdirSync(root),expected);
  if(!flat){
   if(!lstatSync(join(root,"dist")).isDirectory())throw Error("Missing asset directory");
   checkAssetNames(readdirSync(join(root,"dist")),["diypets.skill"]);
  }
  const digests={};
- for(const name of names){
+ for(const name of required){
   const path=join(root,!flat&&name==="diypets.skill"?"dist/"+name:name);
   digests[name]=createHash("sha256").update(regularFile(path)).digest("hex");
  }
- for(const name of archives){
+ for(const name of tag===null?archives:[...archives,debArchive(tag)]){
   const expected=parseChecksum(regularFile(join(root,name+".sha256")).toString("utf8"),name);
   checkDigest(expected,digests[name],name);
  }
  return digests;
 }
-export function compareAssetSets(local,remote){
- checkAssetNames(Object.keys(local),names);checkAssetNames(Object.keys(remote),names);
- for(const name of names)checkDigest(local[name],remote[name],name);
+export function compareAssetSets(local,remote,tag=null){
+ const required=releaseNames(tag);
+ checkAssetNames(Object.keys(local),required);checkAssetNames(Object.keys(remote),required);
+ for(const name of required)checkDigest(local[name],remote[name],name);
 }
 export async function requireUnpublishedCrate(tag,{read=(url,options)=>fetch(url,{...options,signal:AbortSignal.timeout(20000)}),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
  if(!/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag))throw Error("Invalid stable tag");
@@ -68,9 +78,9 @@ export async function requireUnpublishedCrate(tag,{read=(url,options)=>fetch(url
 }
 async function main(){
  const [mode,a,b,c]=process.argv.slice(2);
- if(mode==="local")verifyLocalAssets(a);
- else if(mode==="compare")compareAssetSets(verifyLocalAssets(a),verifyLocalAssets(b,true));
- else if(mode==="metadata")verifyReleaseMetadata(JSON.parse(readFileSync(a,"utf8")),b,c==="draft");
+ if(mode==="local"){debArchive(b);verifyLocalAssets(a,false,b)}
+ else if(mode==="compare"){debArchive(c);compareAssetSets(verifyLocalAssets(a,false,c),verifyLocalAssets(b,true,c),c)}
+ else if(mode==="metadata")verifyReleaseMetadata(JSON.parse(readFileSync(a,"utf8")),b,c==="draft",true);
  else if(mode==="crate-absent")await requireUnpublishedCrate(a);
  else throw Error("Unknown release verification mode");
  console.log("Release check passed: "+mode);
