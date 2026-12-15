@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.5] - Unreleased
+
+### Added
+- Stable release notifications with one-day snooze, skip, manual checks and opt-out.
+- Read-only package-source availability checks for Cargo, WinGet, Scoop, Homebrew, AUR, the official Nix flake and Ubuntu DEB release assets.
+- Exact native-tested DEB packaging and Arch package staging, plus pinned Nix build acceptance.
+
+### Fixed
+- Keep preferences, thumbnail caches and exports outside managed package resource directories.
+- Fail closed on malformed or missing package metadata; never execute upgrade commands.
+
+### Verification
+- Candidate only. Release dispatch requires exact-main standard CI, successful native acceptance and all nine validated release assets. No publication is implied by this changelog.
+
 ## [0.4.4] - 2026-12-10
 
 ### Fixed
