@@ -54,7 +54,7 @@ def main() -> None:
             "version": ver,
             "description": "Lightweight cross-platform desktop mascot engine in Rust with Multi-Pet Herd Mode, 2D/SVG Studio, and MCP server.",
             "homepage": "https://shivammahajan.com/diypets/",
-            "license": "MIT|Apache-2.0",
+            "license": "MIT",
             "architecture": {"64bit": {"url": win_url, "hash": sha_win}},
             "bin": ["diypets-creator.exe", "diypets-settings.exe", "diypets.exe"],
             "checkver": {"github": "https://github.com/smresponsibilities/diypets"},
@@ -100,7 +100,7 @@ def main() -> None:
             '  desc "Cross-platform desktop mascot engine in Rust with multi-pet herds, 2D/SVG studio, and MCP server"\n'
             '  homepage "https://shivammahajan.com/diypets/"\n'
             f'  version "{ver}"\n'
-            "  license any_of: [\"MIT\", \"Apache-2.0\"]\n\n"
+            "  license \"MIT\"\n\n"
             "  on_macos do\n"
             "    on_arm do\n"
             f'      url "{mac_url}"\n'
