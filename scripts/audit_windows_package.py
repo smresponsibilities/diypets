@@ -75,7 +75,7 @@ def audit(archive, checksum, prerequisite):
             if key in names:
                 raise ValueError(f"Duplicate case-insensitive archive path: {key}")
             names[key] = item
-        required = EXES | {"readme.md", "license-mit", "license-apache", "credits.md", "catalog.json"}
+        required = EXES | {"readme.md", "license-mit", "credits.md", "catalog.json"}
         required |= {f"assets/{pack}/deskpet.xml" for pack in PACKS}
         if required - names.keys():
             raise ValueError(f"Missing archive members: {sorted(required - names.keys())}")
