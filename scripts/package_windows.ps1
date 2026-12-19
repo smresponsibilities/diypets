@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Force -Path "$stage/assets" | Out-Null
 Copy-Item "target/$Target/release/diypets.exe" "$stage/"
 Copy-Item "target/$Target/release/diypets-settings.exe" "$stage/"
 Copy-Item "target/$Target/release/diypets-creator.exe" "$stage/"
-Copy-Item "README.md","CREDITS.md","LICENSE-MIT","LICENSE-APACHE","catalog.json" "$stage/"
+Copy-Item "README.md","CREDITS.md","LICENSE-MIT","catalog.json" "$stage/"
 Copy-Item -Recurse "catalog_icons" "$stage/catalog_icons"
 foreach ($p in @("highland_cow","dog","polar_bear","goat","stegosaurus")) {
   Copy-Item -Recurse "assets/$p" "$stage/assets/$p"

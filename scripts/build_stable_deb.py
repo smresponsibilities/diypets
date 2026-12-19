@@ -94,7 +94,7 @@ def build(archive, built, manifest, out):
         for name in ("catalog.json", "CREDITS.md"):
             copy_file(src/name, bin_dir/name, 0o644)
         (bin_dir/".diypets-managed").touch()
-        for name in ("README.md","LICENSE-MIT","LICENSE-APACHE"):
+        for name in ("README.md","LICENSE-MIT"):
             copy_file(src/name, root/"usr/share/doc/diypets"/name, 0o644)
         (root/"usr/bin").mkdir(parents=True)
         for name,title in zip(NAMES,("DIYPets","DIYPets Settings","DIYPets Studio")):

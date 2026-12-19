@@ -3,7 +3,7 @@ name = "diypets"
 version = "0.4.5"
 edition = "2024"
 description = "Make your own desktop pet - lightweight cross-platform Rust mascot engine with a built-in 2D/SVG Pet Creator Studio and lazy-loaded eSheep XML packs."
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/smresponsibilities/diypets"
 homepage = "https://shivammahajan.com/diypets/"
 readme = "README.md"
@@ -23,8 +23,7 @@ include = [
     "skills/**",
     "CHANGELOG.md",
     "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "catalog.json",
+        "catalog.json",
     "catalog_icons/**",
     "src/**",
     "tests/**",

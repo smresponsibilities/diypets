@@ -17,7 +17,7 @@ pkgrel=1
 pkgdesc='Cross-platform desktop mascot engine, sprite editor and MCP server'
 arch=('x86_64')
 url='https://shivammahajan.com/diypets/'
-license=('MIT' 'Apache-2.0')
+license=('MIT')
 depends=('gtk3' 'libayatana-appindicator' 'xdotool' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'mesa' 'libglvnd')
 makedepends=('git' 'rust' 'pkgconf')
 conflicts=('diypets-bin')
@@ -52,7 +52,6 @@ package() {
   install -Dm644 CREDITS.md "$root/CREDITS.md"
   touch "$root/.diypets-managed"
   install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
-  install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
 }
 """
     (out/"PKGBUILD").write_text(body.replace("@VERSION@",version).replace("@COMMIT@",commit))

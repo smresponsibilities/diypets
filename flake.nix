@@ -43,7 +43,7 @@
             meta = with pkgs.lib; {
               description = "Cross-platform desktop mascot engine in Rust with 2D/SVG Studio and MCP server";
               homepage = "https://shivammahajan.com/diypets/";
-              license = with licenses; [ mit asl20 ];
+              license = licenses.mit;
               mainProgram = "diypets";
             };
           };

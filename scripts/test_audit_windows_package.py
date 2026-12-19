@@ -24,7 +24,7 @@ class PackageAuditTests(unittest.TestCase):
             root = Path(temp)
             archive, checksum = root / "pkg.zip", root / "pkg.zip.sha256"
             def make(extra=None, missing=None):
-                files = audit.EXES | {"readme.md", "license-mit", "license-apache", "credits.md",
+                files = audit.EXES | {"readme.md", "license-mit", "credits.md",
                                       "catalog.json", "catalog_icons/dog.png"}
                 files |= {f"assets/{p}/deskpet.xml" for p in audit.PACKS}
                 if missing:

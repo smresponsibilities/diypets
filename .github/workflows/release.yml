@@ -99,7 +99,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/diypets" "$stage/"
           cp "target/${{ matrix.target }}/release/diypets-settings" "$stage/"
           cp "target/${{ matrix.target }}/release/diypets-creator" "$stage/"
-          cp README.md CREDITS.md LICENSE-MIT LICENSE-APACHE catalog.json "$stage/"
+          cp README.md CREDITS.md LICENSE-MIT catalog.json "$stage/"
           cp -r catalog_icons "$stage/catalog_icons"
           for p in highland_cow dog polar_bear goat stegosaurus; do
             cp -r "assets/$p" "$stage/assets/$p"
