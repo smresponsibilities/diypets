@@ -28,4 +28,4 @@ After installing, follow any PATH instructions and run `diypets` to launch. Use 
 
 Run `diypets mcp` for stdio. Tools documented in the repository: `launch_app`, `say`, `react_pet`, `create_pet_from_svg`, `spawn_pet`, `drop_ball`, `set_follow_cursor`, `list_herd`. Desktop reactions require a running desktop app. Install Claude Code hooks with `diypets hooks install claude-code`.
 
-License: MIT OR Apache-2.0. Browser demos do not require native installation.
+License: MIT. Browser demos do not require native installation.
