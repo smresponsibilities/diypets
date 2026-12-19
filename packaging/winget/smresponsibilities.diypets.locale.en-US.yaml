@@ -9,7 +9,7 @@ PublisherSupportUrl: https://github.com/smresponsibilities/diypets/issues
 Author: Shivam Mahajan
 PackageName: DIYPets
 PackageUrl: https://shivammahajan.com/diypets/
-License: MIT OR Apache-2.0
+License: MIT
 LicenseUrl: https://github.com/smresponsibilities/diypets/blob/main/LICENSE-MIT
 Copyright: Copyright (c) Shivam Mahajan
 ShortDescription: Lightweight cross-platform desktop mascot engine in Rust with multi-pet herds, 2D/SVG studio, and MCP server.
