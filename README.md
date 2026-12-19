@@ -215,4 +215,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [TICKETS.md](TICKETS.md) for open sta
 
 ## License
 
-Dual-licensed under MIT or Apache-2.0.
+Licensed under MIT. Third-party credits and notices remain in CREDITS.md.
