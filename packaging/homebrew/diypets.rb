@@ -2,7 +2,7 @@ class Diypets < Formula
   desc "Cross-platform desktop mascot engine in Rust with multi-pet herds, 2D/SVG studio, and MCP server"
   homepage "https://shivammahajan.com/diypets/"
   version "0.4.1"
-  license any_of: ["MIT", "Apache-2.0"]
+  license "MIT"
 
   on_macos do
     on_arm do
