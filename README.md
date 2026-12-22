@@ -4,6 +4,7 @@
 [![WinGet](https://img.shields.io/winget/v/smresponsibilities.diypets?label=WinGet&color=0078D4)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/s/smresponsibilities/diypets)
 [![crates.io](https://img.shields.io/crates/v/diypets)](https://crates.io/crates/diypets)
 [![GitHub release](https://img.shields.io/github/v/release/smresponsibilities/diypets)](https://github.com/smresponsibilities/diypets/releases/latest)
+[![AllMCPs Verified](https://allmcps.com/api/badge/diypets)(https://allmcps.com/mcp/diypets?verify=8cee6e23-5be2-497b-8ba5-1adcc8fd6764)
 
 ![DIYPets — Make your own desktop pets](brand/social-preview-v2/diypets-social-card.png)
 
