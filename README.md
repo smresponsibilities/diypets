@@ -1,3 +1,5 @@
+<a href="https://allmcps.com/mcp/diypets?verify=8cee6e23-5be2-497b-8ba5-1adcc8fd6764"><img src="https://allmcps.com/api/badge/diypets?style=featured" alt="AllMCPs" height="32" /></a>
+
 # diypets
 
 [![smresponsibilities/diypets MCP server](https://glama.ai/mcp/servers/smresponsibilities/diypets/badges/score.svg)](https://glama.ai/mcp/servers/smresponsibilities/diypets)
