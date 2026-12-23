@@ -23,7 +23,25 @@ fn triceratops_candidate_parses_plays_and_can_be_selected() {
         }
     }
     assert!(pack.animations["19"].next_gravity.is_empty());
-    let mut state = DeskpetState::new(pack);
+    let compact_path = Path::new(&fixture)
+        .parent()
+        .unwrap()
+        .join("compact/deskpet.xml");
+    let compact = DeskpetPack::parse(&fs::read_to_string(&compact_path).unwrap()).unwrap();
+    assert_eq!((compact.tiles_x, compact.tiles_y, compact.ground_y), (9, 3, 119));
+    assert_eq!(compact.frames.len(), 27);
+    assert_eq!(compact.animations.len(), pack.animations.len());
+    for (id, full) in &pack.animations {
+        let small = &compact.animations[id];
+        assert_eq!(full.sequence.len(), small.sequence.len());
+        for (&i, &j) in full.sequence.iter().zip(&small.sequence) {
+            assert_eq!(pack.frames[i as usize], compact.frames[j as usize], "state {id}");
+        }
+        assert_eq!(full.start_interval, small.start_interval);
+        assert_eq!(full.end_interval, small.end_interval);
+        assert_eq!(full.total_steps, small.total_steps);
+    }
+    let mut state = DeskpetState::new(compact);
     for id in [
         DeskpetStateId::Drag,
         DeskpetStateId::Fall,
@@ -48,7 +66,7 @@ fn triceratops_candidate_parses_plays_and_can_be_selected() {
     let installed = app.join("packs/triceratops_review");
     fs::create_dir_all(&installed).unwrap();
     fs::create_dir_all(&cwd).unwrap();
-    fs::copy(Path::new(&fixture), installed.join("deskpet.xml")).unwrap();
+    fs::copy(compact_path, installed.join("deskpet.xml")).unwrap();
     fs::write(app.join("settings.toml"), "pet_pack = 'triceratops_review'\n").unwrap();
     let cmd = |binary| {
         let mut c = Command::new(binary);

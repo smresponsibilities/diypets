@@ -17,6 +17,19 @@ each of the original XML, PNG, and icon. The original embedded PNG matches
 | 3. Fall / rest | ![Native fall and rest review](03-fall-and-rest-review.png) | Removed visibly detached sprite strips from 33 (sleep) and 43/47/51 (drag/fall/recover). The generated review preserves intentional foot/dust effects. The sleep endpoint lifts 6 px; grounded playback still needs review. |
 | 4. Frill action | ![Four native species-action poses](04-frill-action.png) | Cell 53 faced right even though the runner mirrors at runtime. Removed edge debris, mirrored that original cell at integer scale. Its other three poses are untouched; the two rising signature frames lift 8 px. |
 
+## Compact review payload
+
+The production parser allocates a 128×128 ARGB buffer for every atlas cell.
+The recovered full layout has 160 positions (10 MiB of decoded frame pixels),
+yet the XML refers to only 27 distinct cells. The same command writes an
+optional `compact/` 9×3 bundle (1.6875 MiB of decoded frame pixels).
+All animations refer to the same ordered pixels and retain timing/metadata;
+the original cleaned full-grid candidate remains untouched. The hosted Rust
+test parses both with the real loader, compares every frame reference and
+executes fall/recovery against the compact version. The calculated drop applies
+only to the ARGB frame vectors, not total RSS; the actual native memory gate
+is still open.
+
 ## Reproduce
 
 ```sh

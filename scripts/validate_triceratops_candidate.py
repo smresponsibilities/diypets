@@ -157,6 +157,48 @@ def proof_images(sheet, clips, out):
                            duration=140, loop=0, disposal=2)
 
 
+def build_compact(tree, sheet, clips, out):
+    """Keep exactly the referenced cells, preserving play order and all metadata."""
+    compact = out / "compact"
+    compact.mkdir(exist_ok=True)
+    ids = sorted({n for clip in clips.values() for n in clip["frames"]})
+    require(len(ids) == 27, "compact 9×3 grid must match the exact scoped candidate")
+    remap = {old: new for new, old in enumerate(ids)}
+    cols, rows = 9, 3
+    target = Image.new("RGBA", (cols * TILE, rows * TILE))
+    for old, new in remap.items():
+        target.paste(sheet.crop(bbox(old)), (new % cols * TILE, new // cols * TILE))
+    remapped = ET.fromstring(ET.tostring(tree))
+    remapped.find("Image/TilesX").text = str(cols)
+    remapped.find("Image/TilesY").text = str(rows)
+    for node in remapped.findall("Animation/Sequence/Frame"):
+        node.text = str(remap[int(node.text)])
+    # Compare back to the already validated original so that moving cells cannot
+    # change pixel data, frame order, speeds, transitions, or special state IDs.
+    for anim in remapped.findall("Animation"):
+        previous = clips[anim.attrib["id"]]["frames"]
+        frames = [int(n.text) for n in anim.findall("Sequence/Frame")]
+        require([ids[n] for n in frames] == previous, "compact XML changed playback order")
+    for old, new in remap.items():
+        x, y = new % cols * TILE, new // cols * TILE
+        require(target.crop((x, y, x+TILE, y+TILE)).tobytes() == sheet.crop(bbox(old)).tobytes(),
+                f"compact atlas altered old frame {old}")
+    png = io.BytesIO()
+    target.save(png, format="PNG")
+    atlas = png.getvalue()
+    remapped.find("Image/Png").text = base64.b64encode(atlas).decode("ascii")
+    (compact / "strip.png").write_bytes(atlas)
+    (compact / "deskpet.xml").write_bytes(ET.tostring(remapped, encoding="utf-8", xml_declaration=True))
+    return {
+        "atlas_tiles": len(ids),
+        "output_index_to_original": ids,
+        "atlas_sha256": sha256(atlas).hexdigest(),
+        "source_argb_frame_bytes": COLS * ROWS * TILE**2 * 4,
+        "compact_argb_frame_bytes": len(ids) * TILE**2 * 4,
+        "scope": "DeskpetPack frame allocations only; not native process RSS",
+    }
+
+
 def build(src, out):
     tree, original, icon = read_original(src)
     sheet, edits = atlas_with_cleanup(original)
@@ -170,12 +212,13 @@ def build(src, out):
     (out / "deskpet.xml").write_bytes(ET.tostring(tree, encoding="utf-8", xml_declaration=True))
     (out / "icon.png").write_bytes(icon)
     proof_images(sheet, clips, out)
+    compact = build_compact(tree, sheet, clips, out)
     receipt = {
         "source": SOURCE, "source_sha256": EXPECTED,
         "candidate_sha256": sha256(atlas).hexdigest(),
         "candidate_xml_sha256": sha256((out / "deskpet.xml").read_bytes()).hexdigest(),
         "ground_y": 119, "visible_state_cells": len({n for clip in clips.values() for n in clip["frames"]}),
-        "edits": edits, "clips": clips,
+        "edits": edits, "clips": clips, "compact": compact,
         "acceptance": "review-only", "remaining": KNOWN_GAPS,
     }
     (out / "receipt.json").write_text(json.dumps(receipt, indent=2)+"\n", encoding="utf-8")
