@@ -1,0 +1,48 @@
+{
+  "source_commit": "d8b2c08ff504b949f1c417a41def544352242797",
+  "source_io_sha256": {
+    "deskpet.xml": "6bbe14c828bd1bb8e01ec4a71ec82dd85f6c81ad039767a48b8fc4b6f599f9ed",
+    "strip.png": "579305312ecca62cf992bdb1f6d5f5d14f6cfd6c926244d930aeffd454372abe",
+    "icon.png": "73a7487436315e318226c15c1fd3d7a35224a97d84e541cd3ea3d08b93a5298b"
+  },
+  "generated_png_sha256": "3b8658a42c1ecb1bdc9ec793dc0c24790824ca20be27eeefd7db5abe02580ea4",
+  "anchor_source_tiles": [
+    48,
+    0
+  ],
+  "candidate_has_not_replaced_runtime": true,
+  "candidate_cutout_and_integer_sample": "Nearest 5:1, alpha >=128, whole pose contact placement only",
+  "contact_anchor_x": [
+    31.5,
+    31.5,
+    31.58,
+    29.6
+  ],
+  "alpha_bottom_y": [
+    94,
+    106,
+    119,
+    119,
+    119,
+    119
+  ],
+  "movie_duration_ms_per_frame": [
+    100,
+    100,
+    110,
+    130,
+    150,
+    380
+  ],
+  "alternate_panel_frames": [
+    "8fbc33c991792a24a8a4522dd52ff602f5e376d99c145be0ce418dab3f9a4409",
+    "c4685a33c3b3f743b691829ab6f5fd10e9e09f698db67a8795fff31b54329c7d",
+    "c7b235a861c571669b9e5f98029a63d504d2bae28e99001de51424de92622d86",
+    "1891ccca24bd735a44bb8bcb6a6124c8840a22caebd1c1a7bb80eec8feb25254"
+  ],
+  "archived_recovery_state": [
+    49,
+    50,
+    51
+  ]
+}

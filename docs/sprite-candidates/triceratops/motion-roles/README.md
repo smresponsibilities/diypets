@@ -11,6 +11,10 @@ These are review derivatives of the cleaned, hash-pinned #72 source in the paren
 
 The GIFs loop one XML sequence for inspection, not the full native state machine. Hard fall's 95 ms steps are encoded as 100/90/100/90 ms (GIF uses 10 ms ticks), followed by recovery at 150 ms. Identical consecutive idle/sleep poses are held for their combined time, never dropped from the transparent sheets. The visual previews use an opaque light background and GIF palette quantization; the tested maximum individual channel error was 14/255 and mean channel error per frame at most 1.519/255. The PNGs remain exact RGBA. A full gait, true turn/climb, native application playback, and incremental RSS aren't certified by this review.
 
+## Alternate landing recovery
+
+[Compare the source handoff and a new four-pose landing-to-stand proposal](../alternate-recovery/README.md). It does not replace or alter the source roles, pack or runtime.
+
 ## Regenerate and verify
 
 From the repo root, download the three pinned sources to an isolated folder with the parent candidate’s own fetch method (its expected SHA-256 checks run before decoding):
