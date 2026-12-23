@@ -1,0 +1,41 @@
+name: DIYPets Tier B Live Preflight
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'training/diypets_2d_dataset/**'
+      - '.github/workflows/diypets-tier-b-live.yml'
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  tier-b:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/diypets-2d-dataset'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/diypets-tier-b-cache
+          key: tier-b-${{ hashFiles('training/diypets_2d_dataset/tier_b_manifest.json') }}
+      - run: pip install -r training/diypets_2d_dataset/requirements.txt
+      - name: Tier B only
+        run: |
+          if python -c "import json; m=json.load(open('training/diypets_2d_dataset/tier_b_manifest.json')); assert m['metadata']['sha256'] and all(x['sha256'] for x in m['sources'])"; then
+            python training/diypets_2d_dataset/tier_b_live.py --output tier-b-output
+          else
+            python training/diypets_2d_dataset/tier_b_live.py --output tier-b-output --inventory
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tier-b-qa
+          path: tier-b-output/
+          if-no-files-found: error
