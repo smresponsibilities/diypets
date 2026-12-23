@@ -42,6 +42,8 @@ If WinGet finds multiple matches, select the official package explicitly with `w
 
 Once installation finishes, open a new terminal and run `diypets` to start your first pet.
 
+Prefer a ZIP you can extract yourself? Get the free [Windows x64 build on itch.io](https://smresponsibilities.itch.io/diypets) and follow the [first-run guide](https://smresponsibilities.itch.io/diypets/devlog/1864985/put-your-first-diypet-on-your-windows-desktop). Extract the entire ZIP before launching `diypets.exe` so the bundled assets stay alongside it.
+
 To update later, quit the pet and close Settings and Creator, then run:
 
 ```powershell
