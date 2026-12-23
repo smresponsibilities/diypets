@@ -1,0 +1,197 @@
+{
+  "source_sha256": {
+    "walk.gif": "225e7bf743591a47673b9065034bcd40c110a0ef25702d3987b0fd85cd16f7cf",
+    "preview.gif": "91d3b0a1402592c884001ca3e883854e6292746c987feb9b112dbc6ecf0f27f0"
+  },
+  "delay_byte_offsets_zero_based_and_durations_ms": [
+    [
+      420,
+      140,
+      180
+    ],
+    [
+      2528,
+      140,
+      180
+    ],
+    [
+      4968,
+      140,
+      180
+    ],
+    [
+      7396,
+      140,
+      180
+    ],
+    [
+      9726,
+      140,
+      180
+    ],
+    [
+      12173,
+      140,
+      180
+    ],
+    [
+      14483,
+      140,
+      180
+    ],
+    [
+      17063,
+      140,
+      180
+    ]
+  ],
+  "matching_rgba_poses": 8,
+  "components_8_connected_sizes": [
+    [
+      2600
+    ],
+    [
+      2541
+    ],
+    [
+      2495
+    ],
+    [
+      2455
+    ],
+    [
+      2509
+    ],
+    [
+      2395
+    ],
+    [
+      2663
+    ],
+    [
+      2580
+    ]
+  ],
+  "alpha_bbox_right_bottom_exclusive": [
+    [
+      9,
+      44,
+      119,
+      93
+    ],
+    [
+      8,
+      47,
+      118,
+      93
+    ],
+    [
+      9,
+      53,
+      120,
+      93
+    ],
+    [
+      9,
+      55,
+      121,
+      94
+    ],
+    [
+      8,
+      50,
+      119,
+      89
+    ],
+    [
+      8,
+      50,
+      119,
+      87
+    ],
+    [
+      9,
+      41,
+      121,
+      89
+    ],
+    [
+      8,
+      40,
+      120,
+      86
+    ]
+  ],
+  "rgba_pixels_changed_wrap": 3280,
+  "rgba_pixels_changed_largest_adjacent": 3022,
+  "tail_mean_y_by_minimum_column": {
+    "98": {
+      "mean_y": [
+        54.841,
+        57.932,
+        60.341,
+        67.462,
+        67.621,
+        69.035,
+        52.699,
+        52.174
+      ],
+      "wrap_magnitude_y": 2.667,
+      "max_step_magnitude_y": 16.336,
+      "max_step_frames_1_based": [
+        6,
+        7
+      ]
+    },
+    "101": {
+      "mean_y": [
+        54.343,
+        57.665,
+        60.04,
+        67.996,
+        68.296,
+        69.702,
+        52.33,
+        51.888
+      ],
+      "wrap_magnitude_y": 2.456,
+      "max_step_magnitude_y": 17.372,
+      "max_step_frames_1_based": [
+        6,
+        7
+      ]
+    },
+    "104": {
+      "mean_y": [
+        53.864,
+        57.333,
+        59.848,
+        68.621,
+        69.069,
+        70.398,
+        51.876,
+        51.481
+      ],
+      "wrap_magnitude_y": 2.383,
+      "max_step_magnitude_y": 18.521,
+      "max_step_frames_1_based": [
+        6,
+        7
+      ]
+    }
+  },
+  "edited_playback": false,
+  "runtime_waterline_or_atlas_verified": false,
+  "regenerated_review_gifs": {
+    "swim-review-140ms.gif": {
+      "duration_ms_per_frame": 140,
+      "sha256": "20e1bd92b675c5ae6e0c9e9376548d138e826022b93320453365083f19cb3269",
+      "exact_rgba_roundtrip": true
+    },
+    "swim-review-180ms.gif": {
+      "duration_ms_per_frame": 180,
+      "sha256": "58acfa061287dbfe4dc69eb0ed44a653fc377ed7650c8cc1f23b53a223771711",
+      "exact_rgba_roundtrip": true
+    }
+  }
+}
