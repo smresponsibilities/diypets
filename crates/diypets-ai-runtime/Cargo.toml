@@ -1,0 +1,24 @@
+[package]
+name = "diypets-ai-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["bundled"]
+bundled = ["ort/download-binaries", "ort/copy-dylibs", "ort/tls-native"]
+load-dynamic = ["ort/load-dynamic"]
+cuda = ["ort/cuda"]
+directml = ["ort/directml"]
+coreml = ["ort/coreml"]
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "half", "api-31"] }
+half = "2"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rand = "0.8"
+rand_distr = "0.4"
