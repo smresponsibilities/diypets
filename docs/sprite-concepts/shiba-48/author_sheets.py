@@ -31,6 +31,22 @@ def quick(k):
 
 def look(k):
     if k==0:return pose("trot",0)
+    if k==1:
+        # Shift attention in the head first; retain the recorded flank and
+        # planted paws rather than switching the whole silhouette in one step.
+        im=pose("trot",0);d=ImageDraw.Draw(im)
+        d.rectangle((0,0,15,18),fill=(0,0,0,0))
+        d.polygon([(6,16),(6,9),(7,6),(9,6),(12,10),(15,10),(17,7),
+            (19,8),(20,11),(20,16),(18,20),(15,21),(11,21),(7,19),
+            (5,18),(4,17)],fill=RUST,outline=INK)
+        d.line([(8,8),(10,10),(11,12)],fill="#a66c65")
+        d.line([(16,10),(18,9),(18,11)],fill="#a66c65")
+        d.polygon([(8,15),(11,14),(13,14),(16,16),(16,18),(13,20),
+                   (10,19),(6,18),(5,17)],fill=CREAM)
+        d.rectangle((9,14,10,15),fill=INK);d.point((9,14),"#fff0d4")
+        d.point((15,15),fill=INK)
+        d.rectangle((6,16,7,17),fill=INK)
+        return im
     f=k-2
     im=Image.new("RGBA",(32,32));d=ImageDraw.Draw(im)
     def p(v,c):d.polygon(v,fill=c,outline=INK)
@@ -102,7 +118,7 @@ def tuck_land(k):
 def gather(k):
     if k==0:return pose("trot",0)
     if k==3:return pose("curl-rest",2)
-    im=tuck_land(k)
+    im=tuck_land(3-k)
     d=ImageDraw.Draw(im)
     # Distinct mid-transition: sit back, then curl muzzle toward the wrist.
     if k==2:
