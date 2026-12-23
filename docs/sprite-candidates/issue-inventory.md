@@ -77,3 +77,7 @@ disposable hosted profiles; never clear a real profile to brief QA.
    offline, test playback and coexistence with all five built-ins, and prove
    the issue’s <5 MB incremental idle RSS at 128 px. Until then keep the
    package under review and do not infer native readiness from decoded GIFs.
+
+## Related original design outside the 39 labeled issues
+
+[#5](https://github.com/smresponsibilities/diypets/issues/5) offers Fox, Cat, or Red Panda; [draft #117](https://github.com/smresponsibilities/diypets/pull/117) covers **Red Panda only** with an original native master, a real four-phase contact gait and a four-phase curled rest. Both-scale 140 ms GIFs were decoded and the native support row checked. This is distinct from #53 Panda, #23 Cat and #46 Fox. Owner master approval and the complete production pack remain outstanding. This row is outside the label counts above.
