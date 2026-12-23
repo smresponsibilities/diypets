@@ -1,0 +1,114 @@
+{
+  "grid": 64,
+  "native": 128,
+  "binary_alpha": true,
+  "silhouette_connected": true,
+  "clips": {
+    "waddle": {
+      "bounds": [
+        [
+          8,
+          24,
+          122,
+          118
+        ],
+        [
+          6,
+          26,
+          122,
+          118
+        ],
+        [
+          10,
+          22,
+          122,
+          118
+        ],
+        [
+          8,
+          26,
+          122,
+          118
+        ]
+      ],
+      "head_deltas_with_wrap": [
+        1096,
+        1552,
+        1360,
+        964
+      ],
+      "feet_deltas_with_wrap": [
+        136,
+        136,
+        92,
+        100
+      ],
+      "tail_deltas_with_wrap": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "mean_bill_highlight_y": [
+        46.64,
+        48.64,
+        44.64,
+        48.64
+      ],
+      "frame_ms": 140
+    },
+    "dabble": {
+      "bounds": [
+        [
+          8,
+          24,
+          122,
+          118
+        ],
+        [
+          6,
+          34,
+          118,
+          118
+        ],
+        [
+          6,
+          50,
+          114,
+          118
+        ],
+        [
+          6,
+          32,
+          120,
+          118
+        ]
+      ],
+      "head_deltas_with_wrap": [
+        2284,
+        2884,
+        2964,
+        2108
+      ],
+      "feet_deltas_with_wrap": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "tail_deltas_with_wrap": [
+        860,
+        900,
+        944,
+        808
+      ],
+      "mean_bill_highlight_y": [
+        46.64,
+        67.64,
+        101.75,
+        63.3
+      ],
+      "frame_ms": 140
+    }
+  }
+}
