@@ -17,6 +17,12 @@ each of the original XML, PNG, and icon. The original embedded PNG matches
 | 3. Fall / rest | ![Native fall and rest review](03-fall-and-rest-review.png) | Removed visibly detached sprite strips from 33 (sleep) and 43/47/51 (drag/fall/recover). The generated review preserves intentional foot/dust effects. The sleep endpoint lifts 6 px; grounded playback still needs review. |
 | 4. Frill action | ![Four native species-action poses](04-frill-action.png) | Cell 53 faced right even though the runner mirrors at runtime. Removed edge debris, mirrored that original cell at integer scale. Its other three poses are untouched; the two rising signature frames lift 8 px. |
 
+## Full ordered source roles
+
+[Review four complete source-role strips and five moving GIFs](motion-roles/README.md).
+These are the XML-ordered sequences, in contrast with the detail grids above.
+Turn/climb reuse and repeated hard-fall/recovery poses are explicit; no native readiness claim.
+
 ## Compact review payload
 
 The production parser allocates a 128×128 ARGB buffer for every atlas cell.
