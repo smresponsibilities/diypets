@@ -1,3 +1,5 @@
+**New:** [eSheep review candidate and verification status](review-pack/README.md). The original motion study is kept below. No shipped changes.
+
 # Copper Pot: original crab for #51
 
 Original rust-colored crab profile, with asymmetric claw, moving stalks and two principal biped contacts. Six-phase side-step and independent claw bob; four-pose tuck/rest. No Ferris art or third-party trademarks used.
