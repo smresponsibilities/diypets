@@ -1,0 +1,27 @@
+{
+  "issue": 53,
+  "candidate": "original standing Panda",
+  "status": "master-and-signature-study-only",
+  "native": 32,
+  "runner_preview": [
+    128,
+    256
+  ],
+  "ground_row": 28,
+  "pose_sha256": [
+    "becefe3cada0f5443eaf8c76c85583a1de877e68ecedc2250341e770e5814398",
+    "0b770ffeff53da2e24f3f000c50d2d37b9475fd61d978dd628ca4b1c409e926c",
+    "3a5c7c894fa1a380c6746d89c672a7bbcc9c484da5f1078c121ec69b3095c1d3",
+    "22d8c2456439917a5b6c34cf51a2cd069d41b2f5f6ce0ac888ef653f0152fc22",
+    "ee1f052865c22a2c78ae22edb0d611887010875970462eea8aa06c69845ec393",
+    "bd95770cd81837412946c5168590fe380a61c614bab2fcd392f93c66cbc01964"
+  ],
+  "next_and_wrap_alpha_changes": [
+    19,
+    36,
+    43,
+    10
+  ],
+  "native_gif_frame_time_ms": 140,
+  "provenance": "original native polygons; no legacy Bear or Polar Bear pixels"
+}
