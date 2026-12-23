@@ -1,3 +1,5 @@
+**New:** [parser-verified Corgi eSheep pack and authored alert/turn/fall/landing](review-pack/README.md). The original variant art is preserved below; Shiba and shipped Dog are untouched.
+
 # Short legs, chest and clipped rump: #48 review study
 
 ![Contact sheet](contact-sheet.png)
