@@ -402,7 +402,15 @@ jobs:
             diypets-*.tar.gz.sha256
             diypets_*.deb
             diypets_*.deb.sha256
-            dist/diypets.skill
+          if-no-files-found: error
+      # The repository contains a checked-in copy. Never let a non-Linux
+      # package artifact overwrite the generated Linux skill on download.
+      - name: Preserve the generated Linux skill separately
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-skill-linux
+          path: dist/diypets.skill
           if-no-files-found: error
   cargo-package-dry-run:
     needs: release-preflight
@@ -425,6 +433,34 @@ jobs:
           set -euo pipefail
           test -z "$(git status --porcelain)"
           cargo publish --locked --dry-run
+  verify-package-rehearsal:
+    if: github.event_name == 'pull_request' && github.event.label.name == 'full-native-ui'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: true
+          path: verified
+      - name: Download the generated Linux skill
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-skill-linux
+          path: verified/dist
+      - name: Verify all nine tested assets without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(python3 -c 'import tomllib; print("v" + tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          node scripts/release_checks.mjs local verified "$tag"
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != ''
     needs: [build, cargo-package-dry-run]
@@ -438,6 +474,11 @@ jobs:
           pattern: verified-package-*
           merge-multiple: true
           path: verified
+      - name: Download the generated Linux skill
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-skill-linux
+          path: verified/dist
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -514,6 +555,11 @@ jobs:
           pattern: verified-package-*
           merge-multiple: true
           path: verified
+      - name: Download the generated Linux skill
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-skill-linux
+          path: verified/dist
       - name: Compare all nine uploaded assets with this run's tested packages
         shell: bash
         env:
