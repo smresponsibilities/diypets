@@ -1,0 +1,27 @@
+name: T-Rex sprint study
+on:
+  pull_request:
+    paths:
+      - docs/sprite-candidates/t-rex/**
+      - .github/workflows/t-rex-sprint-review.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify exact native sprite, pixel parity and decoded sprint loops
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/t-rex-venv"
+          "$RUNNER_TEMP/t-rex-venv/bin/python" -m pip install Pillow==11.3.0
+          "$RUNNER_TEMP/t-rex-venv/bin/python" docs/sprite-candidates/t-rex/render.py "$RUNNER_TEMP/t-rex"
+          for name in receipt.json master.svg; do
+            cmp "docs/sprite-candidates/t-rex/$name" "$RUNNER_TEMP/t-rex/$name"
+          done

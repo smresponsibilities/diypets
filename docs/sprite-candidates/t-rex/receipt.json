@@ -1,0 +1,32 @@
+{
+  "issue": 52,
+  "candidate": "T-Rex (not legacy Raptor #41)",
+  "status": "master-and-sprint-study-only",
+  "native": 32,
+  "preview": [
+    128,
+    256
+  ],
+  "ground_rows": [
+    28,
+    28,
+    25,
+    28,
+    25
+  ],
+  "duration_ms": 140,
+  "source_pixels": {
+    "0": "f7a83c4daf74a7ff07942bba1b0361b3669d45b6120fbc1aebd0bca27b27ec5c",
+    "1": "303e6ab70b036114c9daf930fd39f3cb59e55714eb1e6d4f794b5cd77f68ee45",
+    "2": "f47b1f5abcc455d79bb0d735c52090411aaca2ce3f58fb9615d8c57d194f5a42",
+    "3": "0666b59a024f7c8826207c6658ba4fc4ed2c1d29000fa4cdb8025145bb891def",
+    "4": "60bb260614d88d025db34b2894163ade3bd22b691668179d6ec4cf6c0187c05d"
+  },
+  "next_and_loop_alpha_changes": [
+    163,
+    143,
+    126,
+    92
+  ],
+  "rights": "new integer-pixel polygons; no legacy Raptor assets used"
+}
