@@ -3,13 +3,15 @@ use diypets::deskpet_xml::DeskpetPack;
 use std::{fs, process::Command};
 
 #[test]
+#[ignore = "review workflow stages the actual SVG outside of the Cargo source package"]
 fn original_robot_master_imports_and_exports_without_shipping() {
     let tmp = tempfile::tempdir().unwrap();
     let input = tmp.path().join("master.svg");
     let out = tmp.path().join("export");
     let home = tmp.path().join("profile");
     fs::create_dir(&home).unwrap();
-    fs::write(&input, include_str!("../docs/sprite-candidates/agent-robot/master.svg")).unwrap();
+    let fixture = std::env::var_os("DIYPETS_ROBOT_MASTER").expect("actual review master SVG path");
+    fs::copy(fixture, &input).unwrap();
 
     let result = Command::new(env!("CARGO_BIN_EXE_diypets-creator"))
         .current_dir(tmp.path())
