@@ -1,3 +1,5 @@
+**New:** [parser-verified eSheep candidate, real gait, wall climb and authored transitions](review-pack/README.md). The original master and gesture evidence remain valid and unchanged below.
+
 # Raccoon #47: native master and snack gesture
 
 **Original art study, pending approval.** This is the proposed left-facing
