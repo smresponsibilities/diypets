@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triceratops walk loop review</title>
+<style>
+:root { color-scheme: light dark; font: 100%/1.45 system-ui,sans-serif; }
+body { max-width: 58rem; margin: 1rem auto; padding: 0 .8rem; }
+h1 { line-height: 1.1; }
+.row { display: flex; flex-wrap: wrap; gap: .55rem; margin: .8rem 0; }
+button { font: inherit; padding: .35rem .65rem; min-height: 2.75rem; }
+button:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+.viewers { display: grid; grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); gap: .6rem; max-width: 33rem; }
+figure { margin: 0; padding: .25rem; }
+canvas { display: block; width: 128px; height: 128px; max-width: 100%; image-rendering: pixelated; background: #f5eee0; }
+body[data-stage="dark"] canvas { background: #333b44; }
+figcaption { margin: .4rem 0; }
+.status { min-height: 1.45rem; }
+aside { margin-top: .65rem; }
+</style>
+</head>
+<body data-stage="light">
+<main>
+<h1>One stride, two loops</h1>
+<p>Triceratops #22 at its original 128 × 128 px. Both clips use 140 ms poses. Only the archived clip repeats A–B at its seam.</p>
+<div class="row" aria-label="Preview controls">
+<button id="prev" type="button" disabled>Previous frame</button>
+<button id="next" type="button" disabled>Next frame</button>
+<button id="play" type="button" disabled>Play</button>
+<button id="reset" type="button" disabled>Reset</button>
+<button id="stage" type="button" aria-pressed="false">Dark preview</button>
+</div>
+<p class="status" id="status" role="status">Loading the local GIFs…</p>
+<div class="viewers">
+<figure>
+<canvas id="old" width="128" height="128" role="img" aria-label="Archived Triceratops walk"></canvas>
+<figcaption><strong>Archived walk</strong><br><span id="old-step">10 poses per loop</span></figcaption>
+</figure>
+<figure>
+<canvas id="clean" width="128" height="128" role="img" aria-label="Single-cycle Triceratops walk"></canvas>
+<figcaption><strong>Single cycle</strong><br><span id="clean-step">8 poses per loop</span></figcaption>
+</figure>
+</div>
+<aside>Step to frame 11: the archive returns to A while the single cycle advances to C. No automatic playback; press Play to see the difference over repeated strides.</aside>
+<p><a href="../../sprite-references/22/preview_walk.gif">Download archived walk</a> · <a href="walk-single-cycle.gif">Download single cycle</a></p>
+</main>
+<script type="module">
+const el = id => document.getElementById(id);
+const controls = ["prev", "next", "play", "reset"].map(el);
+const sources = [
+  ["old", "../../sprite-references/22/preview_walk.gif", "ABCDEFGHAB"],
+  ["clean", "walk-single-cycle.gif", "ABCDEFGH"]
+];
+let step = 0, timer = null, clips;
+const status = el("status");
+const stage = el("stage");
+stage.addEventListener("click", () => {
+  const dark = document.body.dataset.stage !== "dark";
+  document.body.dataset.stage = dark ? "dark" : "light";
+  stage.setAttribute("aria-pressed", String(dark));
+});
+
+async function openGif([id, path, poses]) {
+  const response = await fetch(path);
+  if (!response.ok) throw Error("Missing local review GIF");
+  const decoder = new ImageDecoder({ data: await response.arrayBuffer(), type: "image/gif" });
+  const canvas = el(id);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const bitmaps = [];
+  try {
+    await decoder.tracks.ready;
+    if (decoder.tracks.selectedTrack.frameCount !== poses.length ||
+        decoder.tracks.selectedTrack.repetitionCount !== Infinity) throw Error("Unexpected GIF frame count or loop");
+    for (let frameIndex = 0; frameIndex !== poses.length; frameIndex++) {
+      const { image, complete } = await decoder.decode({ frameIndex });
+      try {
+        if (!complete || image.displayWidth !== 128 || image.displayHeight !== 128 ||
+            image.duration !== 140000) throw Error("Unexpected GIF frame dimensions or duration");
+        ctx.clearRect(0, 0, 128, 128);
+        ctx.drawImage(image, 0, 0);
+        bitmaps.push(ctx.getImageData(0, 0, 128, 128));
+      } finally { image.close(); }
+    }
+    return { ctx, bitmaps, poses, label: el(id+"-step") };
+  } finally { decoder.close(); }
+}
+
+function render() {
+  document.body.dataset.step = String(step + 1);
+  for (const { ctx, bitmaps, poses, label } of clips) {
+    const index = step % poses.length;
+    ctx.putImageData(bitmaps[index], 0, 0);
+    label.textContent = `Frame ${index + 1} of ${poses.length} · Pose ${poses[index]}`;
+  }
+  el("prev").disabled = step === 0;
+}
+function pause() {
+  if (timer !== null) clearInterval(timer);
+  timer = null;
+  el("play").textContent = "Play";
+}
+el("play").addEventListener("click", () => {
+  if (timer !== null) return pause();
+  timer = setInterval(() => { step++; render(); }, 140);
+  el("play").textContent = "Pause";
+});
+el("reset").addEventListener("click", () => { pause(); step = 0; render(); });
+el("prev").addEventListener("click", () => { pause(); step = Math.max(step - 1, 0); render(); });
+el("next").addEventListener("click", () => { pause(); step++; render(); });
+window.addEventListener("pagehide", pause);
+try {
+  if (!globalThis.ImageDecoder) throw Error("No browser GIF decoder");
+  clips = await Promise.all(sources.map(openGif));
+  for (const button of controls) button.disabled = false;
+  render();
+  status.textContent = "Both GIFs decoded at 128 px and 140 ms per pose.";
+  document.body.dataset.ready = "true";
+} catch (error) {
+  status.textContent = "Live controls unavailable. Use the download links, or open this page in Chrome on the local HTTP server.";
+  document.body.dataset.ready = "false";
+}
+</script>
+</body>
+</html>
