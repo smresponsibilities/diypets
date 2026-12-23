@@ -118,9 +118,27 @@ pub fn user_packs_dir() -> PathBuf {
     user_data_dir().join("packs")
 }
 
+// Scoop keeps the complete ZIP under <root>/apps/diypets/<version> (or
+// its current junction). The adjacent assets are read-only package resources,
+// not a portable user's settings directory. Require both of Scoop's receipts:
+// a folder called "apps" or a stray manifest alone does not establish ownership.
+fn is_scoop_install_root(root: &std::path::Path) -> bool {
+    let Some(app) = root.parent() else { return false };
+    let eq = |p: &std::path::Path, name: &str| {
+        p.file_name().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(name))
+    };
+    let version_or_current = eq(root, "current") || eq(root, env!("CARGO_PKG_VERSION"));
+    version_or_current && eq(app, "diypets") && app.parent().is_some_and(|p| eq(p, "apps"))
+        && root.join("manifest.json").is_file() && root.join("install.json").is_file()
+}
+
+fn is_managed_resource_root(root: &std::path::Path) -> bool {
+    root.join(".diypets-managed").is_file() || (cfg!(windows) && is_scoop_install_root(root))
+}
+
 pub fn local_project_root() -> Option<PathBuf> {
     let packaged = std::env::current_exe().ok().and_then(|exe| resource_root_for(&exe));
-    if packaged.as_ref().is_some_and(|p| p.join(".diypets-managed").is_file()) {
+    if packaged.as_deref().is_some_and(is_managed_resource_root) {
         return packaged;
     }
     if let Ok(cwd) = std::env::current_dir()
@@ -150,7 +168,7 @@ fn resource_root_for(exe: &Path) -> Option<PathBuf> {
 // Package managers own the resource tree. Never put preferences, downloads,
 // thumbnails or exported pets in a marked immutable system/store location.
 fn writable_resource_root(root: Option<PathBuf>) -> Option<PathBuf> {
-    root.filter(|p| !p.join(".diypets-managed").is_file())
+    root.filter(|p| !is_managed_resource_root(p))
 }
 
 pub fn writable_project_root() -> Option<PathBuf> {
