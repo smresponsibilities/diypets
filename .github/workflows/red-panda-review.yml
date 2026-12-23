@@ -1,0 +1,27 @@
+name: Red Panda master and walk/rest study
+on:
+  pull_request:
+    paths:
+      - docs/sprite-candidates/red-panda/**
+      - .github/workflows/red-panda-review.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild original source and check planted steps and rest loops
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/red-panda-venv"
+          "$RUNNER_TEMP/red-panda-venv/bin/python" -m pip install Pillow==11.3.0
+          "$RUNNER_TEMP/red-panda-venv/bin/python" docs/sprite-candidates/red-panda/render.py "$RUNNER_TEMP/red-panda"
+          for name in receipt.json master.svg; do
+            cmp "docs/sprite-candidates/red-panda/$name" "$RUNNER_TEMP/red-panda/$name"
+          done

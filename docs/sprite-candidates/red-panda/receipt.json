@@ -1,0 +1,145 @@
+{
+  "issue": 5,
+  "candidate": "Red Panda only",
+  "status": "review-alone, no shipped mascot",
+  "native_size": 32,
+  "ground_row": 27,
+  "preview": [
+    128,
+    256
+  ],
+  "frames_per_clip": 4,
+  "frame_duration_ms": 140,
+  "adjacent_and_wrap_alpha_changes": {
+    "walk": [
+      36,
+      39,
+      26,
+      37
+    ],
+    "sleep": [
+      11,
+      6,
+      21,
+      4
+    ]
+  },
+  "ground_row_opaque_columns": {
+    "walk": [
+      [
+        7,
+        8,
+        9,
+        10,
+        23,
+        24,
+        25,
+        26
+      ],
+      [
+        7,
+        8,
+        9,
+        10,
+        17,
+        18,
+        19,
+        20
+      ],
+      [
+        7,
+        8,
+        9,
+        10,
+        22,
+        23,
+        24,
+        25
+      ],
+      [
+        11,
+        12,
+        13,
+        14,
+        22,
+        23,
+        24,
+        25
+      ]
+    ],
+    "sleep": [
+      [
+        10,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      [
+        10,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      [
+        10,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ],
+      [
+        10,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24
+      ]
+    ]
+  },
+  "provenance": "original integer-pixel polygons, no Cat/Fox or modern Panda/Raccoon reuse",
+  "pose_sha256": [
+    "c7f36e8cdf9e7d93efce8066842fdf1fbb65240448375986316ca0472230f897",
+    "ff6b885dbc05998c7b9b9420fa41a1e4b02f667fe4b4490e088acdd8c9698ff7",
+    "6b9f77d226e024326a7dee48ca80bb9a08edc7034fa9eb3338d3a5b786245e6d",
+    "f1396856de2a87d12a64a0d08f7023a3b1c10aa48dd332eb08e80181e0a2ccfe",
+    "79de88237f354fc672a0c0f9d2a8d33b368e9e39522a0c66561a775562ba3adf",
+    "e9da1e9fc4eeaef84a6a92aa9b480f69ee77c7c6aea963e2b8dd19c527176653",
+    "e7b70d9bd45501d4f063aa6db38e7af94bb5458378330808560873e3c2715fa1",
+    "23e6e604634a6836d85a42e4997f4b3c90f4adbe3a66ca2ed0abbf29e74604d2",
+    "da96d7907ee06c9038d76e3b37a53a07c63a8038e5cf868f99a505a0ad02cb10"
+  ]
+}
