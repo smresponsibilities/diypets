@@ -1,0 +1,31 @@
+{
+  "native_px": 128,
+  "design_grid_px": 64,
+  "bottom_opaque_y": 117,
+  "single_connected_silhouette": true,
+  "identical_feet_and_tail_crop": true,
+  "alpha_only_0_or_255": true,
+  "pixel_grid_roundtrip": true,
+  "clips": {
+    "blink": {
+      "frames": 4,
+      "gif_frame_ms": 140,
+      "head_pixels_changed_each_step_and_wrap": [
+        356,
+        1836,
+        1796,
+        380
+      ]
+    },
+    "hoot": {
+      "frames": 4,
+      "gif_frame_ms": 140,
+      "head_pixels_changed_each_step_and_wrap": [
+        2176,
+        2340,
+        2296,
+        2240
+      ]
+    }
+  }
+}
