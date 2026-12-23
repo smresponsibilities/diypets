@@ -1,3 +1,5 @@
+**New:** [Four authored source-role sheets and playable native GIFs](four-sheets.md). The original native review pack is preserved; a softened turn transition stays preview-only.
+
 **New:** [parser-verified local review pack, turn, sit, fall, and land](review-pack/README.md). The first motion study below is kept as evidence. Still no shipped roster changes.
 
 # Pebble Scout: Penguin #71 + legacy #33
