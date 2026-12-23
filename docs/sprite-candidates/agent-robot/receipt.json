@@ -1,0 +1,27 @@
+{
+  "issue": 54,
+  "status": "unapproved-master-study",
+  "algorithm": "hand-placed integer pixel polygons",
+  "native_dimensions": [
+    32,
+    32
+  ],
+  "ground_row": 28,
+  "outline_alpha": [
+    0,
+    255
+  ],
+  "states": [
+    "thinking",
+    "build-passed",
+    "tests-failed",
+    "token-burst"
+  ],
+  "face_only_diff_pixels": [
+    0,
+    17,
+    16,
+    17
+  ],
+  "master_pixel_sha256": "380789b089ee0a0dca7053313980d74dd9ba0cd8138493bd36808a5c3f5fd06c"
+}
