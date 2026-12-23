@@ -1,0 +1,88 @@
+{
+  "issue": 59,
+  "candidate": "original Moonbell Jellyfish only",
+  "status": "master-and-pulse/drift-study-only",
+  "native": 32,
+  "preview": [
+    128,
+    256
+  ],
+  "pulse_ms": 140,
+  "slow_drift_preview_ms": 280,
+  "sampling_frames": 8,
+  "ground_y": "not applicable: swimmer centerline study",
+  "measured_static_x_centres": [
+    15.5,
+    15.5,
+    15.5,
+    15.5,
+    15.5,
+    15.5,
+    15.5,
+    15.5
+  ],
+  "measured_drift_x_centres": [
+    14.5,
+    15.5,
+    16.5,
+    16.5,
+    15.5,
+    14.5,
+    14.5,
+    14.5
+  ],
+  "exact_drift_pixel_translation": [
+    [
+      -1,
+      0
+    ],
+    [
+      0,
+      -1
+    ],
+    [
+      1,
+      -2
+    ],
+    [
+      1,
+      -1
+    ],
+    [
+      0,
+      0
+    ],
+    [
+      -1,
+      1
+    ],
+    [
+      -1,
+      2
+    ],
+    [
+      -1,
+      1
+    ]
+  ],
+  "adjacent_and_wrap_pulse_mask_diff": [
+    22,
+    64,
+    22,
+    36,
+    68,
+    20,
+    64,
+    40
+  ],
+  "original_pixels": [
+    "6a751cbccce3452ce9fb163d909f63a453262cce59ca4ded58ac044c546ac771",
+    "9fc5e928a6849755bfc505dc7c62c216bc64cbcd6b3203bb9d360e27a45555f7",
+    "b7e005c1cf445c40a75ebb333b1aee5dfdfdc8a1ddc473fff1873f0266790ab4",
+    "2b88ea87bb5a0141ab4211062a4fecdf7548e573d38806f20d3356ca2ba26249",
+    "d75e1ccd25414e40eab2d1152ac1f52a37b17a5d0fca19c42a76402bee8b9e83",
+    "afeb7616a5f397872f0763ac4e524d5765c85660b4fa54ae18380029214c7bcd",
+    "9c8de7281ede16bbfb63dcc22e84fb5261e6ea07155ed64a4195333ead972ab2",
+    "b6927600b63e4126392a14bd2c86e32e275a87bb0df5816122e16b4c3040465e"
+  ]
+}

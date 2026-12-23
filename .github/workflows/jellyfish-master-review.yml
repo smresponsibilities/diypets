@@ -1,0 +1,27 @@
+name: Jellyfish moonbell study
+on:
+  pull_request:
+    paths:
+      - docs/sprite-candidates/jellyfish/**
+      - .github/workflows/jellyfish-master-review.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rebuild exact mask, centerline and decoded native and 2× loops
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/jellyfish-venv"
+          "$RUNNER_TEMP/jellyfish-venv/bin/python" -m pip install Pillow==11.3.0
+          "$RUNNER_TEMP/jellyfish-venv/bin/python" docs/sprite-candidates/jellyfish/render.py "$RUNNER_TEMP/jellyfish"
+          for name in receipt.json master.svg; do
+            cmp "docs/sprite-candidates/jellyfish/$name" "$RUNNER_TEMP/jellyfish/$name"
+          done
