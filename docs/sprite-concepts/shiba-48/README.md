@@ -1,3 +1,5 @@
+**New:** [five original 2×2 sheets, real animated GIFs, and clean regeneration checks](phase-sheets.md). The earlier study below remains unchanged.
+
 # Taller stance, pointed face and expressive curled tail: #48 review study
 
 ![Contact sheet](contact-sheet.png)
