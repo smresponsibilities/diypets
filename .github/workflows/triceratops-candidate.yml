@@ -1,0 +1,46 @@
+name: Triceratops candidate evidence
+on:
+  pull_request:
+    paths:
+      - .github/workflows/triceratops-candidate.yml
+      - scripts/validate_triceratops_candidate.py
+      - tests/triceratops_candidate.rs
+      - docs/sprite-candidates/triceratops/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Create pinned-source review pack and loop evidence
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sprite-venv"
+          "$RUNNER_TEMP/sprite-venv/bin/python" -m pip install Pillow==11.3.0
+          "$RUNNER_TEMP/sprite-venv/bin/python" scripts/validate_triceratops_candidate.py --out "$RUNNER_TEMP/triceratops"
+          for clip in walk sleep frill-action; do
+            ffmpeg -hide_banner -loglevel error -f gif -ignore_loop 0 -i "$RUNNER_TEMP/triceratops/$clip-2x.gif" \
+              -t 4.2 -vf fps=30 -pix_fmt yuv420p "$RUNNER_TEMP/triceratops/$clip.mp4"
+          done
+      - name: Install CI GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Runner parser and state transitions, isolated Doctor and Studio CLI
+        run: |
+          export DIYPETS_TRICERATOPS_CANDIDATE="$RUNNER_TEMP/triceratops/deskpet.xml"
+          cargo test --locked --test triceratops_candidate -- --ignored --nocapture
+      - name: Verify shipping roster and existing binary-only route remain unchanged
+        run: cargo test --locked --test approved_roster --test binary_only
+      - name: Upload non-shipping pack and visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diypets-triceratops-review
+          path: ${{ runner.temp }}/triceratops
+          if-no-files-found: error
