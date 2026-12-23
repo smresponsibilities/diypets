@@ -1,0 +1,170 @@
+{
+  "01-side-step": {
+    "role": "Four planted-step anchors from the full six-pose side gait.",
+    "native_state": "1",
+    "atlas_ids": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "sheet_ids": [
+      0,
+      2,
+      3,
+      5
+    ],
+    "review_pose_override": null,
+    "review_loop_ids": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "holds_ms": [
+      140,
+      140,
+      140,
+      140,
+      140,
+      140
+    ],
+    "cycle_style": "authored cycle",
+    "adjacent_and_wrap_changed_32px_pixels": [
+      97,
+      95,
+      78,
+      89,
+      79,
+      81
+    ],
+    "ground_y": 112
+  },
+  "02-tuck-rest": {
+    "role": "Four complete claw-tuck/closed-eye rest poses.",
+    "native_state": "13",
+    "atlas_ids": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "sheet_ids": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "review_pose_override": null,
+    "review_loop_ids": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "holds_ms": [
+      320,
+      320,
+      320,
+      320
+    ],
+    "cycle_style": "authored cycle",
+    "adjacent_and_wrap_changed_32px_pixels": [
+      43,
+      54,
+      44,
+      56
+    ],
+    "ground_y": 112
+  },
+  "03-turn": {
+    "role": "Four pivot poses, lateral to quarter/front.",
+    "native_state": "7",
+    "atlas_ids": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "sheet_ids": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "review_pose_override": 1,
+    "review_loop_ids": [
+      13,
+      14,
+      15,
+      16,
+      15,
+      14
+    ],
+    "holds_ms": [
+      140,
+      140,
+      140,
+      140,
+      140,
+      140
+    ],
+    "cycle_style": "review ping-pong; actual state is one-shot",
+    "adjacent_and_wrap_changed_32px_pixels": [
+      124,
+      205,
+      108,
+      108,
+      205,
+      124
+    ],
+    "ground_y": 112
+  },
+  "04-soft-landing": {
+    "role": "Four complete landing compression/recovery poses.",
+    "native_state": "9",
+    "atlas_ids": [
+      20,
+      21,
+      22,
+      23
+    ],
+    "sheet_ids": [
+      20,
+      21,
+      22,
+      23
+    ],
+    "review_pose_override": null,
+    "review_loop_ids": [
+      20,
+      21,
+      22,
+      23,
+      22,
+      21
+    ],
+    "holds_ms": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "cycle_style": "review ping-pong; actual state is one-shot",
+    "adjacent_and_wrap_changed_32px_pixels": [
+      71,
+      85,
+      77,
+      77,
+      85,
+      71
+    ],
+    "ground_y": 112
+  }
+}

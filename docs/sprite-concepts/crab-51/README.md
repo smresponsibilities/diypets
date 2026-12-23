@@ -1,3 +1,5 @@
+**New:** [Four role-specific source sheets and playable native GIFs](four-sheets.md). Native review pack preserved; the new smoother pivot is preview-only.
+
 **New:** [eSheep review candidate and verification status](review-pack/README.md). The original motion study is kept below. No shipped changes.
 
 # Copper Pot: original crab for #51
