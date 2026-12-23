@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "referenceSha256": {
+    "preview.gif": "f433f0a54f56a147d065b4395514df037695a1d27392efd231fed331646a1e2e",
+    "preview_walk.gif": "3678f27765b81ef318f72db945ebffcd140990ab71f9f75af2ce0af8874d0316"
+  },
+  "outputSha256": "45374c1f6e693db9fe605dd59b2ab16dfb52c65bdf87d17b34d10edc0c72c23d",
+  "archiveOrder": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "A",
+    "B"
+  ],
+  "cycleOrder": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H"
+  ],
+  "frameDurationMs": 140,
+  "archivePeriodMs": 1400,
+  "reviewPeriodMs": 1120,
+  "removedFrameNumbersOneBased": [
+    9,
+    10
+  ],
+  "keptGifPrefixBitExact": true,
+  "decodedFrameSha256": [
+    "4c3357ea936e987d2a62d892ae29526b5abd37eff59274432e55e7e5c7219932",
+    "0edcd368a0a7df9a73c6365e66a4d41053e4b12cd886cd0b36d616e0f499dba3",
+    "0290bff9e40049f7c9386e627a4f3b36973a76aee20afef73bf758db4a86431d",
+    "838e10d9931b978cd3ad3b81ada4a4574d061f172361596f1422cfb42fe3cad5",
+    "2d68e251664cda21ddcc92de5ed398c6a261c710d80d239fe65537ee4d84de25",
+    "7ba6fd93a6a7fbab4d8aaa2e5e83d887ed29a07e04d890e4adb9befdeea7bc42",
+    "fa06fd2293f425b4912475ec7bcc35ff8eb28ef33619bd559bb7fb1efa2e4bba",
+    "7de5e4cd2338fca76a8bac0ad62465111aefb0e370fc751956bf47efc58eece7"
+  ],
+  "originalArchiveModified": false,
+  "nativeAssetOrRuntimeEvidence": false
+}
