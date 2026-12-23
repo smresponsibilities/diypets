@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "source_sha256": {
+    "contact_sheet.png": "f11020166403dcfbdfbada721105ffe6d317fb184814e8ef3be5e1437f683c4d",
+    "preview.gif": "d764a01aaa212c8b58cc52b1fe1481ef2959969ef3f4313f32c4efc122a796a3",
+    "walk.gif": "adff59d622a66c30c1ebfd75050ece667a7ce65264bb0eba1037b83a1c45883d"
+  },
+  "archive_montage_cells": 10,
+  "archive_montage_identical_cell_pairs_1_based": [
+    [
+      1,
+      7
+    ],
+    [
+      2,
+      8
+    ]
+  ],
+  "playback_frames": 8,
+  "playback_indices": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "playback_durations_ms": {
+    "walk": [
+      140,
+      140,
+      140,
+      140,
+      140,
+      140,
+      140,
+      140
+    ],
+    "preview": [
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200
+    ]
+  },
+  "rgba_hashes": [
+    "83eae9116b0d406858c4d7851ecab0a426daf60462992e5c10133407457ef31f",
+    "6c1a869233dd8bd19663291888d262b77a56348346394e3e97ace03f3b223de7",
+    "60413c0af42ebf79360af45b295650e20c6b1cf51ecdb4efb49d6f4a0afc433d",
+    "e1dbd6cb664ea89f150fdca941d10c7c992bbcf0f86654ec51102bf3c019d0fd",
+    "34dc73b32f0199ddee2e12db3160c659ab8d21029c70a89cd25a8a8074aa6728",
+    "43482a3f23daec203beef6b46cfd717b8d3eccdcbca79ea3e7d5cc00b1ea3b1c",
+    "c5b9505cefc07ed5c73b7d4513d7df87c27545bb5dbb4573e6a738a3fb9766d5",
+    "4cbaeab01eea7ec1fa7e77324f85acf0e342f525de01c6211f25385f7e7f3628"
+  ],
+  "alpha_component_sizes_8_connected": [
+    [
+      4286
+    ],
+    [
+      4420
+    ],
+    [
+      4440
+    ],
+    [
+      4414
+    ],
+    [
+      4328
+    ],
+    [
+      4577
+    ],
+    [
+      4648
+    ],
+    [
+      4408
+    ]
+  ],
+  "alpha_bounds_ltrb_exclusive_right_bottom": [
+    [
+      7,
+      45,
+      111,
+      115
+    ],
+    [
+      5,
+      37,
+      110,
+      113
+    ],
+    [
+      15,
+      29,
+      118,
+      114
+    ],
+    [
+      14,
+      30,
+      114,
+      116
+    ],
+    [
+      9,
+      17,
+      113,
+      95
+    ],
+    [
+      5,
+      22,
+      112,
+      102
+    ],
+    [
+      15,
+      28,
+      118,
+      110
+    ],
+    [
+      14,
+      23,
+      117,
+      103
+    ]
+  ],
+  "rgba_adjacent_pixels": [
+    5322,
+    5676,
+    4726,
+    5751,
+    5100,
+    5783,
+    5382
+  ],
+  "rgba_wrap_pixels": 6231,
+  "playback_or_source_modified": false,
+  "ground_lock_established": false,
+  "runtime_atlas_tested": false
+}
