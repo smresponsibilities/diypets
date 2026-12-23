@@ -1,0 +1,8 @@
+{
+  "issue": 47,
+  "status": "unapproved-master-and-one-pose",
+  "ground_row": 27,
+  "gesture_pixel_diff": 41,
+  "master_pixel_sha256": "cffecc4b981b30f5171aad45ecdedf1fdc9ff6d6a2f3103c851bee1ae03c9ad5",
+  "snack_pixel_sha256": "f607932fcaf00204f7e2fb0d425e573d69fb9dab890a535263e275f3397dc995"
+}
