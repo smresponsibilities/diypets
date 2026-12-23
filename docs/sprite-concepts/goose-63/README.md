@@ -1,3 +1,5 @@
+**New:** [parser-verified eSheep review pack and authored turn/fall](review-pack/README.md). The earlier art study is retained below. No shipped changes.
+
 # Cloud Honk: original goose waddle, bill and rest for #63
 
 White goose with a tall articulated neck, alternating six-phase waddle, four-phase bill/neck gesture and four-phase tucked rest. Companion to #114 Duck. No sound, notes, tracks, input or mischief toggle implemented.
