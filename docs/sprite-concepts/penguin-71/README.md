@@ -1,3 +1,5 @@
+**New:** [parser-verified local review pack, turn, sit, fall, and land](review-pack/README.md). The first motion study below is kept as evidence. Still no shipped roster changes.
+
 # Pebble Scout: Penguin #71 + legacy #33
 
 Original left-facing penguin with independently moving feet (six-phase waddle and six-phase faster, longer stepping), plus four-pose doze. Keeps row 27 grounded. Not a recolor of legacy #33.
