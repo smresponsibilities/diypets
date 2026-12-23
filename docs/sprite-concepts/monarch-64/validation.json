@@ -1,0 +1,117 @@
+{
+  "source_px": 32,
+  "host_tile_px": 128,
+  "alpha": [
+    0,
+    255
+  ],
+  "diagonal_antenna_connections_allowed": true,
+  "clips": {
+    "flutter": {
+      "bounds_source_px": [
+        [
+          5,
+          4,
+          30,
+          24
+        ],
+        [
+          5,
+          1,
+          23,
+          22
+        ],
+        [
+          5,
+          12,
+          30,
+          27
+        ],
+        [
+          5,
+          8,
+          26,
+          22
+        ]
+      ],
+      "left_eye_anchor_y": [
+        16,
+        15,
+        17,
+        16
+      ],
+      "wing_changed_source_pixels_per_transition_including_wrap": [
+        233,
+        245,
+        199,
+        179
+      ],
+      "wing_spot_counts": [
+        11,
+        9,
+        11,
+        9
+      ],
+      "frame_ms": 140,
+      "gif_sizes_px": [
+        32,
+        64,
+        128,
+        256
+      ]
+    },
+    "land": {
+      "bounds_source_px": [
+        [
+          5,
+          4,
+          30,
+          24
+        ],
+        [
+          5,
+          4,
+          27,
+          26
+        ],
+        [
+          5,
+          8,
+          24,
+          27
+        ],
+        [
+          5,
+          6,
+          22,
+          27
+        ]
+      ],
+      "left_eye_anchor_y": [
+        16,
+        18,
+        21,
+        21
+      ],
+      "wing_changed_source_pixels_per_transition_including_wrap": [
+        188,
+        189,
+        118,
+        244
+      ],
+      "wing_spot_counts": [
+        11,
+        11,
+        8,
+        8
+      ],
+      "frame_ms": 140,
+      "gif_sizes_px": [
+        32,
+        64,
+        128,
+        256
+      ]
+    }
+  }
+}
