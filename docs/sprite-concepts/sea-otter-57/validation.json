@@ -1,0 +1,114 @@
+{
+  "design_grid_px": 64,
+  "native_px": 128,
+  "fixed_head_anchor": true,
+  "transparent_silhouette_connected": true,
+  "integer_grid_roundtrip": true,
+  "no_ground_baseline_required": true,
+  "loops": {
+    "swim": {
+      "bounds": [
+        [
+          10,
+          38,
+          122,
+          92
+        ],
+        [
+          10,
+          38,
+          122,
+          100
+        ],
+        [
+          10,
+          38,
+          122,
+          90
+        ],
+        [
+          10,
+          38,
+          122,
+          94
+        ]
+      ],
+      "alpha_centroid_y": [
+        66.18,
+        67.57,
+        65.29,
+        65.09
+      ],
+      "aft_changed_pixels_each_step_and_wrap": [
+        740,
+        756,
+        600,
+        720
+      ],
+      "forelimb_changed_pixels_each_step_and_wrap": [
+        372,
+        264,
+        404,
+        252
+      ],
+      "preview_frame_ms": [
+        140,
+        140,
+        140,
+        140
+      ]
+    },
+    "float": {
+      "bounds": [
+        [
+          10,
+          38,
+          122,
+          96
+        ],
+        [
+          10,
+          38,
+          122,
+          96
+        ],
+        [
+          10,
+          36,
+          122,
+          96
+        ],
+        [
+          10,
+          38,
+          122,
+          96
+        ]
+      ],
+      "alpha_centroid_y": [
+        67.54,
+        66.84,
+        66.33,
+        66.96
+      ],
+      "aft_changed_pixels_each_step_and_wrap": [
+        356,
+        216,
+        324,
+        264
+      ],
+      "forelimb_changed_pixels_each_step_and_wrap": [
+        100,
+        116,
+        116,
+        100
+      ],
+      "preview_frame_ms": [
+        140,
+        140,
+        140,
+        140
+      ]
+    }
+  }
+}
