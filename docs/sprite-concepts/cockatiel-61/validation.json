@@ -1,0 +1,108 @@
+{
+  "design_grid": 64,
+  "native_tile": 128,
+  "two_value_alpha": true,
+  "integer_grid_roundtrip": true,
+  "silhouette_four_connected": true,
+  "clips": {
+    "perch": {
+      "lowest_opaque_rows": [
+        117,
+        117,
+        117,
+        117
+      ],
+      "sprite_widths": [
+        100,
+        100,
+        100,
+        100
+      ],
+      "changed_pixels_each_step_and_wrap": [
+        632,
+        1704,
+        1676,
+        608
+      ],
+      "wing_changed_pixels_each_step_and_wrap": [
+        24,
+        184,
+        184,
+        24
+      ],
+      "beak_changed_pixels_each_step_and_wrap": [
+        177,
+        267,
+        265,
+        173
+      ],
+      "frame_ms": 140
+    },
+    "hop": {
+      "lowest_opaque_rows": [
+        117,
+        117,
+        109,
+        117
+      ],
+      "sprite_widths": [
+        100,
+        102,
+        108,
+        100
+      ],
+      "changed_pixels_each_step_and_wrap": [
+        2116,
+        6576,
+        6552,
+        2060
+      ],
+      "wing_changed_pixels_each_step_and_wrap": [
+        496,
+        2240,
+        2212,
+        508
+      ],
+      "beak_changed_pixels_each_step_and_wrap": [
+        191,
+        310,
+        252,
+        173
+      ],
+      "frame_ms": 140
+    },
+    "talk": {
+      "lowest_opaque_rows": [
+        117,
+        117,
+        117,
+        117
+      ],
+      "sprite_widths": [
+        100,
+        100,
+        100,
+        100
+      ],
+      "changed_pixels_each_step_and_wrap": [
+        100,
+        784,
+        812,
+        80
+      ],
+      "wing_changed_pixels_each_step_and_wrap": [
+        0,
+        112,
+        112,
+        0
+      ],
+      "beak_changed_pixels_each_step_and_wrap": [
+        96,
+        157,
+        183,
+        78
+      ],
+      "frame_ms": 140
+    }
+  }
+}
