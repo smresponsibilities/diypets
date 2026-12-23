@@ -4,6 +4,7 @@ on:
     paths:
       - 'docs/**'
       - 'scripts/test-product-website.mjs'
+      - 'scripts/release_checks.mjs'
       - '.github/workflows/product-website.yml'
   workflow_dispatch:
 permissions:
@@ -38,10 +39,21 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
-          const res=await fetch('https://api.github.com/repos/smresponsibilities/diypets/releases/latest',{headers:{'User-Agent':'diypets-website-ci','Authorization':'Bearer '+process.env.GH_TOKEN}});
+          import {readWithRetry} from './scripts/release_checks.mjs';
+          const res=await readWithRetry(
+            ()=>fetch('https://api.github.com/repos/smresponsibilities/diypets/releases/latest',{
+              headers:{'User-Agent':'diypets-website-ci','Authorization':'Bearer '+process.env.GH_TOKEN},
+              signal:AbortSignal.timeout(20000)
+            }),
+            {attempts:4,sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))}
+          );
           assert.ok(res.ok,'release API status '+res.status);
           const release=await res.json();
+          assert.equal(release.draft,false,'latest must be published');
+          assert.equal(release.prerelease,false,'latest must be stable');
+          assert.match(release.tag_name,/^v\d+\.\d+\.\d+$/);
           const names=new Set(release.assets.map(a=>a.name));
+          assert.equal(names.size,release.assets.length,'duplicate asset names');
           for(const name of ['diypets-x86_64-pc-windows-msvc.zip','diypets-aarch64-apple-darwin.tar.gz','diypets-x86_64-unknown-linux-gnu.tar.gz']) assert.ok(names.has(name),name);
           console.log(release.tag_name, [...names].join(', '));
           JS

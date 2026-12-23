@@ -27,6 +27,7 @@ jobs:
       - run: python -m pip install pillow numpy
       - run: node scripts/test_release_preflight.mjs
       - run: node scripts/test_release_checks.mjs
+      - run: python scripts/test_package_skill.py
       - run: python scripts/test_stable_deb.py
       - run: python scripts/test_stage_aur_candidate.py
       - run: python scripts/test_native_transactions.py
@@ -94,6 +95,8 @@ jobs:
           DIYPETS_RELEASE_FIXTURE="$PWD/published-release.json" cargo test --locked --lib updates::tests::published_release_contract -- --ignored --nocapture
       - name: Exercise direct public HTTPS release discovery
         if: runner.os == 'Linux'
+        env:
+          DIYPETS_CI_READ_TOKEN: ${{ github.token }}
         run: |
           cargo test --locked --lib updates::tests::public_https_release_contract -- --ignored --nocapture
           cargo test --locked --lib registry_updates::tests::public_cargo_source_contract -- --ignored --nocapture

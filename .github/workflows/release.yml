@@ -16,6 +16,16 @@ on:
         required: false
         default: false
         type: boolean
+      submit_winget:
+        description: Submit WinGet PR after GitHub and crates.io publication (opt-in)
+        required: false
+        default: false
+        type: boolean
+      recover_draft:
+        description: "Optional explicit failed-draft recovery: exact draft ID:old tag commit SHA"
+        required: false
+        default: ""
+        type: string
   # One-shot, explicit expensive acceptance. A label left on a PR does
   # NOT trigger another matrix when that PR receives subsequent commits.
   pull_request:
@@ -32,7 +42,7 @@ concurrency:
 
 jobs:
   release-preflight:
-    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all)
+    if: github.event_name == 'workflow_dispatch' && (inputs.draft_tag != '' || inputs.publish_all || inputs.submit_winget || inputs.recover_draft != '')
     runs-on: ubuntu-latest
     timeout-minutes: 100
     permissions:
@@ -43,14 +53,25 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require configured WinGet submission when explicitly requested
+        if: inputs.submit_winget
+        env:
+          WINGET_OPT_IN: ${{ vars.WINGET_AUTO_SUBMIT }}
+          WINGET_TOKEN_PRESENT: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN != '' }}
+        run: |
+          test "$WINGET_OPT_IN" = true || { echo "Set WINGET_AUTO_SUBMIT=true"; exit 1; }
+          test "$WINGET_TOKEN_PRESENT" = true || { echo "Configure WINGET_CREATE_GITHUB_TOKEN"; exit 1; }
       - name: Require current main, matching version and exact successful CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
           WAIT_FOR_CI: "true"
+          RECOVER_DRAFT: ${{ inputs.recover_draft }}
+          PUBLISH_ALL: ${{ inputs.publish_all }}
+          SUBMIT_WINGET: ${{ inputs.submit_winget }}
         run: node scripts/prepare_release.mjs
       - name: Confirm crate version is not published before native builds
-        if: inputs.publish_all
+        if: inputs.publish_all || inputs.recover_draft != ''
         env:
           TAG: ${{ inputs.draft_tag }}
         run: node scripts/release_checks.mjs crate-absent "$TAG"
@@ -64,7 +85,10 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: diypets-x86_64-pc-windows-msvc
-          - os: macos-15
+          # Version-specific labels repeatedly failed runner allocation.
+          # Match the actual successful standard CI scheduling label.
+          # The architecture assertion below still requires Apple Silicon.
+          - os: macos-latest
             target: aarch64-apple-darwin
             artifact: diypets-aarch64-apple-darwin
           - os: ubuntu-24.04
@@ -85,6 +109,14 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev pkg-config
+      - name: Verify native Apple Silicon runner identity
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          rustc -vV
       - name: Build release binaries
         run: cargo build --locked --release --target ${{ matrix.target }}
       - name: Package Windows zip + SHA256
@@ -389,12 +421,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-evidence-${{ matrix.target }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: native-evidence/
           if-no-files-found: warn
+      - name: Exclude the checked-in skill from non-Linux artifacts
+        if: runner.os != 'Linux'
+        shell: bash
+        run: rm -f dist/diypets.skill
       - name: Preserve the exact tested release archives
         uses: actions/upload-artifact@v4
         with:
           name: verified-package-${{ matrix.target }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: |
             diypets-*.zip
             diypets-*.zip.sha256
@@ -425,9 +463,29 @@ jobs:
           set -euo pipefail
           test -z "$(git status --porcelain)"
           cargo publish --locked --dry-run
+  verify-package-assembly:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-package-*
+          merge-multiple: false
+          path: verified-input
+      - name: Assemble actual three-platform artifacts without collisions
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -c 'import tomllib; print("v"+tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          node scripts/release_checks.mjs assemble verified-input verified "$TAG"
   publish:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.draft_tag != ''
-    needs: [build, cargo-package-dry-run]
+    needs: [build, cargo-package-dry-run, verify-package-assembly]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -436,8 +494,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: verified-package-*
-          merge-multiple: true
-          path: verified
+          merge-multiple: false
+          path: verified-input
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -446,7 +504,7 @@ jobs:
       - name: Verify complete exact archive set and SHA-256
         env:
           TAG: ${{ inputs.draft_tag }}
-        run: node release-source/scripts/release_checks.mjs local verified "$TAG"
+        run: node release-source/scripts/release_checks.mjs assemble verified-input verified "$TAG"
       - name: Recheck release eligibility immediately before mutation
         id: final-check
         if: github.event_name == 'workflow_dispatch'
@@ -454,7 +512,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRAFT_TAG: ${{ inputs.draft_tag }}
+          RECOVER_DRAFT: ${{ inputs.recover_draft }}
         run: node scripts/prepare_release.mjs
+      - name: Recover only the explicitly identified unpublished draft after fresh acceptance
+        if: inputs.recover_draft != ''
+        working-directory: release-source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.draft_tag }}
+          RECOVERY_ID: ${{ steps.final-check.outputs.recovery_id }}
+          RECOVERY_SHA: ${{ steps.final-check.outputs.recovery_sha }}
+        run: |
+          set -euo pipefail
+          node scripts/release_checks.mjs crate-absent "$TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          [[ "$RECOVERY_ID" =~ ^[1-9][0-9]*$ && "$RECOVERY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
+          current_tag="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')"
+          if [[ "$current_tag" == "commit:$RECOVERY_SHA" ]]; then
+            # Server-enforced expected SHA; no unguarded force push.
+            gh auth setup-git
+            git push --force-with-lease="refs/tags/$TAG:$RECOVERY_SHA" origin "$GITHUB_SHA:refs/tags/$TAG"
+          elif [[ "$current_tag" != "commit:$GITHUB_SHA" ]]; then
+            echo "Recovery tag changed unexpectedly" >&2; exit 1
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
+          # Recheck the same unpublished draft immediately before removal.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID" | jq -e --arg tag "$TAG" --argjson id "$RECOVERY_ID" '.id == $id and .tag_name == $tag and .draft == true and .prerelease == false' >/dev/null
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$RECOVERY_ID"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
       - name: Create exact tag and draft from verified archives
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -462,11 +549,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.draft_tag }}
           NEEDS_TAG: ${{ steps.final-check.outputs.needs_tag }}
+          RECOVERY_ID: ${{ steps.final-check.outputs.recovery_id }}
         run: |
           set -euo pipefail
-          if [[ "$NEEDS_TAG" == true ]]; then
+          if [[ "$NEEDS_TAG" == true && -z "$RECOVERY_ID" ]]; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
-          elif [[ "$NEEDS_TAG" != false ]]; then
+          elif [[ "$NEEDS_TAG" != false && -z "$RECOVERY_ID" ]]; then
             echo "Missing tag decision" >&2; exit 1
           fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
@@ -478,6 +566,10 @@ jobs:
             verified/dist/diypets.skill
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/draft-release.json"
           node release-source/scripts/release_checks.mjs metadata "$RUNNER_TEMP/draft-release.json" "$TAG" draft
+          dest="$(mktemp -d)"
+          trap 'rm -rf "$dest"' EXIT
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
+          node release-source/scripts/release_checks.mjs compare verified "$dest" "$TAG"
           printf 'Draft ready: https://github.com/%s/releases\n' "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
   publish-crate:
@@ -512,8 +604,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: verified-package-*
-          merge-multiple: true
-          path: verified
+          merge-multiple: false
+          path: verified-input
       - name: Compare all nine uploaded assets with this run's tested packages
         shell: bash
         env:
@@ -523,8 +615,9 @@ jobs:
           set -euo pipefail
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/publish-release.json"
           node scripts/release_checks.mjs metadata "$RUNNER_TEMP/publish-release.json" "$TAG" stable
+          node scripts/release_checks.mjs assemble verified-input verified "$TAG"
           dest="$(mktemp -d)"
-          trap 'rm -rf "$dest" verified' EXIT
+          trap 'rm -rf "$dest" verified verified-input' EXIT
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dest" --pattern '*'
           node scripts/release_checks.mjs compare verified "$dest" "$TAG"
       - name: Reject an already published crate version
@@ -551,6 +644,8 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           set -euo pipefail
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.type + ":" + .object.sha')" = "commit:$GITHUB_SHA"
           draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
           if [[ "$draft" == true ]]; then
@@ -568,3 +663,15 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           printf 'Published GitHub release: https://github.com/%s/releases/tag/%s\nPublished crate: https://crates.io/crates/diypets/%s\n' "$GITHUB_REPOSITORY" "$TAG" "${TAG#v}" >> "$GITHUB_STEP_SUMMARY"
+
+  distribute-winget:
+    # Reuse the fully validated workflow. Do not rely on a release event from
+    # GITHUB_TOKEN, which may be suppressed by GitHub Actions.
+    needs: publish-crate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_all && inputs.submit_winget
+    uses: ./.github/workflows/winget-update.yml
+    with:
+      version: ${{ inputs.draft_tag }}
+      submit: true
+    secrets:
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_CREATE_GITHUB_TOKEN }}
