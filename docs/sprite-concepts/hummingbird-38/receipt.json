@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "sourceFilesSha256": {
+    "icon.png": "2ad2fa9b6a7a68071bd1915c8ad8e026aec68e1e46b2226aef8fd16e7b1e9882",
+    "walk.gif": "154519d7cf81c06aa9970d1d9fc30b8159767c2332042453ba2ee43190722c3b",
+    "preview.gif": "6f36c1ccf9714a8f61cce44f4d226291a94aefed8e5487de2615d8097ed421e4"
+  },
+  "cells": 8,
+  "durationMs": 140,
+  "originalIris": [
+    [
+      42,
+      54
+    ],
+    [
+      36,
+      53
+    ],
+    [
+      46,
+      54
+    ],
+    [
+      44,
+      53
+    ],
+    [
+      42,
+      44
+    ],
+    [
+      36,
+      46
+    ],
+    [
+      46,
+      44
+    ],
+    [
+      44,
+      45
+    ]
+  ],
+  "previewIris": [
+    [
+      42,
+      52
+    ],
+    [
+      42,
+      52
+    ],
+    [
+      42,
+      51
+    ],
+    [
+      42,
+      51
+    ],
+    [
+      42,
+      51
+    ],
+    [
+      42,
+      51
+    ],
+    [
+      42,
+      52
+    ],
+    [
+      42,
+      52
+    ]
+  ],
+  "originalStepsManhattanIncludingWrap": [
+    11,
+    7,
+    11,
+    3,
+    11,
+    8,
+    12,
+    3
+  ],
+  "previewStepsManhattanIncludingWrap": [
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0
+  ],
+  "firstPoseAlphaComparison": {
+    "referenceThreshold": 128,
+    "intersection": 3768,
+    "union": 4052,
+    "maskOnly": 284,
+    "referenceOnly": 0
+  },
+  "changedWalkBytes": 8,
+  "matchesPublishedPreviewAlpha": true,
+  "originalAtlasRecovered": false,
+  "runtimeTested": false
+}
