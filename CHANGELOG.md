@@ -8,6 +8,7 @@
 - Exact native-tested DEB packaging and Arch package staging, plus pinned Nix build acceptance.
 
 ### Fixed
+- Ubuntu 24.04: build Linux release executables on `ubuntu-24.04` and enforce a maximum `GLIBC_2.39` requirement for `diypets`, `diypets-settings`, and `diypets-creator` (native acceptance PR #131).
 - Keep preferences, thumbnail caches and exports outside managed package resource directories.
 - Fail closed on malformed or missing package metadata; never execute upgrade commands.
 
