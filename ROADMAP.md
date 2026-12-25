@@ -31,12 +31,11 @@
 - **Smarter 2D SVG Importer (P2):** Support `<linearGradient>`, CSS `<style>` classes, rounded `<rect rx/ry>`, elliptical arcs (`A`), and an interactive part-assignment preview before importing.
 
 ## Pillar 4: Bundled Roster Quality ("Highland Cow Gold Standard")
-**Goal:** Every bundled **Made by SM** mascot has 0px walk foot drift, crisp alpha edges, and all core behaviors.
-- Fix `stegosaurus` (`GroundY` 13px floating gap + add `sleep` and `climb`).
-- Fix `goat` (walk frame `2` 7px foot drift + add `climb`).
-- Polish `dog` (`GroundY` tightening + non-walk vertical consistency) and `polar_bear` (recenter 13px horizontal shift on non-walk frames).
-- Fix `negima` eSheep `walk_x` travel and verify border turnbacks on packs without `climb`.
-- Add **Dragon (4-leg + wings + tail)** and **Puppy/Fox** Studio templates.
+**Goal:** Every bundled **Made by SM** mascot has aligned walk/idle baselines, crisp alpha/eye edges, and all core behaviors.
+- Fixed `stegosaurus` (aligned walk frames `4..7` `+13 px` vertically with `GroundY=111` to match idle/turn/defensive rows, plus `sleep` and `climb`).
+- Fixed `goat` (aligned walk frames `0..3` `-2 px` to `GroundY=116`, restored enclosed white eye sclera pixels across walk/roster frames, plus `climb`).
+- Verified `dog` (`GroundY=101`, `climb`, `sleep`, `play_bow`, `retrieve_ball`) and `polar_bear` (`GroundY=121`, `climb`, `sleep`).
+- Track remaining unshipped mascot concepts (`#47–#64`, `#71`, `#5`, and legacy archives `#22–#46`) under [the asset issue inventory](docs/sprite-candidates/issue-inventory.md) and Style 03 master-first gates.
 
 ## Pillar 5: Viral Delight & Developer Companion Features (Market Gaps!)
 **Goal:** Features users actually film, share, and star repos for.

@@ -46,7 +46,7 @@ def decode(data):
 
 
 def component_sizes(im):
-    remaining = {idx for idx, alpha in enumerate(im.getchannel("A").get_flattened_data()) if alpha}
+    remaining = {idx for idx, alpha in enumerate(im.getchannel("A").getdata()) if alpha}
     sizes = []
     while remaining:
         queue = deque([remaining.pop()])
@@ -66,7 +66,7 @@ def component_sizes(im):
 
 
 def changed(a, b):
-    return sum(left != right for left, right in zip(a.get_flattened_data(), b.get_flattened_data()))
+    return sum(left != right for left, right in zip(a.getdata(), b.getdata()))
 
 
 def inspect(walk, preview, contact):
@@ -137,7 +137,7 @@ def export(folder, dest):
         receipt = inspect(walk, preview, contact)
     dest.mkdir(parents=True, exist_ok=True)
     sheet(walk).save(dest / "playback-sheet.png")
-    (dest / "receipt.json").write_text(json.dumps(receipt, indent=2)+"\n", encoding="utf-8")
+    (dest / "receipt.json").write_text(json.dumps(receipt, indent=2)+"\n", encoding="utf-8", newline="\n")
     return receipt
 
 

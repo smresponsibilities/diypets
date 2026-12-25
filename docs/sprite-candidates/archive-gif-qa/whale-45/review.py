@@ -79,7 +79,7 @@ def tail_trace(points,col):
 
 
 def delta(a,b):
-    return sum(x!=y for x,y in zip(a.get_flattened_data(),b.get_flattened_data()))
+    return sum(x!=y for x,y in zip(a.getdata(),b.getdata()))
 
 
 def analyze(walk,preview):
@@ -157,7 +157,7 @@ def write_loop(frames,duration,path):
     """Map exact colors into per-frame palettes; reserve 255 for binary alpha."""
     indexed=[]
     for frame in frames:
-        pixels=list(frame.get_flattened_data())
+        pixels=list(frame.getdata())
         colors=sorted({p[:3] for p in pixels if p[3]})
         if len(colors)>255 or any(p[3] not in (0,255) or (p[3]==0 and p[:3]!=(0,0,0)) for p in pixels):
             raise ValueError("source frame cannot be represented without changing RGBA")
@@ -187,7 +187,7 @@ def export(source,dest):
         write_loop(frames,duration,dest/name)
         receipt["regenerated_review_gifs"][name]={"duration_ms_per_frame":duration,
             "sha256":sha256((dest/name).read_bytes()).hexdigest(),"exact_rgba_roundtrip":True}
-    (dest/"receipt.json").write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8")
+    (dest/"receipt.json").write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8",newline="\n")
     return receipt
 
 

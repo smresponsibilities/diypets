@@ -1,12 +1,13 @@
 # DIYPets asset issue inventory
 
-Snapshot checked on main `79a61362aed646f419fce92bd78e45ae8f000079`:
+Snapshot checked on main `79a61362aed646f419fce92bd78e45ae8f000079` (plus post-merge roster & legacy consolidation in `#107`):
 **39 open issues**, 25 `type:unshipped-asset` and 14 `type:mascot`. The
-five shipped built-ins, product catalog, manifests, packages and historical releases
-are unchanged. Golden Reference [#73](https://github.com/smresponsibilities/diypets/issues/73)
+five shipped built-ins (`highland_cow`, `dog`, `polar_bear`, updated `goat` sclera/walk grounding, and updated `stegosaurus` `GroundY=111`), product catalog, manifests, packages and historical releases remain aligned. Golden Reference [#73](https://github.com/smresponsibilities/diypets/issues/73)
 is the release-quality baseline, not an extra work item.
 
-Legacy QA draft [#106](https://github.com/smresponsibilities/diypets/pull/106) independently measured #23–#36: the fourteen strips share one pixel/alpha layout, differing only by palette. #37–#45 have preview images but no exact XML/strip in the tracked reference paths. Neither group is a complete animal-specific runtime pack.
+Legacy QA audit [docs/sprite-references/legacy-audit.md](../sprite-references/legacy-audit.md) (folded from `#106`) independently measured `#23–#36`: the fourteen strips share one pixel/alpha layout, differing only by palette. `#37–#45` have preview images but no exact XML/strip in the tracked reference paths. Neither group is a complete animal-specific runtime pack.
+
+> Note: Procedural/PIL candidate drafts (`#105`, `#108–#125`) and unapproved recovery draft (`#104`) were closed during triage; verified legacy audits and lossless 8-byte transparency/trim fixes from `#106` and `#126–#130` were consolidated into this inventory branch.
 
 An issue’s statement of first-party authorship is a provenance lead. It is not
 sign-off for a new master, missing bytes, derivative rights, complete animation,

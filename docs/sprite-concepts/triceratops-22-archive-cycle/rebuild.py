@@ -145,7 +145,7 @@ def export(folder, dest):
     }
     dest.mkdir(parents=True, exist_ok=True)
     (dest/"walk-single-cycle.gif").write_bytes(out)
-    (dest/"receipt.json").write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
+    (dest/"receipt.json").write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8", newline="\n")
     sheet(old, kept).save(dest/"contact-sheet.png")
     return result
 

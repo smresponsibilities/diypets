@@ -10,6 +10,8 @@
 ### Fixed
 - Keep preferences, thumbnail caches and exports outside managed package resource directories.
 - Fail closed on malformed or missing package metadata; never execute upgrade commands.
+- Align `stegosaurus` walk frames vertically to `GroundY=111` (removing the 13px idle/walk ground mismatch) and repair `goat` walk grounding (`GroundY=116`) plus enclosed eye sclera transparency holes.
+- Consolidate verified legacy sprite audits (`#22`, `#23–#46`, Parasaurolophus `#40`, Hummingbird `#38`, Sparrow `#43`, Whale `#45`) into `docs/`.
 
 ### Verification
 - Candidate only. Release dispatch requires exact-main standard CI, successful native acceptance and all nine validated release assets. No publication is implied by this changelog.

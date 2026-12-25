@@ -113,7 +113,7 @@ def checker(size, dark=False):
 
 def palette_frame(rgba):
     # Exact RGB mapping. Refuse an unrepresentable frame instead of requantizing it.
-    pixels=list(rgba.get_flattened_data())
+    pixels=list(rgba.getdata())
     colors=sorted({p[:3] for p in pixels if p[3]})
     if len(colors)>255 or any(p[3] not in (0,255) for p in pixels): raise ValueError("not GIF-safe")
     lut={color:i for i,color in enumerate(colors)}
@@ -138,8 +138,8 @@ def export(folder, dest):
         old.append(m); corrected.append(n); after.append((p[0]+dx,p[1]+dy))
     # The valid preview is still binary, not an original atlas with soft alpha.
     icon = Image.open(io.BytesIO(data["icon.png"])).convert("RGBA")
-    truth = [v >= 128 for v in icon.getchannel("A").get_flattened_data()]
-    mask = [bool(v) for v in old[0].getchannel("A").get_flattened_data()]
+    truth = [v >= 128 for v in icon.getchannel("A").getdata()]
+    mask = [bool(v) for v in old[0].getchannel("A").getdata()]
     overlap = sum(a and b for a,b in zip(truth,mask))
     union = sum(a or b for a,b in zip(truth,mask))
     receipt = {"schema":1,"sourceFilesSha256":SOURCES,"cells":8,"durationMs":PERIOD,
@@ -166,7 +166,7 @@ def export(folder, dest):
             else: cell.paste(f)
             sheet.paste(cell,(i*128,y+16))
     sheet.save(dest/"contact-sheet.png")
-    (dest/"receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+    (dest/"receipt.json").write_text(json.dumps(receipt,indent=2)+"\n",encoding="utf-8",newline="\n")
     return corrected,receipt
 
 
