@@ -1,0 +1,177 @@
+name: DIYPets Unlimited-SVG Art Trace
+
+on:
+  push:
+    branches: [art/unlimited-svg-pipeline]
+    paths:
+      - 'tools/art-trace/**'
+      - 'tools/pack-compiler.mjs'
+      - 'test/art-trace.test.mjs'
+      - 'training/art_trace_kaggle/**'
+      - '.github/workflows/kaggle-art-trace.yml'
+      - 'docs/UNLIMITED_SVG.md'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'tools/art-trace/**'
+      - 'tools/pack-compiler.mjs'
+      - 'test/art-trace.test.mjs'
+      - 'training/art_trace_kaggle/**'
+      - '.github/workflows/kaggle-art-trace.yml'
+      - 'docs/UNLIMITED_SVG.md'
+  workflow_dispatch:
+    inputs:
+      run_kaggle:
+        description: Push and poll the private NvidiaTeslaT4 Kaggle kernel
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fixture tests (sanitize, 64x64 tile, textures, contact sheet)
+        run: node --test test/art-trace.test.mjs
+      - name: Demo postprocess contact sheet
+        run: node tools/art-trace/postprocess.mjs --demo --out /tmp/diypets-art-trace-demo --textures none,grain,halftone,hatch,scanlines
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: art-trace-demo
+          path: /tmp/diypets-art-trace-demo/
+          if-no-files-found: warn
+      - name: Build reference rasters from bundled mascot strips
+        run: node tools/art-trace/build-references.mjs --out /tmp/diypets-art-references --limit 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: art-trace-references
+          path: /tmp/diypets-art-references/
+          if-no-files-found: warn
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Pillow for Scribblenauts-inspired object reference smoke
+        run: python -m pip install pillow
+      - name: Smoke-generate object reference rasters
+        run: |
+          python tools/art-trace/scribble_objects.py --out /tmp/diypets-scribble-smoke --count 8
+          python - <<'PY'
+          from PIL import Image
+          from pathlib import Path
+          pngs = sorted(Path('/tmp/diypets-scribble-smoke').glob('*.png'))
+          assert len(pngs) == 8, pngs
+          for p in pngs:
+              im = Image.open(p)
+              assert im.size == (512, 512), (p, im.size)
+          print('verified 8 Scribblenauts-inspired 512x512 reference rasters')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: art-trace-scribble-smoke
+          path: /tmp/diypets-scribble-smoke/
+          if-no-files-found: warn
+      - name: Validate standalone Python tracer syntax and bundle builder
+        run: |
+          python -m py_compile tools/art-trace/unlimited_svg_batch.py
+          python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
+          python -m py_compile /tmp/diypets-art-kernel/run.py
+          python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True"
+
+  kaggle-gpu:
+    needs: cpu-fixture
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_kaggle == true) ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+       github.event.label.name == 'run-art-trace' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'art/unlimited-svg-pipeline')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: diypets-art-trace-kaggle
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Push private NvidiaTeslaT4 kernel
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KAGGLE_USERNAME" || -z "$KAGGLE_API_TOKEN" ]]; then
+            echo "::error::Missing KAGGLE_USERNAME or KAGGLE_API_TOKEN repository secret"
+            exit 1
+          fi
+          python -m pip install -U kaggle six
+          python -c "import six; print('six', six.__version__)"
+          kaggle --version
+          python training/art_trace_kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --output "$RUNNER_TEMP/art-kernel"
+          python -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["enable_gpu"] is True and m["is_private"] is True' "$RUNNER_TEMP/art-kernel/kernel-metadata.json"
+          kaggle kernels push -p "$RUNNER_TEMP/art-kernel" 2>&1 | tee /tmp/kaggle-art-push.log
+          if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-art-push.log; then exit 1; fi
+      - name: Poll kernel until complete and download outputs
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            status=$(kaggle kernels status "$KAGGLE_USERNAME/diypets-art-trace" 2>&1 || true)
+            echo "poll $i: $status"
+            if echo "$status" | grep -qiE 'complete|error|failed|cancel'; then break; fi
+            sleep 60
+          done
+          if echo "$status" | grep -qiE 'error|failed|cancel'; then
+            echo "$status"
+            exit 1
+          fi
+          mkdir -p /tmp/diypets-art-kaggle-out
+          kaggle kernels output "$KAGGLE_USERNAME/diypets-art-trace" -p /tmp/diypets-art-kaggle-out
+          find /tmp/diypets-art-kaggle-out -maxdepth 4 -type f | sort
+      - name: CPU post-process and validation of downloaded traces
+        run: |
+          set -euo pipefail
+          RAW_DIR=$(find /tmp/diypets-art-kaggle-out -type d -name raw | head -n 1 || true)
+          if [[ -z "$RAW_DIR" ]]; then
+            echo "::error::No traced raw directory found in Kaggle outputs"
+            find /tmp/diypets-art-kaggle-out -maxdepth 5 -ls || true
+            exit 1
+          fi
+          mkdir -p /tmp/diypets-art-output
+          node tools/art-trace/postprocess.mjs --in "$RAW_DIR" --out /tmp/diypets-art-output --textures none,grain,halftone,hatch,scanlines
+          python - <<'PY'
+          import json, pathlib
+          report = json.loads(pathlib.Path('/tmp/diypets-art-output/report.json').read_text())
+          ok = [r for r in report['results'] if r.get('ok')]
+          assert ok, 'no post-processed SVG candidates'
+          print(f"verified {len(ok)} candidate SVG(s)")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: art-trace-kaggle-candidates
+          path: /tmp/diypets-art-output/
+          if-no-files-found: warn

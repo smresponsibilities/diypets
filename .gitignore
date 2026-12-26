@@ -14,3 +14,10 @@ assets/esheep_ani.gif
 !scripts/update_package_manifests.py
 !scripts/package_skill.py
 !scripts/benchmark_autorig.py
+!tools/art-trace/unlimited_svg_batch.py
+!tools/art-trace/scribble_objects.py
+!training/art_trace_kaggle/build_kernel.py
+!training/art_trace_kaggle/run.py
+art-sources/
+art-traces/
+art-output/
