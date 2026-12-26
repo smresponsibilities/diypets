@@ -18,7 +18,7 @@ Run steps 1 and 3 on CPU first as a no-GPU dry run:
 
 ```bash
 node tools/art-trace/postprocess.mjs --demo --out /tmp/art-trace-demo --textures none,grain,halftone,hatch,scanlines
-node --test test/art-trace.test.ts
+node --test test/art-trace.test.mjs
 ```
 
 This tests sanitization, 64×64 normalization, texture clipping and the contact sheet on built-in fixtures without the model.

@@ -129,7 +129,7 @@ jobs:
           kaggle --version
           python training/art_trace_kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --output "$RUNNER_TEMP/art-kernel"
           python -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["enable_gpu"] is True and m["is_private"] is True' "$RUNNER_TEMP/art-kernel/kernel-metadata.json"
-          kaggle kernels push -p "$RUNNER_TEMP/art-kernel" 2>&1 | tee /tmp/kaggle-art-push.log
+          kaggle kernels push -p "$RUNNER_TEMP/art-kernel" --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-art-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-art-push.log; then exit 1; fi
       - name: Poll kernel until complete and download outputs
         env:

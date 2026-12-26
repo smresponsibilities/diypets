@@ -33,7 +33,7 @@ def main(payload: str) -> None:
         check=True,
     )
     for png in sorted(obj_dir.glob("*.png")):
-        (refs / f"scribble-{png.name}").write_bytes(png.read_bytes())
+        (refs / png.name).write_bytes(png.read_bytes())
     manifest = {
         "schemaVersion": 1,
         "note": "DIYPets reference rasters for Unlimited-SVG tracing (candidate only).",
@@ -48,6 +48,9 @@ def main(payload: str) -> None:
 
     out_dir = work / "art-traces" / "raw"
     out_dir.mkdir(parents=True, exist_ok=True)
+    pip = [sys.executable, "-m", "pip", "install", "-q", "-r", str(work / "tools/art-trace/requirements.txt")]
+    print("Installing tracer dependencies:", " ".join(pip), flush=True)
+    subprocess.run(pip, check=False)
     cmd = [
         sys.executable,
         str(work / "tools/art-trace/unlimited_svg_batch.py"),
