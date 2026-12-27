@@ -62,8 +62,12 @@ def _part_seeds(entry: dict, w: int, h: int) -> list[tuple[float, float]]:
             seeds.append((0.22, 0.34) if archetype == "animal" else (0.5, 0.24))
         elif name in ("bill", "trunk"):
             seeds.append((0.12, 0.38) if name == "bill" else (0.15, 0.58))
-        elif name in ("saddle", "cap", "roof", "hub"):
-            seeds.append((0.5, 0.20) if archetype == "rigid" else (0.5, 0.24))
+        elif name in ("saddle", "roof"):
+            seeds.append((0.5, 0.24))
+        elif name == "cap":
+            seeds.append((0.5, 0.15))
+        elif name == "hub":
+            seeds.append((0.5, 0.42))
         elif name in ("handlebar", "exhaust", "shaft", "tail"):
             seeds.append((0.80, 0.30) if name in ("handlebar", "exhaust") else (0.86, 0.50))
         elif name.startswith("blade_"):
@@ -142,8 +146,12 @@ def dry_run_masks(image: Image.Image, entry: dict) -> dict:
 def mask_outline(mask: np.ndarray, points_count: int = 32) -> list[tuple[float, float]]:
     """Radial boundary polygon: enough for a readable <g id="part_*"> vector silhouette."""
     ys, xs = np.nonzero(mask)
-    if len(xs) < 3:
+    if len(xs) == 0:
         return []
+    if len(xs) < 3:
+        cx, cy = float(xs.mean()), float(ys.mean())
+        r = 4.0
+        return [(cx - r, cy - r), (cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r)]
     h, w = mask.shape
     boundary = np.zeros_like(mask)
     boundary[1:-1, 1:-1] = (
