@@ -1,129 +1,143 @@
-"""Self-contained Kaggle runner for DIYPets Unlimited-SVG batch tracing.
+"""Self-contained Kaggle runner for the DIYPets Epic A inverted pilot.
 
-Executed inside a Kaggle Notebook with a single NVIDIA Tesla T4 GPU.
-The generated copy of this file has the base64 bundle appended and main(payload) called.
-Set DIYPETS_DRY_RUN=1 (with DIYPETS_WORK and DIYPETS_OBJECT_COUNT) for a CPU-only
-orchestration dry run; it skips pip/model work and writes fixture SVGs so the
-download/postprocess path can be validated before spending GPU time.
+Ran inside a Kaggle script kernel with one NVIDIA Tesla T4 GPU. The generated copy of
+this file has the base64 bundle appended and main(payload) called. The bundle contains
+only scripts, requirements, artwork/pilot-manifest.json and run-config.json (RUN_ID);
+source photographs are downloaded here from the manifest URLs and verified by SHA-256.
+
+Set DIYPETS_DRY_RUN=1 (with DIYPETS_WORK) for a CPU-only end-to-end dry run: it still
+downloads and verifies the real manifest sources, skips pip/GPU preflight/model work,
+and runs the pilot pipeline with deterministic fallbacks.
 """
 import base64
 import io
 import json
 import os
-import re
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 
-def work_root():
+def work_root() -> Path:
     return Path(os.environ.get("DIYPETS_WORK", "/kaggle/working"))
 
 
-def object_count():
-    return os.environ.get("DIYPETS_OBJECT_COUNT", "120")
-
-
-def prepare_workspace(payload, work):
+def extract_bundle(payload: str, work: Path) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(io.BytesIO(base64.b64decode(payload))) as z:
         z.extractall(work)
-    print("Extracted bundle:", sorted(str(p.relative_to(work)) for p in work.rglob("*") if p.is_file())[:20], flush=True)
-
-    refs = work / "art-sources" / "references"
-    refs.mkdir(parents=True, exist_ok=True)
-    for png in sorted((work / "docs/sprites").glob("*.png")):
-        (refs / png.name).write_bytes(png.read_bytes())
-
-    obj_dir = work / "art-sources" / "objects"
-    subprocess.run(
-        [sys.executable, str(work / "tools/art-trace/scribble_objects.py"),
-         "--out", str(obj_dir), "--count", object_count()],
-        check=True,
-    )
-    for png in sorted(obj_dir.glob("*.png")):
-        (refs / png.name).write_bytes(png.read_bytes())
-
-    manifest = {
-        "schemaVersion": 1,
-        "note": "DIYPets reference rasters for Unlimited-SVG tracing (candidate only).",
-        "count": len(list(refs.glob("*.png"))),
-        "entries": [
-            {"id": f"diypets.{p.stem}", "slug": p.stem, "png": str(p.relative_to(work))}
-            for p in sorted(refs.glob("*.png"))
-        ],
-    }
-    (refs / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    out_dir = work / "art-traces" / "raw"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    return refs, out_dir
+    config_path = work / "run-config.json"
+    if not config_path.is_file():
+        raise SystemExit("kernel bundle missing run-config.json (RUN_ID)")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    run_id = str(config.get("runId", "")).strip()
+    if not run_id:
+        raise SystemExit("kernel bundle has an empty runId")
+    print(f"RUN_ID: {run_id}", flush=True)
+    print("Extracted bundle:", sorted(str(p.relative_to(work)) for p in work.rglob("*") if p.is_file()), flush=True)
+    return config
 
 
-def dry_run_trace(refs, out_dir, tracer):
-    """Exercise the manifest/SVG contract without torch or the model."""
-    subprocess.run(
-        [sys.executable, str(tracer), "--help"],
-        check=True, stdout=subprocess.DEVNULL,
-    )
-    fixture = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
-        '<rect x="16" y="16" width="96" height="96" rx="20" fill="#e8613c"/>'
-        '<circle cx="48" cy="56" r="8" fill="#222222"/>'
-        '<circle cx="80" cy="56" r="8" fill="#222222"/>'
-        '<path d="M44 84Q64 98 84 84" fill="none" stroke="#222222" stroke-width="6" stroke-linecap="round"/>'
-        '</svg>'
-    )
-    entries = []
-    for png in sorted(refs.glob("*.png")):
-        slug = re.sub(r"[^a-z0-9]+", "-", png.stem.lower()).strip("-")
-        out_svg = out_dir / f"{slug}.svg"
-        out_svg.write_text(fixture, encoding="utf-8")
-        entries.append({
-            "slug": slug,
-            "name": slug.replace("-", " "),
-            "input": png.name,
-            "inputSha256": "dry-run",
-            "png": str(png),
-            "svg": str(out_svg),
-            "bytes": out_svg.stat().st_size,
-            "traceModel": "dry-run-fixture",
-            "upstream": "https://github.com/baidu/Unlimited-SVG (MIT)",
-        })
-    (out_dir / "traced-manifest.json").write_text(json.dumps({
-        "schemaVersion": 1,
-        "note": "Dry-run fixture traces; no GPU/model used.",
-        "traceModel": "dry-run-fixture",
-        "count": len(entries),
-        "failures": [],
-        "entries": entries,
-    }, indent=2) + "\n", encoding="utf-8")
-    return 0
+def download_sources(work: Path) -> tuple[Path, dict]:
+    trace_dir = work / "tools" / "art-trace"
+    sys.path.insert(0, str(trace_dir))
+    import validate_manifest as vm  # noqa: PLC0415
+
+    manifest_path = work / "artwork" / "pilot-manifest.json"
+    doc = vm.load_manifest(manifest_path)
+    sources_dir = work / "art-sources" / "pilot"
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    for entry in doc["entries"]:
+        dest = vm.download_and_verify(entry, sources_dir)
+        print(f"source verified: {entry['slug']} <- {entry['direct_download_url']} "
+              f"({dest.stat().st_size} bytes, sha256 {entry['sha256'][:12]}...)", flush=True)
+    return manifest_path, doc
 
 
-def main(payload):
+def gpu_preflight() -> None:
+    print("preflight: nvidia-smi + torch.cuda.is_available()", flush=True)
+    subprocess.run(["nvidia-smi"], check=True)
+    import torch  # noqa: PLC0415
+    if not torch.cuda.is_available():
+        raise SystemExit("preflight failed: torch.cuda.is_available() is False")
+    name = torch.cuda.get_device_name(0)
+    major, minor = torch.cuda.get_device_capability()
+    print(f"preflight ok: CUDA GPU {name} (sm_{major}{minor}), torch {torch.__version__}", flush=True)
+
+
+def install_dependencies(work: Path) -> None:
+    req_dir = work / "tools" / "art-trace"
+    base = [sys.executable, "-m", "pip", "install", "-q", "-r", str(req_dir / "requirements.txt")]
+    print("Installing base tracer dependencies:", " ".join(base), flush=True)
+    subprocess.run(base, check=True)
+    pilot = [sys.executable, "-m", "pip", "install", "-q", "-r", str(req_dir / "requirements-pilot.txt")]
+    print("Installing pilot stage dependencies:", " ".join(pilot), flush=True)
+    subprocess.run(pilot, check=True)
+    lama = [sys.executable, "-m", "pip", "install", "-q", "--no-deps",
+            "simple-lama-inpainting==0.1.2", "fire==0.5.0"]
+    print("Installing LaMa inpainting (no-deps):", " ".join(lama), flush=True)
+    subprocess.run(lama, check=True)
+
+
+def validate_outputs(out_dir: Path, run_id: str, expected: int) -> None:
+    manifest_path = out_dir / "traced-manifest.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"missing output manifest: {manifest_path}")
+    doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if doc.get("runId") != run_id:
+        raise SystemExit(f"traced-manifest RUN_ID mismatch: expected {run_id!r}, got {doc.get('runId')!r}")
+    if doc.get("expected") != expected or doc.get("processed") != expected or len(doc.get("entries", [])) != expected:
+        raise SystemExit(f"coverage mismatch: expected={expected} processed={doc.get('processed')} "
+                         f"entries={len(doc.get('entries', []))}")
+    if doc.get("failures"):
+        raise SystemExit(f"pilot failures: {doc['failures']}")
+    for entry in doc["entries"]:
+        for key in ("segmentedSvg", "vtracerSvg", "unlimitedSvg"):
+            rel = entry.get("outputs", {}).get(key)
+            if not rel:
+                raise SystemExit(f"{entry.get('slug')}: missing output {key}")
+            path = out_dir / rel
+            if not path.is_file():
+                raise SystemExit(f"{entry.get('slug')}: missing file {path}")
+            ElementTree.fromstring(path.read_text(encoding="utf-8"))
+        contact = out_dir / entry["outputs"]["contactSheet"]
+        if not contact.is_file() or contact.stat().st_size < 1000:
+            raise SystemExit(f"{entry.get('slug')}: missing contact sheet {contact}")
+    print(f"validated {expected} entries: RUN_ID matches, 100% coverage, valid XML, contact sheets present", flush=True)
+
+
+def main(payload: str) -> None:
     work = work_root()
-    refs, out_dir = prepare_workspace(payload, work)
+    config = extract_bundle(payload, work)
+    run_id = config["runId"]
     dry_run = os.environ.get("DIYPETS_DRY_RUN") == "1"
+    manifest_path, doc = download_sources(work)
+    expected = len(doc["entries"])
+
+    pilot = work / "tools" / "art-trace" / "pilot_pipeline.py"
+    out_dir = work / "art-output"
+    cmd = [
+        sys.executable, str(pilot),
+        "--manifest", str(manifest_path),
+        "--sources", str(work / "art-sources" / "pilot"),
+        "--out", str(out_dir),
+        "--run-id", run_id,
+    ]
     if dry_run:
-        print("DRY RUN: skipping pip install and GPU model inference", flush=True)
-        rc = dry_run_trace(refs, out_dir, work / "tools/art-trace/unlimited_svg_batch.py")
+        print("DRY RUN: skipping pip install, nvidia-smi and GPU model inference", flush=True)
+        cmd.append("--dry-run")
+        rc = subprocess.run(cmd, check=False).returncode
     else:
-        pip = [sys.executable, "-m", "pip", "install", "-q", "-r", str(work / "tools/art-trace/requirements.txt")]
-        print("Installing tracer dependencies:", " ".join(pip), flush=True)
-        subprocess.run(pip, check=False)
-        cmd = [
-            sys.executable,
-            str(work / "tools/art-trace/unlimited_svg_batch.py"),
-            "--input", str(refs),
-            "--out", str(out_dir),
-        ]
-        print("Running:", " ".join(cmd), flush=True)
+        print("preflight: nvidia-smi (before dependency install)", flush=True)
+        subprocess.run(["nvidia-smi"], check=True)
+        install_dependencies(work)
+        gpu_preflight()
+        print("Running pilot pipeline on T4:", " ".join(cmd), flush=True)
         rc = subprocess.run(cmd, check=False).returncode
 
-    svgs = sorted(out_dir.glob("*.svg"))
-    print("tracer exit code:", rc, "svg count:", len(svgs), flush=True)
-    if not svgs:
-        print("No traced SVG outputs were produced.", flush=True)
-        sys.exit(2)
-    print("Traced outputs:", [p.name for p in svgs], flush=True)
+    validate_outputs(out_dir, run_id, expected)
+    print("pilot outputs:", sorted(str(p.relative_to(out_dir)) for p in out_dir.iterdir()), flush=True)
+    if rc != 0:
+        raise SystemExit(f"pilot pipeline exited with code {rc}")

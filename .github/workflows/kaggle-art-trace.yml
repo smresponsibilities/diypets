@@ -4,20 +4,20 @@ on:
   push:
     branches: [art/unlimited-svg-pipeline]
     paths:
+      - 'artwork/pilot-manifest.json'
       - 'tools/art-trace/**'
-      - 'tools/pack-compiler.mjs'
-      - 'test/art-trace.test.mjs'
       - 'training/art_trace_kaggle/**'
+      - 'test/art-trace.test.mjs'
       - '.github/workflows/kaggle-art-trace.yml'
       - 'docs/UNLIMITED_SVG.md'
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled]
     paths:
+      - 'artwork/pilot-manifest.json'
       - 'tools/art-trace/**'
-      - 'tools/pack-compiler.mjs'
-      - 'test/art-trace.test.mjs'
       - 'training/art_trace_kaggle/**'
+      - 'test/art-trace.test.mjs'
       - '.github/workflows/kaggle-art-trace.yml'
       - 'docs/UNLIMITED_SVG.md'
   workflow_dispatch:
@@ -33,7 +33,7 @@ permissions:
 jobs:
   cpu-fixture:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,119 +41,88 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fixture tests (sanitize, 64x64 tile, textures, contact sheet)
-        run: node --test test/art-trace.test.mjs
-      - name: Demo postprocess contact sheet
-        run: node tools/art-trace/postprocess.mjs --demo --out /tmp/diypets-art-trace-demo --textures none,grain,halftone,hatch,scanlines
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: art-trace-demo
-          path: /tmp/diypets-art-trace-demo/
-          if-no-files-found: warn
-      - name: Build reference rasters from bundled mascot strips
-        run: node tools/art-trace/build-references.mjs --out /tmp/diypets-art-references --limit 5
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: art-trace-references
-          path: /tmp/diypets-art-references/
-          if-no-files-found: warn
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Pillow for Scribblenauts-inspired object reference smoke
-        run: python -m pip install pillow
-      - name: Smoke-generate object reference rasters
+      - name: Existing SVG fixture tests
+        run: node --test test/art-trace.test.mjs
+      - name: Install CPU validation dependencies
+        run: python -m pip install pillow numpy
+      - name: Compile all pilot pipeline modules
         run: |
-          python tools/art-trace/scribble_objects.py --out /tmp/diypets-scribble-smoke --count 8
-          python - <<'PY'
-          from PIL import Image
-          from pathlib import Path
-          pngs = sorted(Path('/tmp/diypets-scribble-smoke').glob('*.png'))
-          assert len(pngs) == 8, pngs
-          for p in pngs:
-              im = Image.open(p)
-              assert im.size == (512, 512), (p, im.size)
-          print('verified 8 Scribblenauts-inspired 512x512 reference rasters')
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: art-trace-scribble-smoke
-          path: /tmp/diypets-scribble-smoke/
-          if-no-files-found: warn
-      - name: Validate standalone Python tracer syntax and bundle builder
+          python -m py_compile \
+            tools/art-trace/validate_manifest.py \
+            tools/art-trace/test_validate_manifest.py \
+            tools/art-trace/validate_outputs.py \
+            tools/art-trace/unlimited_svg_batch.py \
+            tools/art-trace/dry_run_check.py \
+            tools/art-trace/pilot_segment.py \
+            tools/art-trace/pilot_inpaint.py \
+            tools/art-trace/pilot_vectorize.py \
+            tools/art-trace/pilot_rig.py \
+            tools/art-trace/pilot_contact.py \
+            tools/art-trace/pilot_pipeline.py \
+            training/art_trace_kaggle/build_kernel.py \
+            training/art_trace_kaggle/run.py
+      - name: Manifest positive + 4 negative fixture tests
+        run: python tools/art-trace/test_validate_manifest.py
+      - name: Workflow hardening hygiene checks
+        run: python tools/art-trace/test_workflow_hygiene.py
+      - name: Verify exact manifest URLs and SHA-256 hashes
+        run: python tools/art-trace/validate_manifest.py artwork/pilot-manifest.json --check-downloads --download-dir /tmp/diypets-pilot-sources
+      - name: Helper checks and bundle builder
+        env:
+          RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          python -m py_compile tools/art-trace/unlimited_svg_batch.py tools/art-trace/dry_run_check.py training/art_trace_kaggle/build_kernel.py training/art_trace_kaggle/run.py
+          set -euo pipefail
           python tools/art-trace/dry_run_check.py
-          python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
+          python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel --run-id "$RUN_ID"
           python -m py_compile /tmp/diypets-art-kernel/run.py
           python - <<'PY'
           from pathlib import Path
           text = Path('/tmp/diypets-art-kernel/run.py').read_text()
-          assert text.count('if __name__ == "__main__":') == 1, 'generated kernel must have one entrypoint'
-          assert 'raise SystemExit("This template' not in text, 'template placeholder must not abort the kernel'
-          assert 'main(' in text, 'generated kernel must call main(payload)'
-          print('generated Kaggle run.py entrypoint verified')
+          assert text.count('if __name__ == "__main__":') == 1
+          assert 'nvidia-smi' in text and 'torch.cuda.is_available()' in text
+          assert 'check=True' in text
+          print('generated Kaggle run.py entrypoint/preflight verified')
           PY
           python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True and m['kernel_type']=='script' and m['machine_shape']=='NvidiaTeslaT4'"
 
   kernel-dry-run:
     needs: cpu-fixture
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Pillow for dry-run reference generation
-        run: python -m pip install pillow
-      - name: Build exact Kaggle kernel bundle
-        run: python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
-      - name: Execute generated kernel on CPU in dry-run mode
+      - name: Install Pillow and NumPy for CPU dry-run
+        run: python -m pip install pillow numpy
+      - name: Build exact Kaggle kernel bundle with RUN_ID
+        run: python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel --run-id "$RUN_ID"
+      - name: Execute generated kernel in CPU dry-run (downloads real manifest URLs + SHA check)
         env:
           DIYPETS_DRY_RUN: '1'
           DIYPETS_WORK: /tmp/diypets-art-dry-run
-          DIYPETS_OBJECT_COUNT: '4'
         run: python /tmp/diypets-art-kernel/run.py
-      - name: Verify dry-run outputs and CPU postprocessing
-        run: |
-          set -euo pipefail
-          RAW=/tmp/diypets-art-dry-run/art-traces/raw
-          test -f "$RAW/traced-manifest.json"
-          COUNT=$(find "$RAW" -maxdepth 1 -name '*.svg' | wc -l)
-          echo "dry-run SVG count: $COUNT"
-          test "$COUNT" -ge 9
-          node tools/art-trace/postprocess.mjs --in "$RAW" --out /tmp/diypets-art-dry-output --textures none,grain,halftone,hatch,scanlines
-          python - <<'PY'
-          import json, pathlib
-          report = json.loads(pathlib.Path('/tmp/diypets-art-dry-output/report.json').read_text())
-          results = report['results']
-          assert len(results) >= 45, len(results)
-          failed = [r for r in results if not r.get('ok')]
-          assert not failed, failed[:3]
-          print(f"dry-run verified {len(results)} candidate SVG(s)")
-          PY
+      - name: Validate dry-run RUN_ID, 100% coverage, XML and contact sheets
+        run: python tools/art-trace/validate_outputs.py --out /tmp/diypets-art-dry-run/art-output --run-id "$RUN_ID" --manifest artwork/pilot-manifest.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: art-trace-kernel-dry-run
-          path: |
-            /tmp/diypets-art-dry-run/art-traces/raw/
-            /tmp/diypets-art-dry-output/
+          name: art-trace-pilot-dry-run
+          path: /tmp/diypets-art-dry-run/art-output/
+          retention-days: 3
           if-no-files-found: warn
 
   kaggle-gpu:
     needs: [cpu-fixture, kernel-dry-run]
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/art/unlimited-svg-pipeline') ||
       (github.event_name == 'workflow_dispatch' && inputs.run_kaggle == true) ||
       (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
        github.event.label.name == 'run-art-trace' &&
@@ -164,6 +133,8 @@ jobs:
     concurrency:
       group: diypets-art-trace-kaggle
       cancel-in-progress: false
+    env:
+      RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -171,10 +142,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Push private NvidiaTeslaT4 kernel
+      - name: Push private NvidiaTeslaT4 kernel with RUN_ID
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -188,29 +156,34 @@ jobs:
           python -m pip install -U kaggle six
           python -c "import six; print('six', six.__version__)"
           kaggle --version
-          python training/art_trace_kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --output "$RUNNER_TEMP/art-kernel"
+          python training/art_trace_kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --output "$RUNNER_TEMP/art-kernel" --run-id "$RUN_ID"
           python -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["enable_gpu"] is True and m["is_private"] is True and m["kernel_type"] == "script" and m["machine_shape"] == "NvidiaTeslaT4"' "$RUNNER_TEMP/art-kernel/kernel-metadata.json"
           kaggle kernels push -p "$RUNNER_TEMP/art-kernel" --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-art-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-art-push.log; then exit 1; fi
-      - name: Poll kernel until complete and download outputs
+      - name: Poll kernel and require explicit COMPLETE status
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
+          status=""
           for i in $(seq 1 330); do
             status=$(kaggle kernels status "$KAGGLE_USERNAME/diypets-art-trace" 2>&1 || true)
             echo "poll $i: $status"
-            if echo "$status" | grep -qiE 'complete|error|failed|cancel'; then break; fi
-            if ! echo "$status" | grep -qiE 'queued|running|pending|starting|building'; then
+            if echo "$status" | grep -qiE 'KernelWorkerStatus\.(COMPLETE|ERROR|FAILED|CANCEL)'; then break; fi
+            if ! echo "$status" | grep -qiE 'KernelWorkerStatus\.(QUEUED|RUNNING|PENDING|STARTING|BUILDING)'; then
               echo "::error::Unexpected Kaggle kernel status"
               exit 1
             fi
             sleep 60
           done
-          if echo "$status" | grep -qiE 'error|failed|cancel'; then
+          if echo "$status" | grep -qiE 'KernelWorkerStatus\.(ERROR|FAILED|CANCEL)'; then
             echo "$status"
+            exit 1
+          fi
+          if ! echo "$status" | grep -qiE 'KernelWorkerStatus\.COMPLETE'; then
+            echo "::error::Kernel did not reach KernelWorkerStatus.COMPLETE (last status: $status)"
             exit 1
           fi
           mkdir -p /tmp/diypets-art-kaggle-out
@@ -242,27 +215,32 @@ jobs:
           else
             find /tmp/diypets-art-kaggle-failure -maxdepth 4 -type f | sort
           fi
-      - name: CPU post-process and validation of downloaded traces
+      - name: Validate downloaded pilot outputs (RUN_ID, 100% coverage, valid XML)
+        shell: bash
         run: |
           set -euo pipefail
-          RAW_DIR=$(find /tmp/diypets-art-kaggle-out -type d -name raw | head -n 1 || true)
-          if [[ -z "$RAW_DIR" ]]; then
-            echo "::error::No traced raw directory found in Kaggle outputs"
+          MANIFEST=$(find /tmp/diypets-art-kaggle-out -name traced-manifest.json | head -n 1 || true)
+          if [[ -z "$MANIFEST" ]]; then
+            echo "::error::No traced-manifest.json found in Kaggle outputs"
             find /tmp/diypets-art-kaggle-out -maxdepth 5 -ls || true
             exit 1
           fi
-          mkdir -p /tmp/diypets-art-output
-          node tools/art-trace/postprocess.mjs --in "$RAW_DIR" --out /tmp/diypets-art-output --textures none,grain,halftone,hatch,scanlines
+          OUT_DIR=$(dirname "$MANIFEST")
+          echo "ART_OUTPUT_DIR=$OUT_DIR" >> "$GITHUB_ENV"
+          python tools/art-trace/validate_outputs.py --out "$OUT_DIR" --run-id "$RUN_ID" --manifest artwork/pilot-manifest.json
           python - <<'PY'
-          import json, pathlib
-          report = json.loads(pathlib.Path('/tmp/diypets-art-output/report.json').read_text())
-          ok = [r for r in report['results'] if r.get('ok')]
-          assert ok, 'no post-processed SVG candidates'
-          print(f"verified {len(ok)} candidate SVG(s)")
+          import json, os, pathlib
+          out = pathlib.Path(os.environ['ART_OUTPUT_DIR'])
+          traced = json.loads((out / 'traced-manifest.json').read_text())
+          report = json.loads((out / 'pilot-report.json').read_text())
+          assert traced['processed'] == traced['expected'] == 10
+          print(f"runId={traced['runId']} mode={traced['mode']} processed={traced['processed']}/{traced['expected']}")
+          print(json.dumps(report['comparison'], indent=2))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: art-trace-kaggle-candidates
-          path: /tmp/diypets-art-output/
+          name: art-trace-pilot-candidates
+          path: ${{ env.ART_OUTPUT_DIR }}/
+          retention-days: 3
           if-no-files-found: warn

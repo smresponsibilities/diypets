@@ -1,44 +1,65 @@
-# Unlimited-SVG batch art-trace pipeline (DIYPets)
+# Unlimited-SVG Epic A real-photo pilot (DIYPets)
 
-Checked 2026-12-25: [baidu/Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) is an MIT-licensed Python inference project that redraws an input raster image as editable SVG. Its README requires x86-64 Linux, an NVIDIA CUDA GPU, and the Hugging Face model `baidu/Unlimited-SVG`. It is not a browser library and is not a runtime dependency of DIYPets.
+Checked 2026-12-27: [baidu/Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) (MIT) redraws a raster image as editable SVG. It is a Linux CUDA inference project and is not a runtime dependency of DIYPets. The previous generic batch tracer remains in `tools/art-trace/unlimited_svg_batch.py`; Epic A replaces the procedural source set with a hardened 10-object real-photo multi-archetype lab pilot.
 
-The batch pipeline lives in this repository and is meant to run on a Linux CUDA GPU machine (including a Kaggle NVIDIA Tesla T4 kernel). It ports the verified pipeline from public repo `smresponsibilities/no-such-thing-yet` branch `art/unlimited-svg-pipeline` at commit `14c8345` and adapts the reference step to DIYPets mascot strips.
+## Source policy (NSTY-701.1)
 
-| Step | Command | Output |
-| --- | --- | --- |
-| 1. Build reference rasters from DIYPets mascot strips | `node tools/art-trace/build-references.mjs --out art-sources/references` | `art-sources/references/*.png` + `manifest.json` |
-| 1b. Generate an original Scribblenauts-inspired object library (CC0, bold outlines, flat fills) | `python3 tools/art-trace/scribble_objects.py --out art-sources/objects --count 120` | `art-sources/objects/*.png` (512×512) + `manifest.json` |
-| 2. Batch trace on a Linux CUDA GPU (model cached once; one process for many images) | `python3 tools/art-trace/unlimited_svg_batch.py --input art-sources/references --out art-traces/raw --image-size 1024` | `art-traces/raw/*.svg`, `.raw.txt`, `traced-manifest.json` (SHA-256 of each source) |
-| 3. Sanitize, fit to 64×64, apply textures, render contact sheet | `node tools/art-trace/postprocess.mjs --in art-traces/raw --out art-output --textures none,grain,halftone,hatch,scanlines` | `art-output/<texture>/<slug>.svg`, `report.json`, `contact-sheet.html` |
-| 4. Human review, then promote candidates to production assets | manual review + `scripts/validate_sprites.py` | candidate only until approved |
+`artwork/pilot-manifest.json` defines exactly 10 real photographs across the three archetypes `wheeled`, `rigid` and `animal`:
 
-The Scribblenauts reference is stylistic only: its object library is known for bold dark outlines, flat saturated fills, and simple readable silhouettes that survive small sizes. `scribble_objects.py` generates original procedural art in that spirit (no third-party game assets are copied or downloaded). The same generator runs inside the Kaggle kernel to add 120 object references alongside the five DIYPets mascot strips.
+- **wheeled** (4): `bicycle`, `auto_rickshaw`, `wooden_cart`, `tractor`
+- **rigid** (3): `chair` (breakable), `anvil` (solid), `windmill` (hinged)
+- **animal** (3): `fox` (quadruped), `elephant` (quadruped), `mallard_duck` (bird)
 
-Run steps 1 and 3 on CPU first as a no-GPU dry run:
+Every entry records `source_type: "real_photo"`, `license: "CC0 1.0 Universal"`, `creator`, exact `source_page_url`, exact `direct_download_url` and a verified SHA-256. Procedural source art is rejected by `tools/art-trace/validate_manifest.py`; `training/art_trace_kaggle/run.py` and `.github/workflows/kaggle-art-trace.yml` do not execute procedural generators or copy mascot PNGs. Sources are downloaded inside the runner from the manifest URLs and checked against their SHA-256 before any stage runs.
+
+Validate the manifest locally (add `--check-downloads` to fetch and hash every URL):
 
 ```bash
-node tools/art-trace/postprocess.mjs --demo --out /tmp/art-trace-demo --textures none,grain,halftone,hatch,scanlines
-node --test test/art-trace.test.mjs
+python3 tools/art-trace/validate_manifest.py artwork/pilot-manifest.json
+python3 tools/art-trace/validate_manifest.py artwork/pilot-manifest.json --check-downloads --download-dir /tmp/diypets-pilot-sources
+python3 tools/art-trace/test_validate_manifest.py
 ```
 
-This tests sanitization, 64×64 normalization, texture clipping and the contact sheet on built-in fixtures without the model.
+## Inverted pilot stages (NSTY-702.2 – NSTY-702.4)
 
-## Kaggle GPU batch
+`tools/art-trace/pilot_pipeline.py` runs four clean modular stages per object with a deterministic CPU dry-run fallback:
 
-`training/art_trace_kaggle/` contains a self-contained Kaggle kernel builder that bundles `tools/art-trace/` and the DIYPets mascot strips into `run.py`, plus metadata requesting `NvidiaTeslaT4`. The GitHub Actions workflow `.github/workflows/kaggle-art-trace.yml` runs:
+| Stage | Module | T4 implementation | Dry-run fallback |
+| --- | --- | --- | --- |
+| (a) Foreground + part clubbing | `pilot_segment.py` | SAM 3 when `DIYPETS_SAM3_WEIGHTS`/`sam3.pt` is available; otherwise Grounded-SAM 2 (Grounding DINO boxes + SAM 2.1 masks) -> `<g id="part_*">` | deterministic Voronoi part masks |
+| (b) Occlusion inpainting | `pilot_inpaint.py` | LaMa (`simple-lama-inpainting`) on parent masks + 5px pivot collar | Gaussian blur inpaint + 5px collar |
+| (c) Head-to-head vectorizers | `pilot_vectorize.py` | style-lock 16-colour quantization; VTracer CPU vs Unlimited-SVG RegionTrace T4; logs time, path count, token count, XML validity, SSIM | CPU palette-mosaic stand-in |
+| (d) Zero-shot auto-rigging + contact sheet | `pilot_rig.py`, `pilot_contact.py` | `minEnclosingCircle` axles (wheeled), SuperAnimal keypoints (quadruped/bird via DeepLabCut), overlap-centroid joints (breakable/hinged/solid) | mask-centroid keypoints; same contact sheet |
 
-- a CPU fixture job (sanitizer, tile, textures, contact sheet, reference smoke, bundle syntax);
-- a `kernel-dry-run` job that builds the exact kernel bundle, executes the generated `run.py` on CPU with `DIYPETS_DRY_RUN=1` (skips pip/model work, writes fixture SVGs for every reference), then runs the real post-processor and validates every result — the GPU job does not start unless this passes;
-- the GPU job (after both CPU jobs pass) that pushes the private kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets, polls it, downloads outputs, runs the CPU post-processor and validation, and uploads artifacts. If the kernel errors, it fetches and prints the tail of the Kaggle trace log.
+Each object writes `original.png`, `segmented.svg` (`<g id="part_*">`), `segmented.png`, `inpainted_parent.png`, `pivot_collar.png`, `pivot_collar_overlay.png`, `style_locked.png`, `vtracer.svg`, `unlimited_svg_region.svg`, `rig.json`, `rig_overlay.png` and a side-by-side `contact-sheet.png` (`original | segmented | inpainted_parent | vtracer | unlimited_svg | rig_overlay`). Aggregate metrics are in `pilot-report.json`; the pilot manifest is `traced-manifest.json`.
 
-The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator. Two T4-specific constraints are handled: the T4 is sm_75 with no native BF16 (PyTorch 2.6 reports "bf16 supported" via emulation), so the tracer checks compute capability and uses FP16 on sm_75 while patching the downloaded remote model code's hardcoded BF16 casts; and the first T4 run OOM'd at `image-size=2048` (the SAM attention path tried to allocate 12 GiB on a 14.56 GiB GPU), so the default inference size is 1024, which is ample for 64×64 candidate tiles. BF16-capable GPUs can pass `--image-size 2048` and keep the upstream BF16 path.
+Run the CPU dry-run end-to-end (downloads and SHA-256 verifies the real manifest URLs):
 
-No model weights are committed. The GPU trace is not run by ordinary CPU CI; the dry-run job validates orchestration/packaging/postprocessing on CPU first, and the Kaggle job runs only after it passes. If Kaggle credentials or GPU quota are unavailable, report that as an unverified external step rather than claiming a GPU trace ran.
+```bash
+python3 tools/art-trace/validate_manifest.py artwork/pilot-manifest.json --check-downloads --download-dir /tmp/diypets-pilot-sources
+DIYPETS_DRY_RUN=1 DIYPETS_WORK=/tmp/diypets-art-dry-run \
+  python3 training/art_trace_kaggle/run.py   # after build_kernel.py generated run.py
+python3 tools/art-trace/validate_outputs.py --out /tmp/diypets-art-dry-run/art-output \
+  --run-id local --manifest artwork/pilot-manifest.json
+```
 
-## What the sanitizer does
+(For the CI dry-run, `build_kernel.py --run-id "$RUN_ID"` generates the exact kernel bundle first; see the workflow.)
 
-`tools/art-trace/svg-sanitize.mjs` (used by `tools/art-trace/svg-post.mjs`) removes `<script>`, `<foreignObject>`, `<image>`, `<style>`, `<iframe>`, event handlers, external `href`/`src` URLs, and rejects malformed roots. The post-processor then centers the trace inside a 64×64 viewBox and adds one deterministic SVG `<pattern>` clipped to the artwork. It records bytes and issue counts in `report.json`.
+## Kaggle T4 batch (NSTY-701.2)
+
+`training/art_trace_kaggle/build_kernel.py --username <kaggle-user> --output <dir> --run-id <RUN_ID>` builds a private `NvidiaTeslaT4` script kernel. The bundle contains only `tools/art-trace/` scripts, `requirements.txt`, `requirements-pilot.txt`, `artwork/pilot-manifest.json` and `run-config.json`; it contains no photographs, no procedural PNGs and no credentials.
+
+The `.github/workflows/kaggle-art-trace.yml` workflow:
+
+- runs CPU fixture tests, the manifest positive + 4 negative tests, exact URL/SHA-256 verification, and workflow hygiene checks;
+- runs a `kernel-dry-run` job that builds the exact bundle with the unique `RUN_ID` (`${{ github.run_id }}-${{ github.run_attempt }}`), executes the generated `run.py` with `DIYPETS_DRY_RUN=1` (still downloading and hashing all 10 real sources), and asserts `RUN_ID`, `processed == expected == 10`, valid XML and contact sheets; the GPU job requires both CPU jobs;
+- does **not** start T4 on a branch push: dispatch it manually with `run_kaggle=true` (or apply the `run-art-trace` label to the branch PR);
+- inside the kernel, installs pinned dependencies with `check=True`, runs `nvidia-smi` and `torch.cuda.is_available()` preflight, and uses FP16 on sm_75 T4 with the 1024 inference size as in the batch tracer;
+- after polling, accepts only an explicit `KernelWorkerStatus.COMPLETE` (a 330-minute timeout is failure), downloads outputs, and validates `traced-manifest.json` against `RUN_ID`, 100% manifest coverage and valid XML;
+- uploads artifacts with `retention-days: 3`; the old 5x static texture variants are not produced.
+
+SuperAnimal keypoints use DeepLabCut's `superanimal_analyze_images` when available; if that optional model fails or is unavailable at runtime, the rig stage records `mask_geometry_fallback` in `rig.json`/`pilot-report.json` instead of claiming SuperAnimal output. The T4 pilot has not been run yet as of this documentation update; only CPU validation and `DIYPETS_DRY_RUN=1` are verified here.
 
 ## Limits
 
-Dotted/halftone edges from an arbitrary trace can exceed a 16 KB SVG budget; `report.json` flags byte sizes but does not yet auto-simplify path points. The GPU trace itself is not run by ordinary CPU tests. Output rights depend on input image provenance: DIYPets mascot strips follow the repository's asset licensing, and the traced SVG is only a candidate until reviewed. Do not overwrite existing pets or sprite sheets.
+Candidate lab output only; do not overwrite existing pets or production sprite sheets. Model weights, source photographs and GPU outputs are not committed. Output rights depend on the manifest's CC0 1.0 sources. Dotted/halftone edges from an arbitrary trace can exceed a 16 KB SVG budget; `report.json` from the legacy post-processor flags byte sizes but does not auto-simplify path points.

@@ -17,6 +17,16 @@ assets/esheep_ani.gif
 !tools/art-trace/unlimited_svg_batch.py
 !tools/art-trace/scribble_objects.py
 !tools/art-trace/dry_run_check.py
+!tools/art-trace/validate_manifest.py
+!tools/art-trace/test_validate_manifest.py
+!tools/art-trace/test_workflow_hygiene.py
+!tools/art-trace/validate_outputs.py
+!tools/art-trace/pilot_segment.py
+!tools/art-trace/pilot_inpaint.py
+!tools/art-trace/pilot_vectorize.py
+!tools/art-trace/pilot_rig.py
+!tools/art-trace/pilot_contact.py
+!tools/art-trace/pilot_pipeline.py
 !training/art_trace_kaggle/build_kernel.py
 !training/art_trace_kaggle/run.py
 art-sources/

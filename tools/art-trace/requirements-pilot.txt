@@ -1,0 +1,10 @@
+# Extra dependencies for the inverted pilot stages (NSTY-702) on a T4.
+# Base tracer dependencies (torch/torchvision/transformers/Pillow) live in requirements.txt.
+numpy==1.26.4
+vtracer==1.1.0
+cairosvg==2.9.1
+ultralytics==8.4.262
+deeplabcut==3.0.3
+# simple-lama-inpainting==0.1.2 pins Pillow<10; install it separately with:
+#   python -m pip install -q --no-deps simple-lama-inpainting==0.1.2 fire==0.5.0
+# (the runner does this after installing this file)
