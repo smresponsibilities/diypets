@@ -32,28 +32,38 @@ def flatten_alpha(image, Image):
     white.paste(rgba, mask=rgba.getchannel("A"))
     return white
 
-def prepare_image(path, out_path, Image, ImageOps):
+def prepare_image(path, out_path, Image, ImageOps, size=1024):
     with Image.open(path) as image:
         ImageOps.pad(
             flatten_alpha(ImageOps.exif_transpose(image), Image),
-            (2048, 2048),
+            (size, size),
             method=Image.Resampling.BICUBIC,
             color=(127, 127, 127),
         ).save(out_path)
 
+def patch_remote_bf16(model_path):
+    """Replace hardcoded BF16 casts in downloaded remote code with FP16 casts."""
+    remote = Path(model_path) / "modeling_unlimitedsvg.py"
+    if not remote.exists():
+        return False
+    source = remote.read_text(encoding="utf-8")
+    patched = source.replace("torch.bfloat16", "torch.float16")
+    if patched == source:
+        return False
+    remote.write_text(patched, encoding="utf-8")
+    return True
+
 def load_model(model_name, torch, snapshot_download, AutoModel, AutoTokenizer, safe_open, load_file):
     model_path = snapshot_download(model_name)
-    # Upstream defaults to BF16. Tesla T4 (sm_75) has no native BF16, so use FP16
-    # there and patch the downloaded remote code's hardcoded BF16 casts before import.
-    use_bf16 = bool(torch.cuda.is_bf16_supported())
+    # Upstream defaults to BF16. Tesla T4 (sm_75) has no native BF16; PyTorch 2.6
+    # reports bf16 as "supported" through emulation, so check compute capability.
+    # On sm_75 use FP16 and patch the downloaded remote code's BF16 casts.
+    major, _minor = torch.cuda.get_device_capability()
+    use_bf16 = major >= 8
     dtype = torch.bfloat16 if use_bf16 else torch.float16
     if not use_bf16:
-        remote = Path(model_path) / "modeling_unlimitedsvg.py"
-        if remote.exists():
-            source = remote.read_text(encoding="utf-8")
-            patched = source.replace("torch.bfloat16", "torch.float16")
-            if patched != source:
-                remote.write_text(patched, encoding="utf-8")
+        patched = patch_remote_bf16(model_path)
+        print("patched remote BF16 casts:", patched, flush=True)
     print(f"model dtype: {'bfloat16' if use_bf16 else 'float16 (T4 fallback)'}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
     options = {"low_cpu_mem_usage": True}
@@ -81,6 +91,7 @@ def main():
     parser.add_argument("--input", default="art-sources/references", help="directory of source images")
     parser.add_argument("--out", default="art-traces/raw", help="output directory for traced SVG")
     parser.add_argument("--model", default=MODEL_NAME)
+    parser.add_argument("--image-size", type=int, default=1024, help="global inference size (1024 fits T4 16GB; upstream uses 2048 on larger GPUs)")
     parser.add_argument("--max-new-tokens", type=int, default=30000)
     parser.add_argument("--limit", type=int, default=0, help="optional cap for a small first run")
     parser.add_argument("--overwrite", action="store_true", help="re-trace images that already have output SVG")
@@ -129,15 +140,15 @@ def main():
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 prepared = Path(tmp) / "input.png"
-                prepare_image(image_path, prepared, Image, ImageOps)
+                prepare_image(image_path, prepared, Image, ImageOps, args.image_size)
                 with torch.inference_mode():
                     raw = model.infer(
                         tokenizer,
                         prompt="<image> SVG:",
                         image_file=str(prepared),
                         output_path=tmp,
-                        base_size=2048,
-                        image_size=2048,
+                        base_size=args.image_size,
+                        image_size=args.image_size,
                         crop_mode=False,
                         eval_mode=True,
                     )
@@ -163,6 +174,9 @@ def main():
         except Exception as exc:
             failures.append({"input": image_path.name, "error": str(exc)})
             print(f"  FAILED {image_path.name}: {exc}", file=sys.stderr, flush=True)
+        finally:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
     manifest_path = out_dir / "traced-manifest.json"
     if manifest_path.exists():

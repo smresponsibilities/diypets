@@ -8,7 +8,7 @@ The batch pipeline lives in this repository and is meant to run on a Linux CUDA 
 | --- | --- | --- |
 | 1. Build reference rasters from DIYPets mascot strips | `node tools/art-trace/build-references.mjs --out art-sources/references` | `art-sources/references/*.png` + `manifest.json` |
 | 1b. Generate an original Scribblenauts-inspired object library (CC0, bold outlines, flat fills) | `python3 tools/art-trace/scribble_objects.py --out art-sources/objects --count 120` | `art-sources/objects/*.png` (512×512) + `manifest.json` |
-| 2. Batch trace on a Linux CUDA GPU (model cached once; one process for many images) | `python3 tools/art-trace/unlimited_svg_batch.py --input art-sources/references --out art-traces/raw` | `art-traces/raw/*.svg`, `.raw.txt`, `traced-manifest.json` (SHA-256 of each source) |
+| 2. Batch trace on a Linux CUDA GPU (model cached once; one process for many images) | `python3 tools/art-trace/unlimited_svg_batch.py --input art-sources/references --out art-traces/raw --image-size 1024` | `art-traces/raw/*.svg`, `.raw.txt`, `traced-manifest.json` (SHA-256 of each source) |
 | 3. Sanitize, fit to 64×64, apply textures, render contact sheet | `node tools/art-trace/postprocess.mjs --in art-traces/raw --out art-output --textures none,grain,halftone,hatch,scanlines` | `art-output/<texture>/<slug>.svg`, `report.json`, `contact-sheet.html` |
 | 4. Human review, then promote candidates to production assets | manual review + `scripts/validate_sprites.py` | candidate only until approved |
 
@@ -25,15 +25,15 @@ This tests sanitization, 64×64 normalization, texture clipping and the contact 
 
 ## Kaggle GPU batch
 
-`training/art_trace_kaggle/` contains a self-contained Kaggle kernel builder that bundles `tools/art-trace/` and the DIYPets mascot strips into `run.py`, plus metadata requesting `NvidiaTeslaT4`. The GitHub Actions workflow `.github/workflows/kaggle-art-trace.yml` provides three things:
+`training/art_trace_kaggle/` contains a self-contained Kaggle kernel builder that bundles `tools/art-trace/` and the DIYPets mascot strips into `run.py`, plus metadata requesting `NvidiaTeslaT4`. The GitHub Actions workflow `.github/workflows/kaggle-art-trace.yml` runs:
 
-- a CPU job that always runs fixture tests and the demo postprocess;
-- a branch-push (or manual-dispatch / branch-label) job that pushes the private GPU kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets;
-- after the kernel finishes, a poll-and-download step that fetches outputs, runs the CPU post-processor and validation, and uploads artifacts.
+- a CPU fixture job (sanitizer, tile, textures, contact sheet, reference smoke, bundle syntax);
+- a `kernel-dry-run` job that builds the exact kernel bundle, executes the generated `run.py` on CPU with `DIYPETS_DRY_RUN=1` (skips pip/model work, writes fixture SVGs for every reference), then runs the real post-processor and validates every result — the GPU job does not start unless this passes;
+- the GPU job (after both CPU jobs pass) that pushes the private kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets, polls it, downloads outputs, runs the CPU post-processor and validation, and uploads artifacts. If the kernel errors, it fetches and prints the tail of the Kaggle trace log.
 
-The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator. Because T4 (sm_75) has no native BF16, `unlimited_svg_batch.py` automatically uses FP16 and patches the downloaded remote model code's hardcoded BF16 casts; BF16-capable GPUs keep the upstream BF16 path.
+The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator. Two T4-specific constraints are handled: the T4 is sm_75 with no native BF16 (PyTorch 2.6 reports "bf16 supported" via emulation), so the tracer checks compute capability and uses FP16 on sm_75 while patching the downloaded remote model code's hardcoded BF16 casts; and the first T4 run OOM'd at `image-size=2048` (the SAM attention path tried to allocate 12 GiB on a 14.56 GiB GPU), so the default inference size is 1024, which is ample for 64×64 candidate tiles. BF16-capable GPUs can pass `--image-size 2048` and keep the upstream BF16 path.
 
-No model weights are committed. The GPU trace is not run by ordinary CPU CI; it runs only on the explicit Kaggle workflow path. If Kaggle credentials or GPU quota are unavailable, report that as an unverified external step rather than claiming a GPU trace ran.
+No model weights are committed. The GPU trace is not run by ordinary CPU CI; the dry-run job validates orchestration/packaging/postprocessing on CPU first, and the Kaggle job runs only after it passes. If Kaggle credentials or GPU quota are unavailable, report that as an unverified external step rather than claiming a GPU trace ran.
 
 ## What the sanitizer does
 

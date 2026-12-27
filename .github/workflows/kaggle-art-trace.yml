@@ -85,7 +85,8 @@ jobs:
           if-no-files-found: warn
       - name: Validate standalone Python tracer syntax and bundle builder
         run: |
-          python -m py_compile tools/art-trace/unlimited_svg_batch.py
+          python -m py_compile tools/art-trace/unlimited_svg_batch.py tools/art-trace/dry_run_check.py training/art_trace_kaggle/build_kernel.py training/art_trace_kaggle/run.py
+          python tools/art-trace/dry_run_check.py
           python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
           python -m py_compile /tmp/diypets-art-kernel/run.py
           python - <<'PY'
@@ -98,8 +99,59 @@ jobs:
           PY
           python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True and m['kernel_type']=='script' and m['machine_shape']=='NvidiaTeslaT4'"
 
-  kaggle-gpu:
+  kernel-dry-run:
     needs: cpu-fixture
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Pillow for dry-run reference generation
+        run: python -m pip install pillow
+      - name: Build exact Kaggle kernel bundle
+        run: python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
+      - name: Execute generated kernel on CPU in dry-run mode
+        env:
+          DIYPETS_DRY_RUN: '1'
+          DIYPETS_WORK: /tmp/diypets-art-dry-run
+          DIYPETS_OBJECT_COUNT: '4'
+        run: python /tmp/diypets-art-kernel/run.py
+      - name: Verify dry-run outputs and CPU postprocessing
+        run: |
+          set -euo pipefail
+          RAW=/tmp/diypets-art-dry-run/art-traces/raw
+          test -f "$RAW/traced-manifest.json"
+          COUNT=$(find "$RAW" -maxdepth 1 -name '*.svg' | wc -l)
+          echo "dry-run SVG count: $COUNT"
+          test "$COUNT" -ge 9
+          node tools/art-trace/postprocess.mjs --in "$RAW" --out /tmp/diypets-art-dry-output --textures none,grain,halftone,hatch,scanlines
+          python - <<'PY'
+          import json, pathlib
+          report = json.loads(pathlib.Path('/tmp/diypets-art-dry-output/report.json').read_text())
+          results = report['results']
+          assert len(results) >= 45, len(results)
+          failed = [r for r in results if not r.get('ok')]
+          assert not failed, failed[:3]
+          print(f"dry-run verified {len(results)} candidate SVG(s)")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: art-trace-kernel-dry-run
+          path: |
+            /tmp/diypets-art-dry-run/art-traces/raw/
+            /tmp/diypets-art-dry-output/
+          if-no-files-found: warn
+
+  kaggle-gpu:
+    needs: [cpu-fixture, kernel-dry-run]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/art/unlimited-svg-pipeline') ||
       (github.event_name == 'workflow_dispatch' && inputs.run_kaggle == true) ||
@@ -108,7 +160,7 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'art/unlimited-svg-pipeline')
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 360
     concurrency:
       group: diypets-art-trace-kaggle
       cancel-in-progress: false
@@ -147,7 +199,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for i in $(seq 1 240); do
+          for i in $(seq 1 330); do
             status=$(kaggle kernels status "$KAGGLE_USERNAME/diypets-art-trace" 2>&1 || true)
             echo "poll $i: $status"
             if echo "$status" | grep -qiE 'complete|error|failed|cancel'; then break; fi
@@ -164,6 +216,32 @@ jobs:
           mkdir -p /tmp/diypets-art-kaggle-out
           kaggle kernels output "$KAGGLE_USERNAME/diypets-art-trace" -p /tmp/diypets-art-kaggle-out
           find /tmp/diypets-art-kaggle-out -maxdepth 4 -type f | sort
+      - name: Fetch Kaggle trace log on failure
+        if: failure()
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          if ! command -v kaggle >/dev/null 2>&1; then python -m pip install -q -U kaggle six; fi
+          mkdir -p /tmp/diypets-art-kaggle-failure
+          kaggle kernels output "$KAGGLE_USERNAME/diypets-art-trace" -p /tmp/diypets-art-kaggle-failure -q || true
+          LOG=$(find /tmp/diypets-art-kaggle-failure -name 'diypets-art-trace.log' | head -n 1 || true)
+          if [[ -n "$LOG" ]]; then
+            python - "$LOG" <<'PY'
+          import json, sys
+          from pathlib import Path
+          text = Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace')
+          try:
+              lines = [item.get('data', '') for item in json.loads(text)]
+          except Exception:
+              lines = [text]
+          print(''.join(lines)[-12000:])
+          PY
+          else
+            find /tmp/diypets-art-kaggle-failure -maxdepth 4 -type f | sort
+          fi
       - name: CPU post-process and validation of downloaded traces
         run: |
           set -euo pipefail
