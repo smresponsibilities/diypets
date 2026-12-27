@@ -19,6 +19,7 @@ from pathlib import Path
 
 from pilot_contact import make_contact_sheet
 from pilot_inpaint import inpaint_parent, write_inpaint
+from pilot_preflight import run_preflight
 from pilot_rig import compute_rig, save_rig, superanimal_precompute
 from pilot_segment import load_rgb, segment, write_segmentation
 from pilot_vectorize import UnlimitedRegionTracer, style_lock, svg_metrics, vectorize_compare
@@ -50,38 +51,57 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
         if actual != entry["sha256"]:
             raise ValueError(f"source sha256 mismatch for {entry['slug']}: expected {entry['sha256']}, got {actual}")
 
+    # Hard preflight gates + canonical 1024x1024 normalization before any stage runs.
+    preflight_by_slug: dict[str, dict] = {}
+    results: list[dict] = []
+    failures: list[dict] = []
+    for entry in entries:
+        slug = entry["slug"]
+        slug_dir = out_dir / slug
+        slug_dir.mkdir(parents=True, exist_ok=True)
+        pf = run_preflight(sources_dir / entry["filename"], entry)
+        if not pf["ok"]:
+            failures.append({"slug": slug, "error": "PreflightError: " + "; ".join(pf["failures"])})
+            print(f"  PREFLIGHT FAILED {slug}: {'; '.join(pf['failures'])}", file=sys.stderr, flush=True)
+            continue
+        normalized_png = slug_dir / "normalized-preview.png"
+        pf["normalized"].save(normalized_png)
+        preflight_by_slug[slug] = {
+            "ok": True,
+            "failures": [],
+            "scores": pf["scores"],
+            "path": normalized_png,
+        }
+
     # Precompute SuperAnimal keypoints once per animal family in the real T4 mode.
     superanimal_map: dict[str, dict] = {}
-    if not dry_run and any(e.get("archetype") == "animal" for e in entries):
-        animal_inputs = out_dir / "_animal_inputs"
-        animal_inputs.mkdir(parents=True, exist_ok=True)
+    if not dry_run and any(
+        e.get("archetype") == "animal" and e["slug"] in preflight_by_slug for e in entries
+    ):
         animal_paths: dict[str, Path] = {}
         for entry in entries:
             if entry.get("archetype") != "animal":
                 continue
-            image = load_rgb(sources_dir / entry["filename"])
-            target = animal_inputs / f"{entry['slug']}.png"
-            image.save(target)
-            animal_paths[entry["slug"]] = target
+            preflight = preflight_by_slug.get(entry["slug"])
+            if preflight is None:
+                continue
+            animal_paths[entry["slug"]] = preflight["path"]
         sa_results, sa_warnings = superanimal_precompute(entries, animal_paths, out_dir)
         superanimal_map.update(sa_results)
         warnings.extend(sa_warnings)
 
     region_tracer = None if dry_run else UnlimitedRegionTracer(image_size=image_size)
-    results: list[dict] = []
-    failures: list[dict] = []
     for index, entry in enumerate(entries, 1):
         slug = entry["slug"]
+        if slug not in preflight_by_slug:
+            continue
         slug_dir = out_dir / slug
-        slug_dir.mkdir(parents=True, exist_ok=True)
         print(f"[{index}/{expected}] {slug} ({entry['archetype']}/{entry['rigging']})", flush=True)
         try:
-            source_path = sources_dir / entry["filename"]
-            image = load_rgb(source_path)
-            original_png = slug_dir / "original.png"
-            image.save(original_png)
+            normalized_png = preflight_by_slug[slug]["path"]
+            image = load_rgb(normalized_png)
 
-            seg = segment(image, entry, source_path, dry_run=dry_run)
+            seg = segment(image, entry, normalized_png, dry_run=dry_run)
             seg_paths = write_segmentation(image, seg, entry, slug_dir)
 
             inpaint = inpaint_parent(image, seg, entry, dry_run=dry_run)
@@ -108,7 +128,7 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
             make_contact_sheet(
                 entry,
                 {
-                    "original": original_png,
+                    "normalized": normalized_png,
                     "segmented": Path(seg_paths["png"]),
                     "inpainted_parent": slug_dir / "inpainted_parent.png",
                     "vtracer": vtracer_render,
@@ -143,7 +163,7 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
                 "license": entry["license"],
                 "inputSha256": entry["sha256"],
                 "outputs": {
-                    "original": _rel(original_png, out_dir),
+                    "normalizedPreview": _rel(normalized_png, out_dir),
                     "segmentedSvg": _rel(seg_paths["svg"], out_dir),
                     "segmentedPng": _rel(seg_paths["png"], out_dir),
                     "inpaintedParent": _rel(slug_dir / "inpainted_parent.png", out_dir),
@@ -159,6 +179,11 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
                     "contactSheet": _rel(contact_path, out_dir),
                 },
                 "metrics": {
+                    "preflight": {
+                        "ok": True,
+                        "failures": [],
+                        "scores": preflight_by_slug[slug]["scores"],
+                    },
                     "segmentation": {
                         "backend": seg["backend"],
                         "elapsed_ms": seg["elapsed_ms"],
@@ -221,6 +246,7 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
         "warnings": warnings,
         "elapsed_ms": elapsed_ms,
         "archetypes": {a: sum(1 for r in results if r["archetype"] == a) for a in sorted(doc["archetypes"])},
+        "preflight_all_ok": all(r["metrics"]["preflight"]["ok"] for r in results),
         "backends": {
             "segmentation": sorted({r["metrics"]["segmentation"]["backend"] for r in results}),
             "inpaint": sorted({r["metrics"]["inpaint"]["backend"] for r in results}),
@@ -238,6 +264,7 @@ def run_pilot(manifest_path: str | Path, sources_dir: str | Path, out_dir: str |
             {
                 "slug": r["slug"],
                 "ok": r["ok"],
+                "preflight": r["metrics"]["preflight"],
                 "vtracer": r["metrics"]["vectorizers"]["vtracer"],
                 "unlimited_svg_region": r["metrics"]["vectorizers"]["unlimited_svg_region"],
             }

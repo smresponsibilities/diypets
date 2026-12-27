@@ -22,6 +22,7 @@ from pathlib import Path
 BUNDLED_TOOLS = (
     "unlimited_svg_batch.py",
     "validate_manifest.py",
+    "pilot_preflight.py",
     "pilot_segment.py",
     "pilot_inpaint.py",
     "pilot_vectorize.py",
@@ -49,8 +50,9 @@ def bundle(username: str, out: Path, run_id: str) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if len(manifest.get("entries", [])) != 10:
         raise ValueError("pilot manifest must contain 10 entries")
-    if any(e.get("source_type") != "real_photo" for e in manifest["entries"]):
-        raise ValueError("pilot manifest must contain only real_photo sources")
+    allowed_types = {"public_domain_plate", "cc0_illustration", "apache_vector"}
+    if any(e.get("source_type") not in allowed_types for e in manifest["entries"]):
+        raise ValueError(f"pilot manifest must contain only {sorted(allowed_types)} sources (no procedural art)")
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -60,7 +62,7 @@ def bundle(username: str, out: Path, run_id: str) -> None:
                 raise FileNotFoundError(f"missing {src}")
             z.write(src, f"tools/art-trace/{name}")
         z.writestr("artwork/pilot-manifest.json", json.dumps(manifest, indent=2) + "\n")
-        z.writestr("run-config.json", json.dumps({"runId": run_id, "bundleVersion": 2}, indent=2) + "\n")
+        z.writestr("run-config.json", json.dumps({"runId": run_id, "bundleVersion": 3}, indent=2) + "\n")
 
     payload = base64.b64encode(buf.getvalue()).decode()
     out.mkdir(parents=True, exist_ok=True)

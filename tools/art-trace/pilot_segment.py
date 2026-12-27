@@ -68,8 +68,12 @@ def _part_seeds(entry: dict, w: int, h: int) -> list[tuple[float, float]]:
             seeds.append((0.5, 0.15))
         elif name == "hub":
             seeds.append((0.5, 0.42))
-        elif name in ("handlebar", "exhaust", "shaft", "tail"):
-            seeds.append((0.80, 0.30) if name in ("handlebar", "exhaust") else (0.86, 0.50))
+        elif name in ("handlebar", "exhaust", "shaft", "tail", "handle"):
+            seeds.append((0.80, 0.42) if name == "handle" else (
+                (0.80, 0.30) if name in ("handlebar", "exhaust") else (0.86, 0.50)
+            ))
+        elif name == "leg":
+            seeds.append((0.55, 0.82))
         elif name.startswith("blade_"):
             idx = int(name.split("_")[-1]) - 1
             angle = -math.pi / 2 + idx * math.pi / 2

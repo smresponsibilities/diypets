@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the real-photo pilot manifest and (optionally) downloaded sources.
+"""Validate the clean 2D side-view pilot manifest and (optionally) downloaded sources.
 
 Usage:
   python3 tools/art-trace/validate_manifest.py artwork/pilot-manifest.json
@@ -18,15 +18,16 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+from pilot_preflight import metadata_errors
+
+SCHEMA_VERSION = 2
 EXPECTED_COUNT = 10
 ARCHETYPES = {"wheeled", "rigid", "animal"}
 RIGGING = {"wheeled", "breakable", "hinged", "solid", "quadruped", "bird"}
-SOURCE_TYPES = {"real_photo"}
-LICENSE_RE = re.compile(r"^CC0(?: 1\.0)?(?: Universal)?$", re.IGNORECASE)
+SOURCE_TYPES = {"public_domain_plate", "cc0_illustration", "apache_vector"}
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
-USER_AGENT = "DIYPetsPilot/1.0 (+https://github.com/smresponsibilities/diypets)"
+USER_AGENT = "DIYPetsPilot/2.0 (+https://github.com/smresponsibilities/diypets)"
 
 
 class ManifestError(ValueError):
@@ -70,21 +71,23 @@ def validate_manifest(doc: dict) -> list[str]:
             errors.append(f"{prefix} must be an object")
             continue
         for key in ("id", "slug", "source_type", "object", "title", "archetype",
-                    "rigging", "creator", "license", "source_page_url",
-                    "direct_download_url", "filename", "sha256"):
+                    "rigging", "creator", "license", "license_evidence",
+                    "source_page_url", "direct_download_url", "filename", "sha256"):
             if not isinstance(entry.get(key), str) or not entry[key].strip():
                 errors.append(f"{prefix}.{key} is required")
-        if entry.get("source_type") != "real_photo":
-            errors.append(f"{prefix}.source_type must be real_photo (procedural sources are rejected)")
-        if not LICENSE_RE.fullmatch(str(entry.get("license", "")).strip()):
-            errors.append(f"{prefix}.license must be CC0 1.0 Universal, got {entry.get('license')!r}")
+        source_type = entry.get("source_type")
+        if source_type == "procedural":
+            errors.append(f"{prefix}.source_type must not be procedural (procedural sources are rejected)")
+        elif source_type not in SOURCE_TYPES:
+            errors.append(f"{prefix}.source_type must be one of {sorted(SOURCE_TYPES)}, got {source_type!r}")
+        errors.extend(metadata_errors(entry, prefix))
         if entry.get("archetype") not in ARCHETYPES:
             errors.append(f"{prefix}.archetype must be one of {sorted(ARCHETYPES)}")
         else:
             present_archetypes.add(entry["archetype"])
         if entry.get("rigging") not in RIGGING:
             errors.append(f"{prefix}.rigging must be one of {sorted(RIGGING)}")
-        for url_key in ("source_page_url", "direct_download_url"):
+        for url_key in ("source_page_url", "direct_download_url", "license_evidence"):
             url = entry.get(url_key)
             if not isinstance(url, str) or not url.startswith("https://"):
                 errors.append(f"{prefix}.{url_key} must be an https URL")
@@ -176,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", nargs="?", default="artwork/pilot-manifest.json")
     parser.add_argument("--check-downloads", action="store_true",
-                        help="download every direct_download_url and verify its sha256")
+                        help="download every direct_download_url, verify sha256 and run all preflight gates")
     parser.add_argument("--download-dir", default="/tmp/diypets-pilot-sources")
     args = parser.parse_args(argv)
     doc = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
@@ -185,12 +188,33 @@ def main(argv: list[str] | None = None) -> int:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    print(f"manifest ok: {len(doc['entries'])} real-photo entries across "
+    print(f"manifest ok: {len(doc['entries'])} clean side-view entries across "
           f"{len(set(e['archetype'] for e in doc['entries']))} archetypes")
     if args.check_downloads:
+        from pilot_preflight import run_preflight
+        all_failures: list[str] = []
         for entry in doc["entries"]:
             path = download_and_verify(entry, args.download_dir)
             print(f"verified {entry['slug']}: {path} ({path.stat().st_size} bytes, sha256 {entry['sha256'][:12]}...)")
+            result = run_preflight(path, entry)
+            scores = result["scores"]
+            wheels = scores.get("wheels") or []
+            sharp = [t.get("laplacian_var") for t in scores.get("sharpnessTiles", [])]
+            contact = scores.get("contacts") or {}
+            print(
+                f"preflight {entry['slug']}: {'PASS' if result['ok'] else 'FAIL'} "
+                f"wheels={wheels} contactSkew={contact.get('skew')} "
+                f"sharpness={sharp} normalization={scores.get('normalization')}"
+            )
+            if not result["ok"]:
+                for failure in result["failures"]:
+                    print(f"  FAIL {entry['slug']}: {failure}", file=sys.stderr)
+                    all_failures.append(f"{entry['slug']}: {failure}")
+        if all_failures:
+            print(f"preflight failed for {len(all_failures)} gate(s)", file=sys.stderr)
+            return 1
+        print("all 10 sources passed all five preflight gates")
+        return 0
     return 0
 
 

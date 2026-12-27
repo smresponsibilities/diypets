@@ -22,6 +22,9 @@ def main() -> None:
     assert "check=True" in runner_text, "pip install must use check=True"
     assert "nvidia-smi" in runner_text and "torch.cuda.is_available()" in runner_text
     assert "download_and_verify" in runner_text, "runner must download and verify manifest URLs"
+    assert "normalizedPreview" in runner_text, "runner must validate normalized 1024x1024 previews"
+    assert "test_pilot_preflight.py" in text, "CPU CI must run the preflight negative fixtures"
+    assert "opencv-python-headless" in text, "CPU CI must install OpenCV for preflight"
     upload_blocks = list(re.finditer(r"uses:\s*actions/upload-artifact@v4\b", text))
     assert upload_blocks, "expected upload-artifact steps"
     for match in upload_blocks:

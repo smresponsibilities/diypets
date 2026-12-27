@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 PANEL_ORDER = [
-    ("original", "original"),
+    ("normalized", "normalized 1024"),
     ("segmented", "segmented"),
     ("inpainted_parent", "inpainted_parent"),
     ("vtracer", "vtracer"),

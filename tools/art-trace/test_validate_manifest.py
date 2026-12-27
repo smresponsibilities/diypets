@@ -29,12 +29,13 @@ class ManifestValidationTests(unittest.TestCase):
     def mutated(self):
         return copy.deepcopy(self.doc)
 
-    def test_real_manifest_is_valid_with_ten_photos_and_three_archetypes(self):
+    def test_real_manifest_is_valid_with_ten_clean_sources_and_three_archetypes(self):
         self.assertEqual(vm.validate_manifest(self.doc), [])
         self.assertEqual(len(self.doc["entries"]), 10)
         self.assertEqual({e["archetype"] for e in self.doc["entries"]},
                          {"wheeled", "rigid", "animal"})
-        self.assertTrue(all(e["source_type"] == "real_photo" for e in self.doc["entries"]))
+        self.assertTrue(all(e["source_type"] in vm.SOURCE_TYPES for e in self.doc["entries"]))
+        self.assertTrue(all(e["source_type"] != "procedural" for e in self.doc["entries"]))
 
     # Negative fixture 1: bad SHA-256.
     def test_rejects_bad_sha256(self):

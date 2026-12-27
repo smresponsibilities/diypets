@@ -1,16 +1,57 @@
 #!/usr/bin/env python3
-"""Validate pilot outputs: RUN_ID, 100% manifest coverage, valid XML, contact sheets."""
+"""Validate pilot outputs: RUN_ID, coverage, preflight, normalized PNGs, XML, rigs.
+
+When DIYPETS_DRY_RUN != "1", this is a real T4 GPU output: any stage that silently
+fell back to geometry/blur/mosaic/mask heuristics fails the validation loudly.
+"""
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import struct
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
+FORBIDDEN_REAL_BACKENDS = {
+    "dry_run_geometry",
+    "geometry_fallback",
+    "blur_fallback",
+    "unlimited_fallback",
+    "mask_geometry_fallback",
+    "dry_run_mosaic",
+    "vtracer_fallback",
+}
+
+
+def _png_size(path: Path) -> tuple[int, int] | None:
+    try:
+        data = path.read_bytes()[:24]
+    except OSError:
+        return None
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    width, height = struct.unpack(">II", data[16:24])
+    return int(width), int(height)
+
+
+def _real_mode_backends(entry: dict) -> dict[str, str]:
+    metrics = entry.get("metrics", {})
+    found: dict[str, str] = {}
+    for stage in ("segmentation", "inpaint", "rig"):
+        backend = metrics.get(stage, {}).get("backend")
+        if isinstance(backend, str):
+            found[stage] = backend
+    for name, stats in (metrics.get("vectorizers") or {}).items():
+        if isinstance(stats, dict) and isinstance(stats.get("backend"), str):
+            found[f"vectorizer.{name}"] = stats["backend"]
+    return found
+
 
 def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
     errors: list[str] = []
+    real_mode = os.environ.get("DIYPETS_DRY_RUN") != "1"
     manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
     expected_slugs = [e["slug"] for e in manifest_doc["entries"]]
     by_slug = {e["slug"]: e for e in manifest_doc["entries"]}
@@ -61,16 +102,28 @@ def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
             rel = outputs.get(key)
             if not rel or not (out_dir / rel).is_file():
                 errors.append(f"{slug}: missing {key} ({rel})")
+        normalized_rel = outputs.get("normalizedPreview")
+        if not normalized_rel or not (out_dir / normalized_rel).is_file():
+            errors.append(f"{slug}: missing normalizedPreview ({normalized_rel})")
+        else:
+            size = _png_size(out_dir / normalized_rel)
+            if size != (1024, 1024):
+                errors.append(f"{slug}: normalizedPreview must be 1024x1024, got {size}")
         contact = outputs.get("contactSheet")
         if contact and (out_dir / contact).is_file() and (out_dir / contact).stat().st_size < 1000:
             errors.append(f"{slug}: contact sheet too small")
+        preflight = entry.get("metrics", {}).get("preflight")
+        if not isinstance(preflight, dict) or preflight.get("ok") is not True:
+            errors.append(f"{slug}: preflight gate result missing or failed")
+        elif not isinstance(preflight.get("scores"), dict):
+            errors.append(f"{slug}: preflight scores missing")
         vectorizers = entry.get("metrics", {}).get("vectorizers", {})
         for name in ("vtracer", "unlimited_svg_region"):
             stats = vectorizers.get(name)
             if not isinstance(stats, dict):
                 errors.append(f"{slug}: missing vectorizer metrics for {name}")
                 continue
-            for field in ("time_ms", "path_count", "token_count", "xml_valid", "ssim"):
+            for field in ("time_ms", "path_count", "token_count", "xml_valid", "ssim", "backend"):
                 if field not in stats:
                     errors.append(f"{slug}/{name}: missing metric {field}")
             if stats.get("xml_valid") is not True:
@@ -92,8 +145,21 @@ def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
             errors.append(f"{slug}: animal rig missing keypoints")
         if archetype == "rigid" and rig.get("joints", 0) < 1:
             errors.append(f"{slug}: rigid rig missing overlap-centroid joints")
-    if not (out_dir / "pilot-report.json").is_file():
+        if real_mode:
+            for stage, backend in _real_mode_backends(entry).items():
+                if backend in FORBIDDEN_REAL_BACKENDS:
+                    errors.append(
+                        f"{slug}: real GPU run fell back to {backend!r} in {stage} (silent fallback rejected)"
+                    )
+    report_path = out_dir / "pilot-report.json"
+    if not report_path.is_file():
         errors.append("missing pilot-report.json")
+    elif real_mode:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        for stage, backends in (report.get("backends") or {}).items():
+            for backend in backends or []:
+                if backend in FORBIDDEN_REAL_BACKENDS:
+                    errors.append(f"pilot-report: real GPU run fell back to {backend!r} in {stage}")
     return errors
 
 
@@ -108,7 +174,9 @@ def main(argv: list[str] | None = None) -> int:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    print(f"validated pilot outputs: runId={args.run_id}, 100% manifest coverage, valid XML, contact sheets ok")
+    mode = "dry-run" if os.environ.get("DIYPETS_DRY_RUN") == "1" else "real GPU"
+    print(f"validated pilot outputs [{mode}]: runId={args.run_id}, 100% manifest coverage, "
+          "preflight ok, normalized 1024x1024 previews, valid XML, contact sheets ok")
     return 0
 
 

@@ -47,12 +47,14 @@ jobs:
       - name: Existing SVG fixture tests
         run: node --test test/art-trace.test.mjs
       - name: Install CPU validation dependencies
-        run: python -m pip install pillow numpy
+        run: python -m pip install pillow numpy opencv-python-headless
       - name: Compile all pilot pipeline modules
         run: |
           python -m py_compile \
             tools/art-trace/validate_manifest.py \
+            tools/art-trace/pilot_preflight.py \
             tools/art-trace/test_validate_manifest.py \
+            tools/art-trace/test_pilot_preflight.py \
             tools/art-trace/validate_outputs.py \
             tools/art-trace/unlimited_svg_batch.py \
             tools/art-trace/dry_run_check.py \
@@ -66,6 +68,8 @@ jobs:
             training/art_trace_kaggle/run.py
       - name: Manifest positive + 4 negative fixture tests
         run: python tools/art-trace/test_validate_manifest.py
+      - name: Preflight gate positive + negative fixture tests
+        run: python tools/art-trace/test_pilot_preflight.py
       - name: Workflow hardening hygiene checks
         run: python tools/art-trace/test_workflow_hygiene.py
       - name: Verify exact manifest URLs and SHA-256 hashes
@@ -105,8 +109,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Pillow and NumPy for CPU dry-run
-        run: python -m pip install pillow numpy
+      - name: Install Pillow, NumPy and OpenCV for CPU dry-run
+        run: python -m pip install pillow numpy opencv-python-headless
       - name: Build exact Kaggle kernel bundle with RUN_ID
         run: python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel --run-id "$RUN_ID"
       - name: Execute generated kernel in CPU dry-run (downloads real manifest URLs + SHA check)
@@ -114,7 +118,9 @@ jobs:
           DIYPETS_DRY_RUN: '1'
           DIYPETS_WORK: /tmp/diypets-art-dry-run
         run: python /tmp/diypets-art-kernel/run.py
-      - name: Validate dry-run RUN_ID, 100% coverage, XML and contact sheets
+      - name: Validate dry-run RUN_ID, 100% coverage, preflight, XML and contact sheets
+        env:
+          DIYPETS_DRY_RUN: '1'
         run: python tools/art-trace/validate_outputs.py --out /tmp/diypets-art-dry-run/art-output --run-id "$RUN_ID" --manifest artwork/pilot-manifest.json
       - name: Print dry-run summary
         run: |

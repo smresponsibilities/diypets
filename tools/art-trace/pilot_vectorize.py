@@ -230,28 +230,46 @@ def vectorize_compare(
         svg_path = out_dir / f"{name}.svg"
         render_path = out_dir / f"{name}-render.png"
         started = time.perf_counter()
-        extra = {}
+        extra: dict = {}
+        rendered = None
+        backend = "dry_run_mosaic" if dry_run else name
         if dry_run:
             svg_text, rendered = _fallback_mosaic(style_image)
             svg_path.write_text(svg_text, encoding="utf-8")
             rendered.save(render_path)
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         elif name == "vtracer":
-            vtracer_vectorize(style_png, svg_path)
-            elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
-            svg_text = svg_path.read_text(encoding="utf-8")
-            rendered = render_svg_png(svg_text, width, height)
-            if rendered is not None:
+            try:
+                vtracer_vectorize(style_png, svg_path)
+                elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+                svg_text = svg_path.read_text(encoding="utf-8")
+                rendered = render_svg_png(svg_text, width, height)
+                if rendered is not None:
+                    rendered.save(render_path)
+            except Exception as exc:  # pragma: no cover - dependency/runtime dependent
+                backend = "vtracer_fallback"
+                extra = {"fallback_reason": f"{type(exc).__name__}: {exc}"}
+                svg_text, rendered = _fallback_mosaic(style_image)
+                svg_path.write_text(svg_text, encoding="utf-8")
                 rendered.save(render_path)
+                elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         else:
-            if region_tracer is None:
-                region_tracer = UnlimitedRegionTracer()
-            extra = region_tracer.trace(style_png, svg_path)
-            elapsed_ms = extra.pop("elapsed_ms")
-            svg_text = svg_path.read_text(encoding="utf-8")
-            rendered = render_svg_png(svg_text, width, height)
-            if rendered is not None:
+            try:
+                if region_tracer is None:
+                    region_tracer = UnlimitedRegionTracer()
+                extra = region_tracer.trace(style_png, svg_path)
+                elapsed_ms = extra.pop("elapsed_ms")
+                svg_text = svg_path.read_text(encoding="utf-8")
+                rendered = render_svg_png(svg_text, width, height)
+                if rendered is not None:
+                    rendered.save(render_path)
+            except Exception as exc:  # pragma: no cover - GPU/model dependent
+                backend = "unlimited_fallback"
+                extra = {"fallback_reason": f"{type(exc).__name__}: {exc}"}
+                svg_text, rendered = _fallback_mosaic(style_image)
+                svg_path.write_text(svg_text, encoding="utf-8")
                 rendered.save(render_path)
+                elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
 
         stats = svg_metrics(svg_text)
         ssim_value = None
@@ -259,6 +277,7 @@ def vectorize_compare(
             ssim_value = round(ssim(style_image, rendered), 4)
         entry_metrics = {
             **stats,
+            "backend": backend,
             "time_ms": elapsed_ms,
             "ssim": ssim_value,
             "svg": svg_path.name,

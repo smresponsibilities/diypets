@@ -18,7 +18,9 @@ assets/esheep_ani.gif
 !tools/art-trace/scribble_objects.py
 !tools/art-trace/dry_run_check.py
 !tools/art-trace/validate_manifest.py
+!tools/art-trace/pilot_preflight.py
 !tools/art-trace/test_validate_manifest.py
+!tools/art-trace/test_pilot_preflight.py
 !tools/art-trace/test_workflow_hygiene.py
 !tools/art-trace/validate_outputs.py
 !tools/art-trace/pilot_segment.py

@@ -82,6 +82,11 @@ def install_dependencies(work: Path) -> None:
 
 
 def validate_outputs(out_dir: Path, run_id: str, expected: int) -> None:
+    real_mode = os.environ.get("DIYPETS_DRY_RUN") != "1"
+    forbidden = {
+        "dry_run_geometry", "geometry_fallback", "blur_fallback", "unlimited_fallback",
+        "mask_geometry_fallback", "dry_run_mosaic", "vtracer_fallback",
+    }
     manifest_path = out_dir / "traced-manifest.json"
     if not manifest_path.is_file():
         raise SystemExit(f"missing output manifest: {manifest_path}")
@@ -94,18 +99,36 @@ def validate_outputs(out_dir: Path, run_id: str, expected: int) -> None:
     if doc.get("failures"):
         raise SystemExit(f"pilot failures: {doc['failures']}")
     for entry in doc["entries"]:
+        slug = entry.get("slug")
         for key in ("segmentedSvg", "vtracerSvg", "unlimitedSvg"):
             rel = entry.get("outputs", {}).get(key)
             if not rel:
-                raise SystemExit(f"{entry.get('slug')}: missing output {key}")
+                raise SystemExit(f"{slug}: missing output {key}")
             path = out_dir / rel
             if not path.is_file():
-                raise SystemExit(f"{entry.get('slug')}: missing file {path}")
+                raise SystemExit(f"{slug}: missing file {path}")
             ElementTree.fromstring(path.read_text(encoding="utf-8"))
         contact = out_dir / entry["outputs"]["contactSheet"]
         if not contact.is_file() or contact.stat().st_size < 1000:
-            raise SystemExit(f"{entry.get('slug')}: missing contact sheet {contact}")
-    print(f"validated {expected} entries: RUN_ID matches, 100% coverage, valid XML, contact sheets present", flush=True)
+            raise SystemExit(f"{slug}: missing contact sheet {contact}")
+        normalized = entry.get("outputs", {}).get("normalizedPreview")
+        if not normalized or not (out_dir / normalized).is_file():
+            raise SystemExit(f"{slug}: missing normalizedPreview output")
+        preflight = entry.get("metrics", {}).get("preflight")
+        if not isinstance(preflight, dict) or preflight.get("ok") is not True:
+            raise SystemExit(f"{slug}: preflight gate result missing or failed")
+        if real_mode:
+            metrics = entry.get("metrics", {})
+            backends = {
+                **{stage: metrics.get(stage, {}).get("backend") for stage in ("segmentation", "inpaint", "rig")},
+                **{f"vectorizer.{name}": stats.get("backend")
+                   for name, stats in (metrics.get("vectorizers") or {}).items() if isinstance(stats, dict)},
+            }
+            for stage, backend in backends.items():
+                if backend in forbidden:
+                    raise SystemExit(f"{slug}: real GPU run fell back to {backend!r} in {stage}")
+    print(f"validated {expected} entries: RUN_ID matches, 100% coverage, preflight ok, "
+          "normalized previews, valid XML, contact sheets present", flush=True)
 
 
 def main(payload: str) -> None:
