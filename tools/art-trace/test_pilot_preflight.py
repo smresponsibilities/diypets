@@ -139,7 +139,13 @@ class PreflightGateTests(unittest.TestCase):
     def test_normalizes_to_1024_square_with_uniform_10_percent_margin(self):
         img = Image.new("RGB", (400, 300), "white")
         d = ImageDraw.Draw(img)
-        sharp_textured_block(d, (50, 60, 230, 220), fill=(110, 80, 50), stripe=14)
+        x0, y0, x1, y1 = 50, 60, 230, 220
+        cell = 8
+        for cy in range(y0, y1, cell):
+            for cx in range(x0, x1, cell):
+                color = (40, 40, 40) if ((cx - x0) // cell + (cy - y0) // cell) % 2 == 0 else (200, 180, 150)
+                d.rectangle([cx, cy, min(cx + cell - 1, x1), min(cy + cell - 1, y1)], fill=color)
+        d.rectangle([x0, y0, x1, y1], outline="black", width=3)
         entry = make_entry()
         result = run_on_image(img, entry)
         self.assertTrue(result["ok"], result["failures"])
