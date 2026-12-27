@@ -482,13 +482,18 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
                 f"wheel gate: wheel at x={contact_x:.1f} aspect {aspect:.3f} "
                 f"outside [{WHEEL_ASPECT_MIN}, {WHEEL_ASPECT_MAX}]"
             )
-    valid_wheels = [
-        w for w in wheels
-        if w["circularity"] >= MIN_WHEEL_CIRCULARITY
-        and WHEEL_ASPECT_MIN <= w["aspect"] <= WHEEL_ASPECT_MAX
-    ]
-    if valid_wheels:
-        return wheels, []
+    if wheels:
+        dominant = max(wheels, key=lambda w: w["a"])
+        if (dominant["circularity"] >= MIN_WHEEL_CIRCULARITY
+                and WHEEL_ASPECT_MIN <= dominant["aspect"] <= WHEEL_ASPECT_MAX):
+            return wheels, []
+        failures = [
+            f"wheel gate: dominant wheel at x={dominant['contactX']:.1f} "
+            f"circularity {dominant['circularity']:.3f}, aspect {dominant['aspect']:.3f} "
+            f"(need circularity >= {MIN_WHEEL_CIRCULARITY}, aspect "
+            f"{WHEEL_ASPECT_MIN}-{WHEEL_ASPECT_MAX})"
+        ]
+        return wheels, failures
     if not failures:
         failures.append("wheel gate: no circular wheel detected (possible 3D/oblique wheel)")
     return wheels, failures
