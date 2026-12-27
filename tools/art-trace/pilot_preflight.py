@@ -420,28 +420,36 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
         if len(profile) < 8:
             failures.append(f"wheel gate: ground contact at x={contact_x:.1f} has no wheel profile")
             continue
-        # Cut the profile at the first local maximum (wheel equator).
+        # Smooth the width profile and cut at the first smoothed local maximum (wheel equator);
+        # ignore tiny bottom rasterisation dips that would otherwise truncate the fit.
+        widths = np.asarray([p[1] for p in profile], dtype=np.float64)
+        if len(profile) >= 5:
+            kernel = np.ones(5, dtype=np.float64) / 5.0
+            padded = np.concatenate([np.full(2, widths[0]), widths, np.full(2, widths[-1])])
+            smooth = np.convolve(padded, kernel, mode="valid")
+        else:
+            smooth = widths
         peak_idx = None
-        best_w = 0.0
-        for i in range(2, len(profile) - 2):
-            dy, width = profile[i]
-            best_w = max(best_w, width)
-            if width >= best_w * 0.999 and width > profile[i - 1][1] and width >= profile[i + 1][1]:
-                if width >= 0.8 * best_w:
-                    peak_idx = i
-                    break
+        for i in range(4, len(profile) - 1):
+            window = smooth[max(0, i - 4): min(len(profile), i + 5)]
+            if smooth[i] >= float(window.max()) and smooth[i] >= 0.5 * float(smooth.max()):
+                peak_idx = i
+                break
         if peak_idx is None:
-            peak_idx = max(range(len(profile)), key=lambda i: profile[i][1])
-        # Require the profile to rise then fall (a wheel arc, not a flat leg/block).
-        peak_width = profile[peak_idx][1]
+            peak_idx = int(np.argmax(smooth))
+        peak_width = float(profile[peak_idx][1])
         tail = [p[1] for p in profile[peak_idx + 1: peak_idx + 5]]
-        rises = profile[peak_idx][0] >= 4
-        if not rises or (tail and min(tail) >= peak_width * 0.995 and peak_idx < 4):
+        if profile[peak_idx][0] < 4 or (
+            tail and min(tail) >= peak_width * 0.995 and peak_idx < 4
+        ):
             failures.append(
                 f"wheel gate: ground contact at x={contact_x:.1f} is not a round wheel arc"
             )
             continue
-        pts = profile[: peak_idx + 1]
+        pts = [p for p in profile[: peak_idx + 1] if p[1] >= max(4.0, 0.25 * peak_width)]
+        if len(pts) < 5:
+            failures.append(f"wheel gate: wheel at x={contact_x:.1f} has too few profile rows")
+            continue
         dy_arr = np.asarray([p[0] for p in pts], dtype=np.float64)
         w_arr = np.asarray([p[1] for p in pts], dtype=np.float64)
         if len(dy_arr) < 4:
