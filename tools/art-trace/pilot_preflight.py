@@ -299,15 +299,25 @@ def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
             tile_detail = detail[ty0:ty1, tx0:tx1]
             tile_lap = lap[ty0:ty1, tx0:tx1]
             has_detail = bool(tile_detail.any())
-            tile_score = float(tile_ac[tile_detail].max()) if has_detail else 0.0
-            tile_var = float(tile_lap[tile_detail].var()) if has_detail else 0.0
+            if has_detail:
+                tile_score = float(tile_ac[tile_detail].max())
+                tile_var = float(tile_lap[tile_detail].var())
+                is_flat = False
+            elif coverage >= 0.95:
+                tile_score = 0.0
+                tile_var = 0.0
+                is_flat = True
+            else:
+                tile_score = float(tile_ac.max())
+                tile_var = float(tile_lap.var())
+                is_flat = False
             tiles.append({
                 "row": gy,
                 "col": gx,
                 "coverage": round(coverage, 3),
                 "focus": round(tile_score, 4),
                 "laplacian_var": round(tile_var, 2),
-                "flat": not has_detail,
+                "flat": is_flat,
             })
     eval_tiles = [t for t in tiles if not t["flat"]]
     if not eval_tiles:
