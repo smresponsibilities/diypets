@@ -138,7 +138,8 @@ def _rgb_and_mask(image: Image.Image) -> tuple[Image.Image, np.ndarray, bool]:
     rgba = image.convert("RGBA")
     arr = np.asarray(rgba)
     alpha = arr[..., 3]
-    if alpha.size and ((alpha < 250).sum() > 100 and (alpha < 250).mean() > 0.001):
+    transparent_fraction = float((alpha < 250).mean()) if alpha.size else 0.0
+    if transparent_fraction > 0.05:
         mask = alpha > 128
         # Drop faint 1px render/export border artefacts while keeping real opaque edge contact.
         mask_faint_border = np.zeros_like(mask)
@@ -151,8 +152,12 @@ def _rgb_and_mask(image: Image.Image) -> tuple[Image.Image, np.ndarray, bool]:
         rgb = (arr[..., :3].astype(np.float32) * a + 255.0 * (1.0 - a)).astype(np.uint8)
         return Image.fromarray(rgb, mode="RGB"), mask, True
 
+    # Composite any small transparent border/frame onto white, then remove the
+    # exterior near-uniform background by flood fill from the image border.
     cv2 = _get_cv2()
-    rgb_img = image.convert("RGB")
+    a = (alpha.astype(np.float32) / 255.0)[..., None] if alpha.size else 1.0
+    rgb = (arr[..., :3].astype(np.float32) * a + 255.0 * (1.0 - a)).astype(np.uint8)
+    rgb_img = Image.fromarray(rgb, mode="RGB")
     rgb = np.asarray(rgb_img)
     bgr = rgb[..., ::-1].copy()
     border = np.concatenate([bgr[0], bgr[-1], bgr[:, 0], bgr[:, -1]], axis=0)
@@ -346,116 +351,129 @@ def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
 
 def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
                 bbox: tuple[int, int, int, int]) -> tuple[list[dict], list[str]]:
+    """Orthographic wheel gate from bottom-contact width profiles.
+
+    For a circular wheel tangent to the ground, the silhouette width at height dy
+    above the ground obeys w^2 = 8 r dy - 4 dy^2 (a circle). Fitting
+    w^2 = c1 dy + c2 dy^2 gives semi-axes a (horizontal) and b (vertical):
+    a circular side-view wheel has a ~= b (aspect 0.90..1.10) and low fit residual
+    (circularity >= 0.85); a 3D/oblique elliptical wheel has aspect b/a < 0.90.
+    """
     cv2 = _get_cv2()
     x0, y0, w, h = bbox
-    y_bottom = y0 + h
-    maxdim = float(max(w, h))
-    gray = cv2.cvtColor(np.asarray(rgb_img), cv2.COLOR_RGB2GRAY)
-    gray = cv2.GaussianBlur(gray, (5, 5), 1.2)
-    min_r = max(6, int(0.03 * maxdim))
-    max_r = max(min_r + 2, int(0.36 * maxdim))
-    min_dist = max(8, int(0.12 * maxdim))
-    raw_circles: list[tuple[float, float, float]] = []
-    for param2 in (45, 35, 25, 18):
-        found = cv2.HoughCircles(
-            gray,
-            cv2.HOUGH_GRADIENT,
-            dp=1.2,
-            minDist=min_dist,
-            param1=100,
-            param2=param2,
-            minRadius=min_r,
-            maxRadius=max_r,
-        )
-        if found is not None and len(found[0]) > 0:
-            for cx, cy, r in found[0]:
-                raw_circles.append((float(cx), float(cy), float(r)))
-    unique: list[tuple[float, float, float]] = []
-    for cx, cy, r in raw_circles:
-        if any(math.hypot(cx - ux, cy - uy) < 0.15 * maxdim and abs(r - ur) < 0.15 * maxdim
-               for ux, uy, ur in unique):
+    ys, xs = np.nonzero(main_mask)
+    if len(xs) == 0:
+        return [], ["wheel gate: empty foreground mask"]
+    y_bottom = int(ys.max())
+    band_h = max(3, int(round(0.05 * max(1, h))))
+    band = main_mask & (np.arange(main_mask.shape[0])[:, None] >= y_bottom - band_h)
+    num, labels, stats, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
+    contacts: list[float] = []
+    for idx in range(1, num):
+        if int(stats[idx, cv2.CC_STAT_AREA]) < 3:
             continue
-        unique.append((cx, cy, r))
-
-    edges = cv2.Canny(gray, 60, 160)
-    if edges.any():
-        eys, exs = np.nonzero(edges)
-    else:
-        eys = np.zeros(0, dtype=int)
-        exs = np.zeros(0, dtype=int)
-
-    candidates: list[dict] = []
-    for cx, cy, r in unique:
-        if not (x0 - 0.05 * w <= cx <= x0 + 1.05 * w):
+        cys, cxs = np.nonzero(labels == idx)
+        contacts.append(float(cxs.mean()))
+    contacts.sort()
+    failures: list[str] = []
+    if not contacts:
+        return [], ["wheel gate: no ground-contact wheel found"]
+    wheels: list[dict] = []
+    max_dy = max(6, int(0.45 * h))
+    search_half = max(8, int(0.20 * w))
+    for contact_x in contacts:
+        profile: list[tuple[int, float]] = []
+        for dy in range(2, max_dy + 1):
+            y = y_bottom - dy
+            if y < y0:
+                break
+            row = main_mask[y]
+            idx = int(round(contact_x))
+            idx = max(0, min(len(row) - 1, idx))
+            if not row[idx]:
+                lo = max(0, idx - search_half)
+                hi = min(len(row), idx + search_half + 1)
+                found = np.nonzero(row[lo:hi])[0]
+                if len(found) == 0:
+                    break
+                idx = lo + int(found[np.argmin(np.abs((lo + found) - idx))])
+            left = idx
+            while left > 0 and row[left - 1]:
+                left -= 1
+            right = idx
+            while right < len(row) - 1 and row[right + 1]:
+                right += 1
+            width = float(right - left + 1)
+            if width >= 2.0:
+                profile.append((dy, width))
+        if len(profile) < 8:
+            failures.append(f"wheel gate: ground contact at x={contact_x:.1f} has no wheel profile")
             continue
-        if not (y0 + 0.20 * h <= cy <= y0 + 1.05 * h):
+        # Cut the profile at the first local maximum (wheel equator).
+        peak_idx = None
+        best_w = 0.0
+        for i in range(2, len(profile) - 2):
+            dy, width = profile[i]
+            best_w = max(best_w, width)
+            if width >= best_w * 0.999 and width > profile[i - 1][1] and width >= profile[i + 1][1]:
+                if width >= 0.8 * best_w:
+                    peak_idx = i
+                    break
+        if peak_idx is None:
+            peak_idx = max(range(len(profile)), key=lambda i: profile[i][1])
+        # Require the profile to rise then fall (a wheel arc, not a flat leg/block).
+        peak_width = profile[peak_idx][1]
+        tail = [p[1] for p in profile[peak_idx + 1: peak_idx + 5]]
+        rises = profile[peak_idx][0] >= 4
+        if not rises or (tail and min(tail) >= peak_width * 0.995 and peak_idx < 4):
+            failures.append(
+                f"wheel gate: ground contact at x={contact_x:.1f} is not a round wheel arc"
+            )
             continue
-        if not (min_r <= r <= max_r):
+        pts = profile[: peak_idx + 1]
+        dy_arr = np.asarray([p[0] for p in pts], dtype=np.float64)
+        w_arr = np.asarray([p[1] for p in pts], dtype=np.float64)
+        if len(dy_arr) < 4:
+            failures.append(f"wheel gate: wheel at x={contact_x:.1f} has too few profile rows")
             continue
-        # A grounded side-view wheel is tangent to the object's bottom ground line.
-        if abs((cy + r) - y_bottom) > max(6.0, 0.07 * h):
+        A = np.column_stack([dy_arr, dy_arr * dy_arr])
+        coeff, *_ = np.linalg.lstsq(A, w_arr * w_arr, rcond=None)
+        c1, c2 = float(coeff[0]), float(coeff[1])
+        if not (c1 > 0 and c2 < 0):
+            failures.append(f"wheel gate: wheel at x={contact_x:.1f} has invalid circular profile")
             continue
-        if len(exs) < 20:
+        b = -c1 / (2.0 * c2)
+        a = math.sqrt(max(1e-6, c1 * b / 8.0))
+        if a < 4.0 or b < 4.0:
+            failures.append(f"wheel gate: wheel at x={contact_x:.1f} profile is degenerate")
             continue
-        dx = exs.astype(np.float64) - cx
-        dy = eys.astype(np.float64) - cy
-        dist = np.hypot(dx, dy)
-        annulus = np.abs(dist - r) <= max(3.0, 0.12 * r)
-        lower_arc = dy >= -0.35 * r
-        sel = annulus & lower_arc
-        count = int(sel.sum())
-        if count < 12:
-            circularity = 0.0
-            aspect = 0.0
-        else:
-            radii = dist[sel]
-            circularity = max(0.0, 1.0 - float(radii.std() / max(r, 1e-6)))
-            ext_x = float(np.abs(dx[sel]).max())
-            ext_y = float(np.abs(dy[sel]).max())
-            if ext_x <= 1e-6 or ext_y <= 1e-6:
-                aspect = 0.0
-            else:
-                aspect = min(ext_x, ext_y) / max(ext_x, ext_y)
-        candidates.append({
-            "cx": round(cx, 1),
-            "cy": round(cy, 1),
-            "r": round(r, 1),
-            "points": count,
+        aspect = min(a, b) / max(a, b)
+        pred = c1 * dy_arr + c2 * dy_arr * dy_arr
+        residual = float(np.sqrt(np.mean((w_arr * w_arr - pred) ** 2)))
+        norm = residual / max(1.0, float((w_arr * w_arr).max()))
+        circularity = max(0.0, min(1.0, 1.0 - norm))
+        wheel = {
+            "contactX": round(contact_x, 1),
+            "a": round(a, 1),
+            "b": round(b, 1),
+            "profileRows": len(pts),
             "circularity": round(circularity, 3),
             "aspect": round(aspect, 3),
-        })
-    candidates.sort(key=lambda c: (c["r"], c["points"]), reverse=True)
-    dominant: list[dict] = []
-    for cand in candidates:
-        if any(math.hypot(cand["cx"] - kept["cx"], cand["cy"] - kept["cy"]) < 0.2 * kept["r"]
-               for kept in dominant):
-            continue
-        dominant.append(cand)
-        if len(dominant) >= 2:
-            break
-    failures: list[str] = []
-    if not dominant:
+        }
+        wheels.append(wheel)
+        if circularity < MIN_WHEEL_CIRCULARITY:
+            failures.append(
+                f"wheel gate: wheel at x={contact_x:.1f} circularity {circularity:.3f} "
+                f"< {MIN_WHEEL_CIRCULARITY}"
+            )
+        if not (WHEEL_ASPECT_MIN <= aspect <= WHEEL_ASPECT_MAX):
+            failures.append(
+                f"wheel gate: wheel at x={contact_x:.1f} aspect {aspect:.3f} "
+                f"outside [{WHEEL_ASPECT_MIN}, {WHEEL_ASPECT_MAX}]"
+            )
+    if not wheels and not failures:
         failures.append("wheel gate: no circular wheel detected (possible 3D/oblique wheel)")
-        return [], failures
-    largest_r = dominant[0]["r"]
-    for wheel in dominant:
-        if wheel["r"] < 0.55 * largest_r:
-            continue
-        if wheel["points"] < 12:
-            failures.append(
-                f"wheel gate: wheel at ({wheel['cx']}, {wheel['cy']}) has too few edge points"
-            )
-        if wheel["circularity"] < MIN_WHEEL_CIRCULARITY:
-            failures.append(
-                f"wheel gate: wheel at ({wheel['cx']}, {wheel['cy']}) circularity "
-                f"{wheel['circularity']} < {MIN_WHEEL_CIRCULARITY}"
-            )
-        if not (WHEEL_ASPECT_MIN <= wheel["aspect"] <= WHEEL_ASPECT_MAX):
-            failures.append(
-                f"wheel gate: wheel at ({wheel['cx']}, {wheel['cy']}) aspect "
-                f"{wheel['aspect']} outside [{WHEEL_ASPECT_MIN}, {WHEEL_ASPECT_MAX}]"
-            )
-    return dominant, failures
+    return wheels, failures
 
 
 def normalize_image(rgb_img: Image.Image, main_mask: np.ndarray, contacts: dict,
@@ -555,6 +573,9 @@ def run_preflight(source: str | Path | Image.Image, entry: dict) -> dict:
     clutter = []
     lower_y = y0 + 0.65 * h
     for extra in extras:
+        # Thin horizontal ground rules/shadow hatch strokes are not obstructions.
+        if extra["h"] <= max(2, int(0.02 * h)) and extra["w"] >= 3 * max(1, extra["h"]):
+            continue
         overlaps_lower = (extra["y"] + extra["h"]) >= lower_y
         lower_threshold = max(16, int(0.002 * main_area))
         significant = extra["area"] >= max(16, int(0.005 * main_area))
