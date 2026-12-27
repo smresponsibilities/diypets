@@ -70,6 +70,10 @@ jobs:
         run: python tools/art-trace/test_workflow_hygiene.py
       - name: Verify exact manifest URLs and SHA-256 hashes
         run: python tools/art-trace/validate_manifest.py artwork/pilot-manifest.json --check-downloads --download-dir /tmp/diypets-pilot-sources
+      - name: Verify T4 pilot dependency resolution
+        run: |
+          python -m pip install --dry-run -q -r tools/art-trace/requirements.txt -r tools/art-trace/requirements-pilot.txt
+          python -m pip install --dry-run -q --no-deps simple-lama-inpainting==0.1.2 fire==0.5.0
       - name: Helper checks and bundle builder
         env:
           RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
