@@ -64,7 +64,3 @@ def main(payload: str) -> None:
         print("No traced SVG outputs were produced.", flush=True)
         sys.exit(2)
     print("Traced outputs:", [p.name for p in sorted(out_dir.glob("*.svg"))], flush=True)
-
-
-if __name__ == "__main__":
-    raise SystemExit("This template is completed by build_kernel.py")

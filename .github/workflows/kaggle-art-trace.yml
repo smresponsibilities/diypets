@@ -88,18 +88,27 @@ jobs:
           python -m py_compile tools/art-trace/unlimited_svg_batch.py
           python training/art_trace_kaggle/build_kernel.py --username ci-test --output /tmp/diypets-art-kernel
           python -m py_compile /tmp/diypets-art-kernel/run.py
+          python - <<'PY'
+          from pathlib import Path
+          text = Path('/tmp/diypets-art-kernel/run.py').read_text()
+          assert text.count('if __name__ == "__main__":') == 1, 'generated kernel must have one entrypoint'
+          assert 'raise SystemExit("This template' not in text, 'template placeholder must not abort the kernel'
+          assert 'main(' in text, 'generated kernel must call main(payload)'
+          print('generated Kaggle run.py entrypoint verified')
+          PY
           python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True"
 
   kaggle-gpu:
     needs: cpu-fixture
     if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/art/unlimited-svg-pipeline') ||
       (github.event_name == 'workflow_dispatch' && inputs.run_kaggle == true) ||
       (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
        github.event.label.name == 'run-art-trace' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'art/unlimited-svg-pipeline')
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     concurrency:
       group: diypets-art-trace-kaggle
       cancel-in-progress: false
@@ -138,7 +147,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for i in $(seq 1 90); do
+          for i in $(seq 1 240); do
             status=$(kaggle kernels status "$KAGGLE_USERNAME/diypets-art-trace" 2>&1 || true)
             echo "poll $i: $status"
             if echo "$status" | grep -qiE 'complete|error|failed|cancel'; then break; fi

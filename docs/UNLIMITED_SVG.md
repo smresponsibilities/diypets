@@ -28,7 +28,7 @@ This tests sanitization, 64×64 normalization, texture clipping and the contact 
 `training/art_trace_kaggle/` contains a self-contained Kaggle kernel builder that bundles `tools/art-trace/` and the DIYPets mascot strips into `run.py`, plus metadata requesting `NvidiaTeslaT4`. The GitHub Actions workflow `.github/workflows/kaggle-art-trace.yml` provides three things:
 
 - a CPU job that always runs fixture tests and the demo postprocess;
-- a manual-dispatch (or branch-label) job that pushes the private GPU kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets;
+- a branch-push (or manual-dispatch / branch-label) job that pushes the private GPU kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets;
 - after the kernel finishes, a poll-and-download step that fetches outputs, runs the CPU post-processor and validation, and uploads artifacts.
 
 The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator.
