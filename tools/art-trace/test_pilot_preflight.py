@@ -88,8 +88,8 @@ class PreflightGateTests(unittest.TestCase):
         sharp_textured_block(d, (130, 250, 175, 440), fill=(70, 50, 40), stripe=10)
         # Rear leg, then blur that whole limb tile (shallow DOF / bokeh).
         sharp_textured_block(d, (430, 250, 480, 440), fill=(70, 50, 40), stripe=10)
-        blurred = img.crop((405, 245, 510, 450)).filter(ImageFilter.GaussianBlur(radius=14))
-        img.paste(blurred, (405, 245))
+        blurred = img.crop((390, 245, 620, 520)).filter(ImageFilter.GaussianBlur(radius=14))
+        img.paste(blurred, (390, 245))
         entry = make_entry(rigging="breakable", parts=["seat", "leg_front", "leg_rear"],
                            prompts={"foreground": "wooden chair",
                                     "parts": ["seat", "front leg", "rear leg"]})
