@@ -31,7 +31,7 @@ This tests sanitization, 64×64 normalization, texture clipping and the contact 
 - a branch-push (or manual-dispatch / branch-label) job that pushes the private GPU kernel using the repository's existing `KAGGLE_USERNAME` and `KAGGLE_API_TOKEN` secrets;
 - after the kernel finishes, a poll-and-download step that fetches outputs, runs the CPU post-processor and validation, and uploads artifacts.
 
-The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator.
+The kernel runs `scribble_objects.py` for 120 original object references plus the five bundled mascot strips, then traces everything with `baidu/Unlimited-SVG` on the requested `NvidiaTeslaT4` accelerator. Because T4 (sm_75) has no native BF16, `unlimited_svg_batch.py` automatically uses FP16 and patches the downloaded remote model code's hardcoded BF16 casts; BF16-capable GPUs keep the upstream BF16 path.
 
 No model weights are committed. The GPU trace is not run by ordinary CPU CI; it runs only on the explicit Kaggle workflow path. If Kaggle credentials or GPU quota are unavailable, report that as an unverified external step rather than claiming a GPU trace ran.
 

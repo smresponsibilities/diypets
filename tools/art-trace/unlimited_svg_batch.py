@@ -43,6 +43,18 @@ def prepare_image(path, out_path, Image, ImageOps):
 
 def load_model(model_name, torch, snapshot_download, AutoModel, AutoTokenizer, safe_open, load_file):
     model_path = snapshot_download(model_name)
+    # Upstream defaults to BF16. Tesla T4 (sm_75) has no native BF16, so use FP16
+    # there and patch the downloaded remote code's hardcoded BF16 casts before import.
+    use_bf16 = bool(torch.cuda.is_bf16_supported())
+    dtype = torch.bfloat16 if use_bf16 else torch.float16
+    if not use_bf16:
+        remote = Path(model_path) / "modeling_unlimitedsvg.py"
+        if remote.exists():
+            source = remote.read_text(encoding="utf-8")
+            patched = source.replace("torch.bfloat16", "torch.float16")
+            if patched != source:
+                remote.write_text(patched, encoding="utf-8")
+    print(f"model dtype: {'bfloat16' if use_bf16 else 'float16 (T4 fallback)'}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
     options = {"low_cpu_mem_usage": True}
     weights = list(Path(model_path).glob("model*.safetensors"))
@@ -55,7 +67,7 @@ def load_model(model_name, torch, snapshot_download, AutoModel, AutoTokenizer, s
         model_path,
         trust_remote_code=True,
         use_safetensors=True,
-        torch_dtype=torch.bfloat16,
+        torch_dtype=dtype,
         attn_implementation="eager",
         **options,
     ).eval()

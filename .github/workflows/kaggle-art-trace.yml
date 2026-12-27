@@ -151,6 +151,10 @@ jobs:
             status=$(kaggle kernels status "$KAGGLE_USERNAME/diypets-art-trace" 2>&1 || true)
             echo "poll $i: $status"
             if echo "$status" | grep -qiE 'complete|error|failed|cancel'; then break; fi
+            if ! echo "$status" | grep -qiE 'queued|running|pending|starting|building'; then
+              echo "::error::Unexpected Kaggle kernel status"
+              exit 1
+            fi
             sleep 60
           done
           if echo "$status" | grep -qiE 'error|failed|cancel'; then
