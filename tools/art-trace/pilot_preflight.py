@@ -264,24 +264,22 @@ def _contact_points(mask: np.ndarray, bbox: tuple[int, int, int, int]) -> dict:
 
 def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
                bbox: tuple[int, int, int, int]) -> tuple[list[dict], list[str]]:
-    """Contrast-normalised local Laplacian variance over 3x3 object tiles.
+    """Edge acutance from the Laplacian over 3x3 occupied object tiles.
 
-    Each tile uses the maximum local 8x8-window Laplacian variance divided by local
-    luminance variance (so sparse line-art tiles and flat-colour vector tiles are
-    comparable); shallow DOF/bokeh limbs fall far below the sharpest tile.
+    The tile score is the contrast-normalised peak Laplacian (|Laplacian| divided
+    by local 8x8 luminance contrast), which removes both edge-density and colour
+    contrast differences between tiles while shallow DOF / bokeh falls far below
+    the sharpest tile. Raw Laplacian variance is recorded for diagnostics.
     """
     cv2 = _get_cv2()
     gray = cv2.cvtColor(np.asarray(rgb_img), cv2.COLOR_RGB2GRAY).astype(np.float32)
     lap = cv2.Laplacian(gray, cv2.CV_32F, ksize=3)
-    win = (8, 8)
-    lap_mean = cv2.boxFilter(lap, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
-    lap_sq = cv2.boxFilter(lap * lap, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
-    lap_var = np.maximum(lap_sq - lap_mean * lap_mean, 0.0)
-    gray_mean = cv2.boxFilter(gray, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
-    gray_sq = cv2.boxFilter(gray * gray, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
-    gray_var = np.maximum(gray_sq - gray_mean * gray_mean, 0.0)
-    focus = lap_var / (gray_var + 16.0)
-    valid = gray_var >= 9.0
+    kernel = np.ones((8, 8), np.uint8)
+    local_max = cv2.dilate(gray, kernel)
+    local_min = cv2.erode(gray, kernel)
+    local_contrast = local_max - local_min
+    acutance = np.abs(lap) / (local_contrast + 16.0)
+    detail = local_contrast >= 32.0
 
     x0, y0, w, h = bbox
     tiles: list[dict] = []
@@ -297,18 +295,18 @@ def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
             coverage = float(tile_mask.mean())
             if coverage < 0.05:
                 continue
-            tile_focus = focus[ty0:ty1, tx0:tx1]
-            tile_valid = valid[ty0:ty1, tx0:tx1]
-            tile_var = lap_var[ty0:ty1, tx0:tx1]
-            has_detail = bool(tile_valid.any())
-            tile_score = float(tile_focus[tile_valid].max()) if has_detail else 0.0
-            tile_raw = float(tile_var[tile_valid].max()) if has_detail else 0.0
+            tile_ac = acutance[ty0:ty1, tx0:tx1]
+            tile_detail = detail[ty0:ty1, tx0:tx1]
+            tile_lap = lap[ty0:ty1, tx0:tx1]
+            has_detail = bool(tile_detail.any())
+            tile_score = float(tile_ac[tile_detail].max()) if has_detail else 0.0
+            tile_var = float(tile_lap[tile_detail].var()) if has_detail else 0.0
             tiles.append({
                 "row": gy,
                 "col": gx,
                 "coverage": round(coverage, 3),
                 "focus": round(tile_score, 4),
-                "laplacian_var": round(tile_raw, 2),
+                "laplacian_var": round(tile_var, 2),
                 "flat": not has_detail,
             })
     eval_tiles = [t for t in tiles if not t["flat"]]
