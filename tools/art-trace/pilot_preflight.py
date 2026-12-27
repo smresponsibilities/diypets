@@ -361,12 +361,23 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
     """
     cv2 = _get_cv2()
     x0, y0, w, h = bbox
-    ys, xs = np.nonzero(main_mask)
+    # Fill enclosed holes (transparent wheel interiors/spokes) so ring wheels
+    # become solid discs for the silhouette width profile.
+    inv = (~main_mask).astype(np.uint8)
+    num_inv, inv_labels, _, _ = cv2.connectedComponentsWithStats(inv, connectivity=8)
+    border_labels = {
+        int(v)
+        for v in np.unique(np.concatenate([inv_labels[0], inv_labels[-1], inv_labels[:, 0], inv_labels[:, -1]]))
+    }
+    border_labels.discard(0)
+    hole_labels = [i for i in range(1, num_inv) if i not in border_labels]
+    solid_mask = main_mask | np.isin(inv_labels, hole_labels) if hole_labels else main_mask
+    ys, xs = np.nonzero(solid_mask)
     if len(xs) == 0:
         return [], ["wheel gate: empty foreground mask"]
     y_bottom = int(ys.max())
     band_h = max(3, int(round(0.05 * max(1, h))))
-    band = main_mask & (np.arange(main_mask.shape[0])[:, None] >= y_bottom - band_h)
+    band = solid_mask & (np.arange(solid_mask.shape[0])[:, None] >= y_bottom - band_h)
     num, labels, stats, _ = cv2.connectedComponentsWithStats(band.astype(np.uint8), connectivity=8)
     contacts: list[float] = []
     for idx in range(1, num):
@@ -387,7 +398,7 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
             y = y_bottom - dy
             if y < y0:
                 break
-            row = main_mask[y]
+            row = solid_mask[y]
             idx = int(round(contact_x))
             idx = max(0, min(len(row) - 1, idx))
             if not row[idx]:
@@ -577,8 +588,8 @@ def run_preflight(source: str | Path | Image.Image, entry: dict) -> dict:
         if extra["h"] <= max(2, int(0.02 * h)) and extra["w"] >= 3 * max(1, extra["h"]):
             continue
         overlaps_lower = (extra["y"] + extra["h"]) >= lower_y
-        lower_threshold = max(16, int(0.002 * main_area))
-        significant = extra["area"] >= max(16, int(0.005 * main_area))
+        lower_threshold = max(16, int(0.008 * main_area))
+        significant = extra["area"] >= max(16, int(0.015 * main_area))
         if overlaps_lower and extra["area"] >= lower_threshold:
             clutter.append({**extra, "reason": "lower_limb_clutter"})
         elif significant:
