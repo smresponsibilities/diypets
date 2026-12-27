@@ -96,7 +96,7 @@ jobs:
           assert 'main(' in text, 'generated kernel must call main(payload)'
           print('generated Kaggle run.py entrypoint verified')
           PY
-          python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True"
+          python -c "import json; m=json.load(open('/tmp/diypets-art-kernel/kernel-metadata.json')); assert m['id']=='ci-test/diypets-art-trace' and m['enable_gpu'] is True and m['is_private'] is True and m['kernel_type']=='script' and m['machine_shape']=='NvidiaTeslaT4'"
 
   kaggle-gpu:
     needs: cpu-fixture
@@ -137,7 +137,7 @@ jobs:
           python -c "import six; print('six', six.__version__)"
           kaggle --version
           python training/art_trace_kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --output "$RUNNER_TEMP/art-kernel"
-          python -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["enable_gpu"] is True and m["is_private"] is True' "$RUNNER_TEMP/art-kernel/kernel-metadata.json"
+          python -c 'import json,sys; m=json.load(open(sys.argv[1])); assert m["enable_gpu"] is True and m["is_private"] is True and m["kernel_type"] == "script" and m["machine_shape"] == "NvidiaTeslaT4"' "$RUNNER_TEMP/art-kernel/kernel-metadata.json"
           kaggle kernels push -p "$RUNNER_TEMP/art-kernel" --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-art-push.log
           if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-art-push.log; then exit 1; fi
       - name: Poll kernel until complete and download outputs
