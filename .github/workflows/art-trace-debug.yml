@@ -1,0 +1,44 @@
+name: Art Trace Debug
+
+on:
+  push:
+    branches: [art/unlimited-svg-pipeline]
+    paths:
+      - '.github/workflows/art-trace-debug.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-kaggle-failure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch Kaggle output and status for failed run
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KAGGLE_USERNAME" && test -n "$KAGGLE_API_TOKEN"
+          python -m pip install -q -U kaggle six
+          KERNEL="$KAGGLE_USERNAME/diypets-art-trace"
+          echo "=== status"
+          kaggle kernels status "$KERNEL" || true
+          echo "=== files"
+          kaggle kernels files "$KERNEL" || true
+          mkdir -p /tmp/out
+          echo "=== output download"
+          kaggle kernels output "$KERNEL" -p /tmp/out || true
+          echo "=== downloaded"
+          find /tmp/out -maxdepth 6 -type f -printf '%p %s bytes\n' | sort || true
+          echo "=== small text/json previews"
+          find /tmp/out -maxdepth 6 -type f \( -name '*.log' -o -name '*.txt' -o -name '*.json' -o -name '*.md' \) -print0 | while IFS= read -r -d '' f; do
+            echo "--- $f"
+            head -c 8000 "$f" || true
+            echo
+          done
