@@ -13,6 +13,7 @@ def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
     errors: list[str] = []
     manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
     expected_slugs = [e["slug"] for e in manifest_doc["entries"]]
+    by_slug = {e["slug"]: e for e in manifest_doc["entries"]}
     expected = len(expected_slugs)
     traced_path = out_dir / "traced-manifest.json"
     if not traced_path.is_file():
@@ -46,9 +47,14 @@ def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
                 errors.append(f"{slug}: missing {path}")
                 continue
             try:
-                root = ElementTree.fromstring(path.read_text(encoding="utf-8"))
+                text = path.read_text(encoding="utf-8")
+                root = ElementTree.fromstring(text)
                 if not root.tag.lower().endswith("svg"):
                     errors.append(f"{slug}: {rel} root is not <svg>")
+                if key == "segmentedSvg":
+                    for part in by_slug.get(slug, {}).get("parts", []):
+                        if f'id="part_{part}"' not in text:
+                            errors.append(f"{slug}: segmented SVG missing <g id=\"part_{part}\">")
             except Exception as exc:
                 errors.append(f"{slug}: invalid XML in {rel}: {exc}")
         for key in ("segmentedPng", "inpaintedParent", "styleLockedPng", "rigOverlay", "contactSheet"):
@@ -58,6 +64,34 @@ def validate(out_dir: Path, run_id: str, manifest_path: Path) -> list[str]:
         contact = outputs.get("contactSheet")
         if contact and (out_dir / contact).is_file() and (out_dir / contact).stat().st_size < 1000:
             errors.append(f"{slug}: contact sheet too small")
+        vectorizers = entry.get("metrics", {}).get("vectorizers", {})
+        for name in ("vtracer", "unlimited_svg_region"):
+            stats = vectorizers.get(name)
+            if not isinstance(stats, dict):
+                errors.append(f"{slug}: missing vectorizer metrics for {name}")
+                continue
+            for field in ("time_ms", "path_count", "token_count", "xml_valid", "ssim"):
+                if field not in stats:
+                    errors.append(f"{slug}/{name}: missing metric {field}")
+            if stats.get("xml_valid") is not True:
+                errors.append(f"{slug}/{name}: XML validity false")
+            if stats.get("ssim") is None:
+                errors.append(f"{slug}/{name}: SSIM missing")
+            if not isinstance(stats.get("path_count"), int) or stats.get("path_count", 0) < 1:
+                errors.append(f"{slug}/{name}: path_count must be >= 1")
+            if not isinstance(stats.get("token_count"), int) or stats.get("token_count", 0) < 1:
+                errors.append(f"{slug}/{name}: token_count must be >= 1")
+        inpaint_meta = entry.get("metrics", {}).get("inpaint", {})
+        if inpaint_meta.get("collarPx") != 5:
+            errors.append(f"{slug}: pivot collar must be 5px")
+        rig = entry.get("metrics", {}).get("rig", {})
+        archetype = entry.get("archetype")
+        if archetype == "wheeled" and rig.get("axles", 0) < 1:
+            errors.append(f"{slug}: wheeled rig missing minEnclosingCircle axles")
+        if archetype == "animal" and rig.get("keypoints", 0) < 1:
+            errors.append(f"{slug}: animal rig missing keypoints")
+        if archetype == "rigid" and rig.get("joints", 0) < 1:
+            errors.append(f"{slug}: rigid rig missing overlap-centroid joints")
     if not (out_dir / "pilot-report.json").is_file():
         errors.append("missing pilot-report.json")
     return errors

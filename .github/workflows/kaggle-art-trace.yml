@@ -112,6 +112,24 @@ jobs:
         run: python /tmp/diypets-art-kernel/run.py
       - name: Validate dry-run RUN_ID, 100% coverage, XML and contact sheets
         run: python tools/art-trace/validate_outputs.py --out /tmp/diypets-art-dry-run/art-output --run-id "$RUN_ID" --manifest artwork/pilot-manifest.json
+      - name: Print dry-run summary
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          out = pathlib.Path('/tmp/diypets-art-dry-run/art-output')
+          report = json.loads((out / 'pilot-report.json').read_text())
+          traced = json.loads((out / 'traced-manifest.json').read_text())
+          print(json.dumps({
+              'runId': traced['runId'],
+              'mode': traced['mode'],
+              'expected': traced['expected'],
+              'processed': traced['processed'],
+              'failures': len(traced['failures']),
+              'warnings': traced['warnings'],
+              'backends': report['backends'],
+              'comparison': report['comparison'],
+          }, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
