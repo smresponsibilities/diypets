@@ -16,6 +16,7 @@ assets/esheep_ani.gif
 !scripts/benchmark_autorig.py
 !tools/art-trace/unlimited_svg_batch.py
 !tools/art-trace/scribble_objects.py
+!tools/art-trace/dry_run_check.py
 !training/art_trace_kaggle/build_kernel.py
 !training/art_trace_kaggle/run.py
 art-sources/
