@@ -29,16 +29,15 @@ jobs:
           KERNEL="$KAGGLE_USERNAME/diypets-art-trace"
           echo "=== status"
           kaggle kernels status "$KERNEL" || true
-          echo "=== files"
-          kaggle kernels files "$KERNEL" || true
           mkdir -p /tmp/out
           echo "=== output download"
-          kaggle kernels output "$KERNEL" -p /tmp/out || true
-          echo "=== downloaded"
-          find /tmp/out -maxdepth 6 -type f -printf '%p %s bytes\n' | sort || true
-          echo "=== small text/json previews"
-          find /tmp/out -maxdepth 6 -type f \( -name '*.log' -o -name '*.txt' -o -name '*.json' -o -name '*.md' \) -print0 | while IFS= read -r -d '' f; do
-            echo "--- $f"
-            head -c 8000 "$f" || true
-            echo
-          done
+          kaggle kernels output "$KERNEL" -p /tmp/out -q || true
+          echo "=== summary"
+          find /tmp/out -type f -printf '%P %s\n' | sort | awk 'BEGIN{png=0} /\.png$/{png++; if(png<=5) print} !/\.png$/{print} END{print "PNG count:", png}'
+          echo "=== non-png count and key paths"
+          find /tmp/out -type f ! -name '*.png' -printf '%P\n' | sort
+          echo "=== raw svg dir"
+          find /tmp/out -type d -name raw -print
+          find /tmp/out -type f -name '*.svg' | wc -l
+          echo "=== any logs"
+          find /tmp/out -type f \( -name '*.log' -o -name '*.txt' -o -name 'traced-manifest.json' -o -name 'report.json' \) -print -exec sh -c 'echo "--- $1"; head -c 4000 "$1" || true; echo' _ {} \;
