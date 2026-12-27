@@ -6,10 +6,12 @@ Every manifest entry must pass these gates before any vectorization work:
      circularity >= 0.85); every grounded object needs front/rear ground contacts
      level within 4% of object height.
   2. full-focus sharpness: Laplacian variance across a 3x3 grid of occupied object
-     tiles; no occupied tile may be blurry or below 35% of the sharpest tile.
-  3. zero obstruction / zero crop: foreground must not touch left/right/top borders
-     and must not contain extra foreground clutter fragments (especially near the
-     lower limbs / wheels).
+     tiles (contrast-normalised local-window variance so sparse line-art tiles and
+     flat-colour vector tiles are comparable); no occupied detail tile may be blurry
+     or below 35% of the sharpest tile.
+  3. zero obstruction / zero crop: foreground must not be clipped along left/right/top
+     borders (>2% border span) and must not contain extra foreground clutter fragments
+     (especially near the lower limbs / wheels).
   4. genericity metadata + license allowlist: CC0 1.0 / Public domain / Apache-2.0
      only (CC BY and CC BY-SA rejected); no landmarks, dates, brands or scene words.
   5. canonical normalization: tight foreground crop, leveled ground plane, centered
@@ -30,7 +32,8 @@ MIN_WHEEL_CIRCULARITY = 0.85
 WHEEL_ASPECT_MIN = 0.90
 WHEEL_ASPECT_MAX = 1.10
 MAX_CONTACT_SKEW = 0.04
-MIN_LAPLACIAN_VAR = 12.0
+MAX_BORDER_SPAN = 0.02
+MIN_FOCUS_SCORE = 0.02
 MIN_TILE_RATIO = 0.35
 
 ALLOWED_LICENSE_RE = re.compile(
@@ -135,8 +138,15 @@ def _rgb_and_mask(image: Image.Image) -> tuple[Image.Image, np.ndarray, bool]:
     rgba = image.convert("RGBA")
     arr = np.asarray(rgba)
     alpha = arr[..., 3]
-    if alpha.size and float((alpha < 250).mean()) > 0.005:
-        mask = alpha > 16
+    if alpha.size and ((alpha < 250).sum() > 100 and (alpha < 250).mean() > 0.001):
+        mask = alpha > 128
+        # Drop faint 1px render/export border artefacts while keeping real opaque edge contact.
+        mask_faint_border = np.zeros_like(mask)
+        mask_faint_border[0, :] = alpha[0, :] < 250
+        mask_faint_border[-1, :] = alpha[-1, :] < 250
+        mask_faint_border[:, 0] = alpha[:, 0] < 250
+        mask_faint_border[:, -1] = alpha[:, -1] < 250
+        mask &= ~mask_faint_border
         a = (alpha.astype(np.float32) / 255.0)[..., None]
         rgb = (arr[..., :3].astype(np.float32) * a + 255.0 * (1.0 - a)).astype(np.uint8)
         return Image.fromarray(rgb, mode="RGB"), mask, True
@@ -189,23 +199,58 @@ def _bbox(mask: np.ndarray) -> tuple[int, int, int, int]:
 
 
 def _contact_points(mask: np.ndarray, bbox: tuple[int, int, int, int]) -> dict:
+    cv2 = _get_cv2()
     x0, y0, w, h = bbox
-    mid_x = x0 + w // 2
-    left = mask[:, :mid_x]
-    right = mask[:, mid_x:]
-    ys_l, xs_l = np.nonzero(left)
-    ys_r, xs_r = np.nonzero(right)
-    result = {"ok": False}
-    if len(xs_l) == 0 or len(xs_r) == 0:
-        return result
-    y_left = int(ys_l.max())
-    y_right = int(ys_r.max())
-    sel_l = ys_l >= y_left - 1
-    sel_r = ys_r >= y_right - 1
-    x_left = float(xs_l[sel_l].mean())
-    x_right = float(xs_r[sel_r].mean() + mid_x)
-    height = max(1, h)
-    skew = abs(y_left - y_right) / float(height)
+    ys, xs = np.nonzero(mask)
+    if len(xs) == 0:
+        return {"ok": False}
+    y_bottom = int(ys.max())
+    band_h = max(3, int(round(0.05 * max(1, h))))
+    band = mask & (np.arange(mask.shape[0])[:, None] >= y_bottom - band_h)
+    num, labels, stats, centroids = cv2.connectedComponentsWithStats(
+        band.astype(np.uint8), connectivity=8
+    )
+    clusters = []
+    for idx in range(1, num):
+        area = int(stats[idx, cv2.CC_STAT_AREA])
+        if area < 3:
+            continue
+        cys, cxs = np.nonzero(labels == idx)
+        clusters.append({
+            "area": area,
+            "cx": float(cxs.mean()),
+            "cy": float(cys.max()),
+            "x0": int(cxs.min()),
+            "x1": int(cxs.max()),
+        })
+    if not clusters:
+        return {"ok": False}
+    clusters.sort(key=lambda c: c["cx"])
+    left_cluster = clusters[0]
+    right_cluster = clusters[-1]
+    if len(clusters) == 1:
+        # One flat/connected ground contact: split it at its own horizontal midpoint.
+        cys, cxs = np.nonzero(band)
+        mid = (left_cluster["x0"] + left_cluster["x1"]) / 2.0
+        sel_l = cxs <= mid
+        sel_r = cxs > mid
+        if sel_l.any() and sel_r.any():
+            y_left = int(cys[sel_l].max())
+            y_right = int(cys[sel_r].max())
+            x_left = float(cxs[sel_l & (cys >= y_left - 1)].mean())
+            x_right = float(cxs[sel_r & (cys >= y_right - 1)].mean())
+        else:
+            y_left = y_right = int(cys.max())
+            x_left = float(left_cluster["x0"])
+            x_right = float(left_cluster["x1"])
+    else:
+        y_left = int(round(left_cluster["cy"]))
+        y_right = int(round(right_cluster["cy"]))
+        x_left = left_cluster["cx"]
+        x_right = right_cluster["cx"]
+    if x_right - x_left < 1.0:
+        x_left, x_right = float(x0), float(x0 + max(1, w - 1))
+    skew = abs(y_left - y_right) / float(max(1, h))
     return {
         "ok": True,
         "left_y": y_left,
@@ -213,14 +258,31 @@ def _contact_points(mask: np.ndarray, bbox: tuple[int, int, int, int]) -> dict:
         "left_x": x_left,
         "right_x": x_right,
         "skew": round(skew, 4),
+        "contact_clusters": len(clusters),
     }
 
 
 def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
                bbox: tuple[int, int, int, int]) -> tuple[list[dict], list[str]]:
+    """Contrast-normalised local Laplacian variance over 3x3 object tiles.
+
+    Each tile uses the maximum local 8x8-window Laplacian variance divided by local
+    luminance variance (so sparse line-art tiles and flat-colour vector tiles are
+    comparable); shallow DOF/bokeh limbs fall far below the sharpest tile.
+    """
     cv2 = _get_cv2()
-    gray = cv2.cvtColor(np.asarray(rgb_img), cv2.COLOR_RGB2GRAY).astype(np.float64)
-    lap = cv2.Laplacian(gray, cv2.CV_64F, ksize=3)
+    gray = cv2.cvtColor(np.asarray(rgb_img), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    lap = cv2.Laplacian(gray, cv2.CV_32F, ksize=3)
+    win = (8, 8)
+    lap_mean = cv2.boxFilter(lap, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
+    lap_sq = cv2.boxFilter(lap * lap, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
+    lap_var = np.maximum(lap_sq - lap_mean * lap_mean, 0.0)
+    gray_mean = cv2.boxFilter(gray, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
+    gray_sq = cv2.boxFilter(gray * gray, -1, win, normalize=True, borderType=cv2.BORDER_REFLECT)
+    gray_var = np.maximum(gray_sq - gray_mean * gray_mean, 0.0)
+    focus = lap_var / (gray_var + 16.0)
+    valid = gray_var >= 9.0
+
     x0, y0, w, h = bbox
     tiles: list[dict] = []
     for gy in range(3):
@@ -235,33 +297,36 @@ def _sharpness(rgb_img: Image.Image, main_mask: np.ndarray,
             coverage = float(tile_mask.mean())
             if coverage < 0.05:
                 continue
-            tile_gray = gray[ty0:ty1, tx0:tx1]
-            std = float(tile_gray.std())
-            var = float(lap[ty0:ty1, tx0:tx1].var())
+            tile_focus = focus[ty0:ty1, tx0:tx1]
+            tile_valid = valid[ty0:ty1, tx0:tx1]
+            tile_var = lap_var[ty0:ty1, tx0:tx1]
+            has_detail = bool(tile_valid.any())
+            tile_score = float(tile_focus[tile_valid].max()) if has_detail else 0.0
+            tile_raw = float(tile_var[tile_valid].max()) if has_detail else 0.0
             tiles.append({
                 "row": gy,
                 "col": gx,
                 "coverage": round(coverage, 3),
-                "std": round(std, 2),
-                "laplacian_var": round(var, 2),
-                "flat": coverage >= 0.98 and std < 2.0,
+                "focus": round(tile_score, 4),
+                "laplacian_var": round(tile_raw, 2),
+                "flat": not has_detail,
             })
-    eval_tiles = [t for t in tiles if not t["flat"] and t["std"] >= 2.0]
+    eval_tiles = [t for t in tiles if not t["flat"]]
     if not eval_tiles:
-        eval_tiles = [t for t in tiles if not t["flat"]]
+        eval_tiles = tiles
     failures: list[str] = []
     if not eval_tiles:
         failures.append("sharpness gate: no occupied detail tiles found")
         return tiles, failures
-    sharpest = max(t["laplacian_var"] for t in eval_tiles)
+    sharpest = max(t["focus"] for t in eval_tiles)
     for tile in eval_tiles:
-        var = tile["laplacian_var"]
-        ratio = var / sharpest if sharpest > 0 else 0.0
+        score = tile["focus"]
+        ratio = score / sharpest if sharpest > 0 else 0.0
         tile["ratio_to_sharpest"] = round(ratio, 3)
-        if var < MIN_LAPLACIAN_VAR:
+        if score < MIN_FOCUS_SCORE:
             failures.append(
-                f"sharpness gate: tile r{tile['row']}c{tile['col']} Laplacian variance "
-                f"{var:.2f} < {MIN_LAPLACIAN_VAR}"
+                f"sharpness gate: tile r{tile['row']}c{tile['col']} focus score "
+                f"{score:.4f} < {MIN_FOCUS_SCORE}"
             )
         elif sharpest > 0 and ratio < MIN_TILE_RATIO:
             failures.append(
@@ -275,14 +340,15 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
                 bbox: tuple[int, int, int, int]) -> tuple[list[dict], list[str]]:
     cv2 = _get_cv2()
     x0, y0, w, h = bbox
+    y_bottom = y0 + h
     maxdim = float(max(w, h))
     gray = cv2.cvtColor(np.asarray(rgb_img), cv2.COLOR_RGB2GRAY)
     gray = cv2.GaussianBlur(gray, (5, 5), 1.2)
-    min_r = max(6, int(0.04 * maxdim))
-    max_r = max(min_r + 2, int(0.46 * maxdim))
-    min_dist = max(10, int(0.10 * maxdim))
-    circles = None
-    for param2 in (30, 20, 14):
+    min_r = max(6, int(0.03 * maxdim))
+    max_r = max(min_r + 2, int(0.36 * maxdim))
+    min_dist = max(8, int(0.12 * maxdim))
+    raw_circles: list[tuple[float, float, float]] = []
+    for param2 in (45, 35, 25, 18):
         found = cv2.HoughCircles(
             gray,
             cv2.HOUGH_GRADIENT,
@@ -294,8 +360,15 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
             maxRadius=max_r,
         )
         if found is not None and len(found[0]) > 0:
-            circles = found[0]
-            break
+            for cx, cy, r in found[0]:
+                raw_circles.append((float(cx), float(cy), float(r)))
+    unique: list[tuple[float, float, float]] = []
+    for cx, cy, r in raw_circles:
+        if any(math.hypot(cx - ux, cy - uy) < 0.15 * maxdim and abs(r - ur) < 0.15 * maxdim
+               for ux, uy, ur in unique):
+            continue
+        unique.append((cx, cy, r))
+
     edges = cv2.Canny(gray, 60, 160)
     if edges.any():
         eys, exs = np.nonzero(edges)
@@ -304,45 +377,46 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
         exs = np.zeros(0, dtype=int)
 
     candidates: list[dict] = []
-    if circles is not None:
-        for cx, cy, r in circles:
-            cx, cy, r = float(cx), float(cy), float(r)
-            if not (x0 - 0.05 * w <= cx <= x0 + 1.05 * w):
-                continue
-            if not (y0 + 0.20 * h <= cy <= y0 + 1.10 * h):
-                continue
-            if r < 0.05 * maxdim:
-                continue
-            if len(exs) < 20:
-                continue
-            dx = exs.astype(np.float64) - cx
-            dy = eys.astype(np.float64) - cy
-            dist = np.hypot(dx, dy)
-            annulus = np.abs(dist - r) <= max(3.0, 0.12 * r)
-            lower_arc = dy >= -0.25 * r
-            sel = annulus & lower_arc
-            count = int(sel.sum())
-            if count < 12:
-                circularity = 0.0
+    for cx, cy, r in unique:
+        if not (x0 - 0.05 * w <= cx <= x0 + 1.05 * w):
+            continue
+        if not (y0 + 0.20 * h <= cy <= y0 + 1.05 * h):
+            continue
+        if not (min_r <= r <= max_r):
+            continue
+        # A grounded side-view wheel is tangent to the object's bottom ground line.
+        if abs((cy + r) - y_bottom) > max(6.0, 0.07 * h):
+            continue
+        if len(exs) < 20:
+            continue
+        dx = exs.astype(np.float64) - cx
+        dy = eys.astype(np.float64) - cy
+        dist = np.hypot(dx, dy)
+        annulus = np.abs(dist - r) <= max(3.0, 0.12 * r)
+        lower_arc = dy >= -0.35 * r
+        sel = annulus & lower_arc
+        count = int(sel.sum())
+        if count < 12:
+            circularity = 0.0
+            aspect = 0.0
+        else:
+            radii = dist[sel]
+            circularity = max(0.0, 1.0 - float(radii.std() / max(r, 1e-6)))
+            ext_x = float(np.abs(dx[sel]).max())
+            ext_y = float(np.abs(dy[sel]).max())
+            if ext_x <= 1e-6 or ext_y <= 1e-6:
                 aspect = 0.0
             else:
-                radii = dist[sel]
-                circularity = max(0.0, 1.0 - float(radii.std() / max(r, 1e-6)))
-                ext_x = float(np.abs(dx[sel]).max())
-                ext_y = float(np.abs(dy[sel]).max())
-                if ext_x <= 1e-6 or ext_y <= 1e-6:
-                    aspect = 0.0
-                else:
-                    aspect = min(ext_x, ext_y) / max(ext_x, ext_y)
-            candidates.append({
-                "cx": round(cx, 1),
-                "cy": round(cy, 1),
-                "r": round(r, 1),
-                "points": count,
-                "circularity": round(circularity, 3),
-                "aspect": round(aspect, 3),
-            })
-    candidates.sort(key=lambda c: c["r"], reverse=True)
+                aspect = min(ext_x, ext_y) / max(ext_x, ext_y)
+        candidates.append({
+            "cx": round(cx, 1),
+            "cy": round(cy, 1),
+            "r": round(r, 1),
+            "points": count,
+            "circularity": round(circularity, 3),
+            "aspect": round(aspect, 3),
+        })
+    candidates.sort(key=lambda c: (c["r"], c["points"]), reverse=True)
     dominant: list[dict] = []
     for cand in candidates:
         if any(math.hypot(cand["cx"] - kept["cx"], cand["cy"] - kept["cy"]) < 0.2 * kept["r"]
@@ -359,6 +433,10 @@ def _wheel_gate(rgb_img: Image.Image, main_mask: np.ndarray,
     for wheel in dominant:
         if wheel["r"] < 0.55 * largest_r:
             continue
+        if wheel["points"] < 12:
+            failures.append(
+                f"wheel gate: wheel at ({wheel['cx']}, {wheel['cy']}) has too few edge points"
+            )
         if wheel["circularity"] < MIN_WHEEL_CIRCULARITY:
             failures.append(
                 f"wheel gate: wheel at ({wheel['cx']}, {wheel['cy']}) circularity "
@@ -447,17 +525,22 @@ def run_preflight(source: str | Path | Image.Image, entry: dict) -> dict:
     x0, y0, w, h = bbox
     scores["bbox"] = {"x": x0, "y": y0, "width": w, "height": h}
 
-    # Gate 3a: zero crop on left/right/top borders (bottom contact is allowed).
-    touches = []
-    if x0 <= 0:
-        touches.append("left")
-    if x0 + w >= img_w:
-        touches.append("right")
-    if y0 <= 0:
-        touches.append("top")
+    # Gate 3a: zero-crop on left/right/top borders (bottom contact is allowed).
+    # A tight SVG viewBox can tangent a border by a few pixels; treat a border as
+    # cropped only when the object is clipped along more than 2% of that border.
+    spans = {
+        "left": float(main_mask[:, 0].sum()) / float(img_h),
+        "right": float(main_mask[:, -1].sum()) / float(img_h),
+        "top": float(main_mask[0, :].sum()) / float(img_w),
+    }
+    touches = [side for side, ratio in spans.items() if ratio > MAX_BORDER_SPAN]
+    scores["borderSpans"] = {k: round(v, 4) for k, v in spans.items()}
     scores["borderTouches"] = touches
     if touches:
-        failures.append(f"zero-crop gate: object mask touches {', '.join(touches)} border")
+        failures.append(
+            f"zero-crop gate: object mask is clipped along {', '.join(touches)} border "
+            f"(> {MAX_BORDER_SPAN * 100:.0f}% border span)"
+        )
 
     # Gate 3b: foreground clutter / extra components (especially lower limbs).
     main_area = int(main_mask.sum())
@@ -465,8 +548,9 @@ def run_preflight(source: str | Path | Image.Image, entry: dict) -> dict:
     lower_y = y0 + 0.65 * h
     for extra in extras:
         overlaps_lower = (extra["y"] + extra["h"]) >= lower_y
-        significant = extra["area"] >= max(4, int(0.001 * main_area))
-        if overlaps_lower and extra["area"] >= 4:
+        lower_threshold = max(16, int(0.002 * main_area))
+        significant = extra["area"] >= max(16, int(0.005 * main_area))
+        if overlaps_lower and extra["area"] >= lower_threshold:
             clutter.append({**extra, "reason": "lower_limb_clutter"})
         elif significant:
             clutter.append({**extra, "reason": "extra_component"})

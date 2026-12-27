@@ -64,26 +64,26 @@
       "id": "pilot-wooden-cart",
       "slug": "wooden_cart",
       "source_type": "cc0_illustration",
-      "object": "wooden cart",
-      "title": "Wooden handcart in side elevation",
+      "object": "cart",
+      "title": "Flat side-view cart",
       "archetype": "wheeled",
       "rigging": "wheeled",
-      "description": "Wooden handcart with a single circular wheel in flat side elevation.",
-      "parts": ["wheel", "cart_body", "handle", "leg"],
+      "description": "Simple flat side elevation of a two-wheeled cart with a pull handle.",
+      "parts": ["wheel_front", "wheel_rear", "cart_body", "handle"],
       "prompts": {
-        "foreground": "wooden cart",
-        "parts": ["wheel", "wooden cart body", "cart handle", "support leg"]
+        "foreground": "cart",
+        "parts": ["front wheel", "rear wheel", "cart body", "pull handle"]
       },
-      "creator": "revzack",
+      "creator": "NiftyGaloot",
       "license": "CC0 1.0 Universal",
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "license_evidence": "https://openclipart.org/share",
       "source": "OpenClipart",
-      "source_page_url": "https://openclipart.org/detail/339040/antique-wheelbarrow",
-      "direct_download_url": "https://openclipart.org/image/800px/339040.png",
+      "source_page_url": "https://openclipart.org/detail/271551/red-wagon",
+      "direct_download_url": "https://openclipart.org/image/800px/271551.png",
       "filename": "wooden_cart.png",
-      "sha256": "daa8fc93a89d4e45cc63bf91414a58f52509bda3c0d87ed4d7e9cb601795a715",
-      "bytes": 73114
+      "sha256": "b07a3873ca2767f98b4867538a0d76abe1442443bdb90dfe6ca6d7953fdbddb9",
+      "bytes": 45772
     },
     {
       "id": "pilot-tractor",
@@ -113,27 +113,27 @@
     {
       "id": "pilot-chair",
       "slug": "chair",
-      "source_type": "cc0_illustration",
+      "source_type": "public_domain_plate",
       "object": "wooden chair",
-      "title": "Wooden chair in side elevation",
+      "title": "Side-elevation chair line drawing",
       "archetype": "rigid",
       "rigging": "breakable",
-      "description": "Minimal side-elevation wooden chair with straight legs.",
+      "description": "Clean side-elevation line drawing of a chair with curved legs.",
       "parts": ["seat", "back", "leg_front", "leg_rear"],
       "prompts": {
         "foreground": "side chair",
         "parts": ["seat", "back rest", "front leg", "rear leg"]
       },
-      "creator": "PublicDomainArt",
-      "license": "CC0 1.0 Universal",
-      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-      "license_evidence": "https://openclipart.org/share",
-      "source": "OpenClipart",
-      "source_page_url": "https://openclipart.org/detail/304240/chair",
-      "direct_download_url": "https://openclipart.org/image/800px/304240.png",
+      "creator": "Nordisk familjebok",
+      "license": "Public domain",
+      "license_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "license_evidence": "https://commons.wikimedia.org/wiki/File:Grekisk_stol,_Nordisk_familjebok.png",
+      "source": "Wikimedia Commons (Nordisk familjebok)",
+      "source_page_url": "https://commons.wikimedia.org/wiki/File:Grekisk_stol,_Nordisk_familjebok.png",
+      "direct_download_url": "https://upload.wikimedia.org/wikipedia/commons/d/df/Grekisk_stol%2C_Nordisk_familjebok.png",
       "filename": "chair.png",
-      "sha256": "8eea2aaebccef172760fd2f0025e1ef5a92c331f23515233b29c466e6b90a146",
-      "bytes": 7584
+      "sha256": "f9da5df623f82c4558fd0508509b9bd04d0356701ec4bde30fd80296950e6d0f",
+      "bytes": 4957
     },
     {
       "id": "pilot-anvil",
@@ -154,11 +154,11 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "license_evidence": "https://openclipart.org/share",
       "source": "OpenClipart",
-      "source_page_url": "https://openclipart.org/detail/274295/anvil",
-      "direct_download_url": "https://openclipart.org/image/800px/274295.png",
+      "source_page_url": "https://openclipart.org/detail/274296/anvil",
+      "direct_download_url": "https://openclipart.org/image/800px/274296.png",
       "filename": "anvil.png",
-      "sha256": "52d43ae796d0806ddb4a065b9c192704238bec2adc1fbf1245029c73b3cfc4fe",
-      "bytes": 222758
+      "sha256": "e653c80b06625201c6f1dd13d2892f6802fb7c850848a643bdc8dcc38639f206",
+      "bytes": 347750
     },
     {
       "id": "pilot-windmill",

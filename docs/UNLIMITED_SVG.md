@@ -16,9 +16,9 @@ Every entry is a generic, unobstructed, full-focus, flat side-profile source: pu
 
 All five gates run in `validate_manifest.py --check-downloads` and again inside `pilot_pipeline.py` before any stage:
 
-1. **Orthographic / anti-3D**: wheeled objects need detected circular wheels (circularity >= 0.85, aspect within 0.90-1.10); every grounded object needs front/rear contact Y skew <= 4% of object height.
-2. **Full-focus sharpness**: Laplacian variance on a 3x3 grid over occupied object-mask tiles; any occupied detail tile below the absolute sharpness threshold or below 35% of the sharpest tile is rejected (catches shallow DOF / bokeh limbs).
-3. **Zero obstruction / zero crop**: foreground silhouette may not touch the left, right or top border, and extra foreground components (especially near lower limbs/wheels) are rejected as clutter.
+1. **Orthographic / anti-3D**: wheeled objects need detected circular wheels (circularity >= 0.85, aspect within 0.90-1.10, tangent to the level ground line); every grounded object needs front/rear contact Y skew <= 4% of object height.
+2. **Full-focus sharpness**: contrast-normalised local Laplacian variance (8x8 windows) across a 3x3 grid over occupied object-mask tiles; any occupied detail tile below the absolute focus threshold or below 35% of the sharpest tile is rejected (catches shallow DOF / bokeh limbs).
+3. **Zero obstruction / zero crop**: foreground silhouette may not be clipped along the left, right or top border (>2% border span; tiny tight-viewBox tangency is allowed), and extra foreground components (especially near lower limbs/wheels) are rejected as clutter.
 4. **Genericity metadata + license allowlist**: rejects dates/years, place phrases, landmarks, brands, scene words (garage, street, snow, wall, tree, ...), non-orthographic words, and any license other than CC0 1.0 / Public domain / Apache-2.0.
 5. **Canonical 1:1 square normalization**: tight crop to the foreground mask, ground-plane leveling rotation, centered onto a uniform 1024x1024 white canvas with at least a 10% uniform margin before vectorization.
 
