@@ -94,7 +94,8 @@ class PreflightGateTests(unittest.TestCase):
                            prompts={"foreground": "wooden chair",
                                     "parts": ["seat", "front leg", "rear leg"]})
         result = run_on_image(img, entry)
-        self.assertFalse(result["ok"])
+        self.assertFalse(result["ok"], {"failures": result["failures"],
+                                        "tiles": result["scores"].get("sharpnessTiles")})
         self.assertTrue(any("sharpness gate" in f for f in result["failures"]), result["failures"])
 
     def test_rejects_border_crop(self):
