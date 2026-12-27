@@ -1,0 +1,10 @@
+{
+  "name": "diypets-asset-factory",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint:packs": "node scripts/asset_factory/lint-packs.mjs",
+    "check:bundle-budget": "node scripts/asset_factory/check-bundle-budget.mjs",
+    "compile:pilot-pack": "node scripts/asset_factory/compile-pilot.mjs"
+  }
+}
