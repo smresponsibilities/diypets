@@ -14,3 +14,4 @@ assets/esheep_ani.gif
 !scripts/update_package_manifests.py
 !scripts/package_skill.py
 !scripts/benchmark_autorig.py
+!docs/rig-compare/tools/playwright_presealed_gate.py
