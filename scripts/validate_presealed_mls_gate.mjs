@@ -181,13 +181,29 @@ function evalSubject(api, method, raw, w, h, archetype, isPresealed) {
     res.torso_holes = countInteriorHoles(ly.torso, rig.w, rig.h);
     let bleedSil = 0, bleedCut = 0, sealed = 0;
     const src = rig.grid, tor = ly.torso, lim = ly.limbMask;
-    for (let i = 0; i < rig.w * rig.h; i++) {
+    const n = rig.w * rig.h, srcExterior = new Uint8Array(n), q = new Int32Array(n);
+    let head = 0, tail = 0;
+    const push = (i) => { if (i >= 0 && i < n && !srcExterior[i] && src[i * 4 + 3] === 0) { srcExterior[i] = 1; q[tail++] = i; } };
+    for (let x = 0; x < rig.w; x++) { push(x); push((rig.h - 1) * rig.w + x); }
+    for (let y = 0; y < rig.h; y++) { push(y * rig.w); push(y * rig.w + rig.w - 1); }
+    while (head < tail) {
+      const i = q[head++], x = i % rig.w, y = (i / rig.w) | 0;
+      if (x > 0) push(i - 1);
+      if (x < rig.w - 1) push(i + 1);
+      if (y > 0) push(i - rig.w);
+      if (y < rig.h - 1) push(i + rig.w);
+    }
+    for (let i = 0; i < n; i++) {
       if (tor[i * 4 + 3] === 0) continue;
       const srcOpaque = src[i * 4 + 3] > 0;
       const inCut = lim[i] === 1;
-      if (!srcOpaque) bleedSil++;
+      const exterior = srcExterior[i] === 1;
       const torsoBase = srcOpaque && !inCut;
-      if (!torsoBase) { sealed++; if (!inCut) bleedCut++; }
+      if (!torsoBase) {
+        sealed++;
+        // Interior source holes are inside the filled silhouette; exterior background is bleed.
+        if (exterior) { bleedSil++; if (!inCut) bleedCut++; }
+      }
     }
     res.torso_bleed_outside_silhouette = bleedSil;
     res.torso_bleed_outside_cut_region = bleedCut;
