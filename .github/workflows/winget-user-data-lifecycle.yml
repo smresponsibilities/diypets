@@ -1,0 +1,32 @@
+name: Installed Windows user-data lifecycle
+on:
+  pull_request:
+    paths:
+      - scripts/winget_user_data_lifecycle.py
+      - scripts/test_winget_user_data_lifecycle.py
+      - scripts/scoop_user_data_lifecycle.py
+      - .github/workflows/winget-user-data-lifecycle.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-upgrade:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check lifecycle oracles
+        run: python scripts/test_winget_user_data_lifecycle.py
+      - name: Install 0.4.2, upgrade to 0.4.4, remove then reinstall
+        run: python -u scripts/winget_user_data_lifecycle.py
+  scoop-upgrade:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install previous Scoop bucket revision, upgrade, remove and reinstall
+        run: python -u scripts/scoop_user_data_lifecycle.py
