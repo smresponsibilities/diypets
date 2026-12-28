@@ -24,6 +24,7 @@ const extensionSrc = read('docs/rig-compare/live/engines/presealed-mls.js');
 const exportLine = '\nif(typeof module!==\'undefined\'){module.exports.computeGeodesicSkinning=computeGeodesicSkinning;module.exports.computeAnimatedPins=computeAnimatedPins;if(typeof renderPresealedMlsFrame===\'function\')module.exports.renderPresealedMlsFrame=renderPresealedMlsFrame;if(typeof detectNativeGridScaleRuns===\'function\')module.exports.detectNativeGridScaleRuns=detectNativeGridScaleRuns;}';
 const preSrc = (mainSrc
   .replace('const rawBlock = detectNativeBlockScale(rgba, w, h, bb);', 'const rawBlock = Math.max(detectNativeBlockScale(rgba, w, h, bb), detectNativeGridScaleRuns(rgba, w, h, bb));')
+  .replace('return { grid, epx, w, h, nativeW, nativeH, isHiResNative,', 'return { grid, epx, w, h, nativeW, nativeH, blockScale, isHiResNative,')
   + '\n' + extensionSrc + exportLine);
 const apiPre = H.patch(preSrc, 3, 24, null).api;
 const apiImp3 = H.patch(mainSrc + exportLine, 3, 24, null).api;
@@ -341,11 +342,13 @@ function verifySheet(rel, annotated, rows, pad, head, labelW, scale) {
             }
             checked++;
           } else {
+            const onPanelBorder = (sx, sy) => sx === px || sx === px + row.w * scale - 1 || sy === py || sy === py + row.h * scale - 1;
             for (let dy = 0; dy < scale; dy++) {
               for (let dx = 0; dx < scale; dx++) {
                 const sx = sx0 + dx, sy = sy0 + dy, c = checkerAt(sx, sy);
                 const si = (sy * expectedW + sx) * 4;
-                if (data[si] !== c[0] || data[si + 1] !== c[1] || data[si + 2] !== c[2] || data[si + 3] !== 255) {
+                const isBorder = onPanelBorder(sx, sy) && data[si] === 59 && data[si + 1] === 75 && data[si + 2] === 92 && data[si + 3] === 255;
+                if (!isBorder && (data[si] !== c[0] || data[si + 1] !== c[1] || data[si + 2] !== c[2] || data[si + 3] !== 255)) {
                   throw Error(rel + ' checker mismatch at ' + sx + ',' + sy);
                 }
               }

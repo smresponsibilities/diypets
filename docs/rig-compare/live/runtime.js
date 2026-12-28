@@ -65,6 +65,7 @@ function createLiveRuntime(helperSource, sources, extensions={}){
  candidates.push({id:"PRESEALED-2L-MLS",revision:"main",...revisions.main,level:3,tech:"presealed_mls",engine:"Pre-Sealed Two-Layer Geodesic MLS",cleaner:null,extension:"presealed"});
  const cache=new Map();
  function apiFor(c){const k=c.blob+"|"+c.level+(c.extension?"|"+c.extension:"");if(cache.has(k))return cache.get(k);let s=sources[c.blob];if(!s)throw Error("Missing source "+c.blob);
+ s=s.replace("return { grid, epx, w, h, nativeW, nativeH, isHiResNative,","return { grid, epx, w, h, nativeW, nativeH, blockScale, isHiResNative,");
  if(c.extension&&extensions[c.extension])s=s.replace("const rawBlock = detectNativeBlockScale(rgba, w, h, bb);","const rawBlock = Math.max(detectNativeBlockScale(rgba, w, h, bb), detectNativeGridScaleRuns(rgba, w, h, bb));")+"\n"+extensions[c.extension];
  s+="\nif(typeof module!=='undefined'){module.exports.computeGeodesicSkinning=computeGeodesicSkinning;module.exports.computeAnimatedPins=computeAnimatedPins;if(typeof renderPresealedMlsFrame==='function')module.exports.renderPresealedMlsFrame=renderPresealedMlsFrame;if(typeof detectNativeGridScaleRuns==='function')module.exports.detectNativeGridScaleRuns=detectNativeGridScaleRuns;}";
  s=instrumentLabSource(s);const result=H.patch(s,c.level===5?4:c.level,24,c.level===5?sources[cleaner]:null);cache.set(k,result);return result;}
