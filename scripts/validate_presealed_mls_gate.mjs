@@ -503,4 +503,5 @@ console.log(JSON.stringify({
   })),
   artifacts: artifactChecks,
 }, null, 2));
+if (errors.length) console.error('GATE ERRORS: ' + errors.join(' | '));
 if (errors.length) process.exit(1);
