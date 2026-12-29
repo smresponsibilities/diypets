@@ -161,6 +161,8 @@ The settings file can be located beside a complete extracted app/asset tree, or 
 | macOS | `~/Library/Application Support/diypets` |
 | Linux | `$XDG_DATA_HOME/diypets` or `~/.local/share/diypets` |
 
+A Windows Scoop install keeps bundled pets under Scoop but reads and writes preferences in `%APPDATA%\diypets`. A manually extracted portable copy with its own `assets/` still keeps preferences alongside the application. Older releases through 0.4.4 can instead report `settings.toml` inside a Scoop version directory. Before cleaning up an old version, check its reported path; back up that file if you want its preferences. This change does not move, replace, or delete an existing settings file.
+
 Use the paths printed by `diypets doctor` rather than assuming settings and logs share a directory. When [reporting a bug](https://github.com/smresponsibilities/diypets/issues/new), include the version, OS, display server (Linux), reproduction steps and relevant log excerpts. Remove any personal paths or other sensitive information before sharing logs.
 
 ## What's included
