@@ -39,7 +39,11 @@ def run(browser,base,out,mobile):
         page.wait_for_function("document.getElementById('status').textContent.includes('18 cards')",timeout=90000)
         page.locator("#pinVisible").click();assert page.locator("#pinCount").inner_text()=="18";page.locator("#clearPins").click();fit()
         page.get_by_role("link",name="Live Rig Lab",exact=False).first.click()
-        page.wait_for_function("document.getElementById('status').textContent.includes('29 engines ready')",timeout=90000)
+        page.wait_for_function("document.getElementById('status').textContent.includes('30 engines ready')",timeout=90000)
+        page.locator("#fixturePath").fill("assets/test/blank_4limb.png")
+        page.locator("#fixtureLayout").select_option("quadruped")
+        page.locator("#loadFixture").click();complete()
+        assert "quadruped" in page.locator("#sourceInfo").inner_text()
         page.locator("#archetype").select_option("biped")
         with tempfile.TemporaryDirectory() as tmp:
             tmp=pathlib.Path(tmp);p=tmp/"sprite.png";j=tmp/"photo.jpg";fixture(p);fixture(j,True)
@@ -67,12 +71,17 @@ def run(browser,base,out,mobile):
             page.locator("[data-select=main]").click();complete(11);assert page.locator("#selectionCount").inner_text()=="11"
             page.locator("[data-pin=all]").first.click()
             page.locator("[data-select=all]").first.click();start=time.monotonic();page.wait_for_function("document.querySelectorAll('#results article[data-renderer]').length>4",timeout=180000)
-            complete(29);timing["select_all_seconds"]=time.monotonic()-start
-            assert page.locator("#pinnedCount").inner_text()=="29";page.locator("#onlyPinned").check()
-            assert page.locator("#results article[data-renderer]:visible").count()==29
-            for i in [0,7,14,28]:frame_hash(i,5)
+            complete(30);timing["select_all_seconds"]=time.monotonic()-start
+            assert page.locator("#pinnedCount").inner_text()=="30";page.locator("#onlyPinned").check()
+            assert page.locator("#results article[data-renderer]:visible").count()==30
+            for i in [0,7,14,29]:frame_hash(i,5)
             page.locator("#results article[data-renderer]").first.scroll_into_view_if_needed();page.screenshot(path=str(out/"all-29.png"))
             page.locator("#onlyPinned").uncheck();page.locator("[data-select=none]").click()
+            page.locator("#candidates input[value=PRESEALED-2L-MLS]").check()
+            page.locator("#layerDebug").check();complete(1)
+            assert page.locator(".layerStrip canvas").count()==4
+            page.locator("#layerDebug").uncheck();complete(1)
+            page.locator("#candidates input[value=PRESEALED-2L-MLS]").uncheck()
             page.locator("#candidates input[value=IMP-3-bone_fk]").check();complete(1)
             page.locator("#display").select_option("mesh");complete(1);frame_hash()
             page.wait_for_function("document.querySelector('.traceNote').textContent.includes('contributing raster triangles')");page.screenshot(path=str(out/"mesh.png"))

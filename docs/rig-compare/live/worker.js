@@ -2,8 +2,9 @@
 importScripts('runtime.js');
 const ids=['dbb403dc4aecbede6d1918df0cbbb31ae81e4644','73695feb4909f8b855584f1d6a2c3760c5e2508e','56fb8981a672484c37db977561c0ab4ebea2423f','5a786e0bb474d0be071a3a7f4d90d865c5201f2e'];
 async function read(path){const r=await fetch(path);if(!r.ok)throw Error(path+' HTTP '+r.status);return r.text();}
+const ext={presealed:'engines/presealed-mls.js'};
 let runtime;
-async function init(){if(!runtime)runtime=Promise.all([read('../tools/render-helper.txt'),...ids.map(id=>read('engines/'+id+'.js'))]).then(([h,...src])=>createLiveRuntime(h,Object.fromEntries(ids.map((id,i)=>[id,src[i]])))).catch(e=>{runtime=null;throw e});return runtime;}
+async function init(){if(!runtime)runtime=Promise.all([read('../tools/render-helper.txt'),...ids.map(id=>read('engines/'+id+'.js')),read(ext.presealed)]).then(([h,...all])=>{const src=all.slice(0,ids.length),ex={presealed:all[ids.length]};return createLiveRuntime(h,Object.fromEntries(ids.map((id,i)=>[id,src[i]])),ex)}).catch(e=>{runtime=null;throw e});return runtime;}
 
 const ORT_URL='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
 const ORT_PATH='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
@@ -36,4 +37,4 @@ async function aiCutout({rgba,w,h}){
 }
 
 let queue=Promise.resolve();
-self.onmessage=event=>{const {id,op,args=[]}=event.data;queue=queue.then(async()=>{try{let result;if(op==='aiCutout'){result=await aiCutout(...args);self.postMessage({id,result});return;}const r=await init();if(op==='catalog')result=r.candidates;else if(op==='asset'){const [name]=args;if(!['polar_bear','highland_cow','dog','goat','stegosaurus'].includes(name))throw Error('Unknown mascot');result=r.tile(await read('assets/'+name+'.xml'));}else if(['auto','render','fixture','gif','pack'].includes(op))result=r[op](...args);else throw Error('Unknown operation');self.postMessage({id,result});}catch(e){self.postMessage({id,error:String(e.message||e)});}});};
+self.onmessage=event=>{const {id,op,args=[]}=event.data;queue=queue.then(async()=>{try{let result;if(op==='aiCutout'){result=await aiCutout(...args);self.postMessage({id,result});return;}const r=await init();if(op==='catalog')result=r.candidates;else if(op==='asset'){const [name]=args;if(!['polar_bear','highland_cow','dog','goat','stegosaurus'].includes(name))throw Error('Unknown mascot');result=r.tile(await read('assets/'+name+'.xml'));}else if(op==='fixturePath'){const [path]=args;if(typeof path!=='string'||!path.trim()||/^javascript:/i.test(path))throw Error('Invalid fixture path');const rel=/^(https?:)?\/\/|^\.\.?\/|^\//.test(path)?path:'../../'+path.replace(/^\/+/,'');const res=await fetch(rel);if(!res.ok)throw Error('Fixture HTTP '+res.status);result=r.decodePng(new Uint8Array(await res.arrayBuffer()));}else if(['auto','render','fixture','gif','pack'].includes(op))result=r[op](...args);else throw Error('Unknown operation');self.postMessage({id,result});}catch(e){self.postMessage({id,error:String(e.message||e)});}});};

@@ -1,0 +1,68 @@
+name: Rig Lab Pre-Sealed Gate
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  presealed-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Pillow and Playwright
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pillow playwright
+          python -m playwright install --with-deps chromium
+      - name: Validate sprite invariants (Pillow)
+        run: python scripts/validate_sprites.py
+      - name: Validate Pre-Sealed MLS gate (Node)
+        run: node scripts/validate_presealed_mls_gate.mjs
+      - name: Serve docs for browser gate
+        run: |
+          python -m http.server 8000 --bind 127.0.0.1 --directory docs >/tmp/rig-lab-http.log 2>&1 &
+          echo $! >/tmp/rig-lab-http.pid
+          ready=0
+          for i in $(seq 1 30); do
+            if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/rig-compare.html')" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "docs HTTP server failed to start" >&2
+            cat /tmp/rig-lab-http.log >&2 || true
+            exit 1
+          fi
+      - name: Playwright browser gate and capture
+        run: python docs/rig-compare/tools/playwright_presealed_gate.py --base http://127.0.0.1:8000 --out artifacts
+      - name: Stop docs server
+        if: always()
+        run: |
+          if [ -f /tmp/rig-lab-http.pid ]; then
+            kill "$(cat /tmp/rig-lab-http.pid)" 2>/dev/null || true
+          fi
+      - name: Upload gate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rig-lab-presealed-gate
+          retention-days: 3
+          path: |
+            artifacts/presealed_mls_contact_sheet.png
+            artifacts/presealed_mls_contact_sheet_annotated.png
+            artifacts/presealed_mls_preview.gif
+            artifacts/rig_compare_page.png
+            artifacts/presealed_mls_metrics.json
+          if-no-files-found: warn
