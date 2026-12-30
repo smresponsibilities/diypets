@@ -69,9 +69,13 @@ def fp16_weight_graph(proto,compute_half=False,protect_pixel=True):
         eligible=node.op_type in ('Conv','ConvTranspose','MatMul','Gemm') and len(node.input)>1 and node.input[1] in initializers
         if protect_pixel and 'pixel_head' in node.name: eligible=False
         if eligible:
-            # Only convert parameter-backed floating point linear operators.
-            w=numpy_helper.to_array(initializers[node.input[1]])
-            eligible=w.dtype==np.float32 and np.isfinite(w).all() and np.max(np.abs(w))<=65504
+            # Validate every initializer input (weights and bias) before casting to FP16.
+            for name in node.input:
+                if name and name in initializers:
+                    arr=numpy_helper.to_array(initializers[name])
+                    if arr.dtype!=np.float32 or not np.isfinite(arr).all() or np.max(np.abs(arr))>65504:
+                        eligible=False
+                        break
         if not eligible:
             new.append(node); continue
         for i,name in enumerate(list(node.input)):

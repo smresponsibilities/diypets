@@ -242,5 +242,5 @@ class DIYPets2DPro(nn.Module):
         clean,flow,gate=self._run_ckpt(self.pixel_head,pix,ref,warp_mode)
         aux=self.aux_fuse(torch.cat((refs[0],F.interpolate(refs[1],size=refs[0].shape[-2:],mode='bilinear',align_corners=False)),1))
         out=dict(x0_pred=clean.reshape(b,t,4,h,w),flow=flow.reshape(b,t,2,h,w),gate=gate.reshape(b,t,1,h,w),part_logits=self.part_head(aux),joint_heatmaps=self.joint_head(aux).sigmoid(),torso_rgba=self.torso_head(aux).tanh())
-        if repa is not None: out['repa_proj']=repa.reshape(b,t,256,self.cfg.dino_dim)
+        if repa is not None: out['repa_proj']=repa.reshape(b,t,repa.shape[1],self.cfg.dino_dim)
         return out
