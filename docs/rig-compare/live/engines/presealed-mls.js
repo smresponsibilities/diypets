@@ -121,13 +121,15 @@ function presealedFillMaskFromOpaque(buf, w, h, mask, pal) {
   while (remaining > 0 && guard++ < Math.max(8, w + h) * 4) {
     const snap = new Uint8ClampedArray(buf);
     let changed = 0;
-    for (let y = 1; y < h - 1; y++) {
-      for (let x = 1; x < w - 1; x++) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
         const i = y * w + x;
         if (!mask[i] || snap[i * 4 + 3] > 0) continue;
         const counts = new Map();
-        for (const j of [i - 1, i + 1, i - w, i + w]) {
-          const p = j * 4;
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+          const p = (ny * w + nx) * 4;
           if (snap[p + 3] > 0) {
             const c = (snap[p] << 16) | (snap[p + 1] << 8) | snap[p + 2];
             counts.set(c, (counts.get(c) || 0) + 1);
@@ -137,7 +139,9 @@ function presealedFillMaskFromOpaque(buf, w, h, mask, pal) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dx = -1; dx <= 1; dx++) {
               if (!dx && !dy) continue;
-              const p = ((y + dy) * w + (x + dx)) * 4;
+              const nx = x + dx, ny = y + dy;
+              if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+              const p = (ny * w + nx) * 4;
               if (snap[p + 3] > 0) {
                 const c = (snap[p] << 16) | (snap[p + 1] << 8) | snap[p + 2];
                 counts.set(c, (counts.get(c) || 0) + 1);
@@ -413,12 +417,13 @@ function renderPresealedMlsFrame(rig, fx, frameIdx, totalFrames, techOpt, ampSca
   const fgPins = layers.fgPins;
   const torsoIdx = [];
   for (let i = 0; i < pins.length; i++) if (!fgPins[i]) torsoIdx.push(i);
-  const torsoSrcPins = torsoIdx.map((i) => pins[i]);
+  const effectiveTorsoIdx = torsoIdx.length ? torsoIdx : pins.map((_, i) => i);
+  const torsoSrcPins = effectiveTorsoIdx.map((i) => pins[i]);
   if (!rig._presealedTorsoGeo) {
-    rig._presealedTorsoGeo = computeGeodesicSkinning(grid, w, h, torsoSrcPins.length ? torsoSrcPins : pins);
+    rig._presealedTorsoGeo = computeGeodesicSkinning(grid, w, h, torsoSrcPins);
   }
   const torsoGeo = rig._presealedTorsoGeo;
-  const torsoDst = (torsoIdx.length ? torsoIdx : pins.map((_, i) => i)).map((i) => {
+  const torsoDst = effectiveTorsoIdx.map((i) => {
     const p = pins[i], q = dstAnim[i];
     const dx = q.x - p.x, dy = q.y - p.y;
     const k = fx === "breathe" ? 0.8 : 0.5;

@@ -32,12 +32,19 @@ jobs:
         run: |
           python -m http.server 8000 --bind 127.0.0.1 --directory docs >/tmp/rig-lab-http.log 2>&1 &
           echo $! >/tmp/rig-lab-http.pid
+          ready=0
           for i in $(seq 1 30); do
             if python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/rig-compare.html')" 2>/dev/null; then
+              ready=1
               break
             fi
             sleep 1
           done
+          if [ "$ready" -ne 1 ]; then
+            echo "docs HTTP server failed to start" >&2
+            cat /tmp/rig-lab-http.log >&2 || true
+            exit 1
+          fi
       - name: Playwright browser gate and capture
         run: python docs/rig-compare/tools/playwright_presealed_gate.py --base http://127.0.0.1:8000 --out artifacts
       - name: Stop docs server
