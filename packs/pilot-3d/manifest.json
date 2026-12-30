@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "pack_id": "pilot-3d",
+  "title": "DIYPets 3D Orthographic Pilot",
+  "license": "CC0-1.0",
+  "source_repository": "https://github.com/trebeljahr/quaternius-showcase",
+  "source_commit": "e47a86cdc6a7c57ea8c8e515602953da2e24c50e",
+  "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+  "render": {
+    "engine": "CYCLES",
+    "device": "CPU",
+    "resolution": 256,
+    "views": 8,
+    "camera_elevation_degrees": 25,
+    "style": "orthographic cel-shaded with dark Freestyle outlines"
+  },
+  "assets": [
+    {
+      "id": "fox",
+      "name": "Fox",
+      "archetype": "quadruped",
+      "source_pack": "animals_pack",
+      "source_page": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "animals_pack/Fox.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/animals_pack/Fox.glb",
+      "sha256": "1785e9ce836107276853a8a8183d7c6fa14e5befbd105d79be1fb7e38de9f446"
+    },
+    {
+      "id": "deer",
+      "name": "Deer",
+      "archetype": "quadruped",
+      "source_pack": "animals_pack",
+      "source_page": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "animals_pack/Deer.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/animals_pack/Deer.glb",
+      "sha256": "b6558249bfb225313c35dd1b6c91d832b2031d064039bb6b3600a624a882a174"
+    },
+    {
+      "id": "wolf",
+      "name": "Wolf",
+      "archetype": "quadruped",
+      "source_pack": "animals_pack",
+      "source_page": "https://quaternius.com/packs/ultimateanimatedanimals.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "animals_pack/Wolf.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/animals_pack/Wolf.glb",
+      "sha256": "8382f3d3b97e2338d2fd26190ddcc095d34d642d0e97105bda807ec87ccfd534"
+    },
+    {
+      "id": "tracked-tank",
+      "name": "Tank",
+      "archetype": "tracked-vehicle",
+      "source_pack": "tank_pack",
+      "source_page": "https://quaternius.com/packs/animatedtanks.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "tank_pack/Tank.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/tank_pack/Tank.glb",
+      "sha256": "1e46eaeef496c569f7b8e85aae8c49e113568d12c0f303e641b7a3d2e0b4b700"
+    },
+    {
+      "id": "tracked-tank-2",
+      "name": "Tank 2",
+      "archetype": "tracked-vehicle",
+      "source_pack": "tank_pack",
+      "source_page": "https://quaternius.com/packs/animatedtanks.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "tank_pack/Tank2.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/tank_pack/Tank2.glb",
+      "sha256": "d46acaeb563f401bfb389bd7708342f97d0cd62f9b2c6dc88f8537be8c85ed80"
+    },
+    {
+      "id": "chair",
+      "name": "Chair",
+      "archetype": "furniture",
+      "source_pack": "house_interior_pack",
+      "source_page": "https://quaternius.com/packs/ultimatehomeinterior.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "house_interior_pack/Chair_1.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/house_interior_pack/Chair_1.glb",
+      "sha256": "bdc6aeeb64524bbdccba2f079e6485e2a372aed1c428d976d5da67aadcf18b7a"
+    },
+    {
+      "id": "barrel",
+      "name": "Barrel",
+      "archetype": "container",
+      "source_pack": "medieval_village_pack",
+      "source_page": "https://quaternius.com/packs/medievalvillage.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "medieval_village_pack/Barrel.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/medieval_village_pack/Barrel.glb",
+      "sha256": "acf56e7eb64e37ea4ab2a6b072dbbcfd315ba45a511bee141e5541421e2f2238"
+    },
+    {
+      "id": "crate",
+      "name": "Crate",
+      "archetype": "container",
+      "source_pack": "medieval_village_pack",
+      "source_page": "https://quaternius.com/packs/medievalvillage.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "medieval_village_pack/Crate.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/medieval_village_pack/Crate.glb",
+      "sha256": "57031e1b6102dd9bec3e27e966655588d18c3fdede34232a6b6497ce57030a85"
+    },
+    {
+      "id": "tree",
+      "name": "Tree",
+      "archetype": "foliage",
+      "source_pack": "simple_nature_pack",
+      "source_page": "https://quaternius.com/packs/simplenature.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "simple_nature_pack/Tree1.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/simple_nature_pack/Tree1.glb",
+      "sha256": "7816d6241b1b4bf1d5803e61188484b98e81dca417584e8c9f245963a3c98f9b"
+    },
+    {
+      "id": "planet",
+      "name": "Planet",
+      "archetype": "celestial-body",
+      "source_pack": "ultimate_space_pack",
+      "source_page": "https://quaternius.com/packs/ultimatespacekit.html",
+      "license": "CC0-1.0",
+      "license_proof_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/LICENSES.md",
+      "source_file": "ultimate_space_pack/Planet_1-transformed.glb",
+      "source_url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/e47a86cdc6a7c57ea8c8e515602953da2e24c50e/public/glb/ultimate_space_pack/Planet_1-transformed.glb",
+      "sha256": "c37b533a70b84fd7d9d9f19c4184a556a7c5026a8fae45f0735681d2fceadc66"
+    }
+  ]
+}

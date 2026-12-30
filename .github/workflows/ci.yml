@@ -270,6 +270,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: idle-comparison-linux
           path: idle-evidence/
           if-no-files-found: warn
@@ -277,6 +278,7 @@ jobs:
         if: always() && hashFiles('size-comparison.json') != ''
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: size-comparison-${{ matrix.os }}
           path: size-comparison.json
           if-no-files-found: error

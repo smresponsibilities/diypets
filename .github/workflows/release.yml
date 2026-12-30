@@ -410,12 +410,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: native-evidence-${{ matrix.target }}
           path: native-evidence/
           if-no-files-found: warn
       - name: Preserve the exact tested release archives
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 3
           name: verified-package-${{ matrix.target }}
           path: |
             diypets-*.zip

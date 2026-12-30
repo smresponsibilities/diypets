@@ -77,6 +77,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.prepare.outputs.version != ''
         with:
+          retention-days: 3
           name: verified-winget-manifests
           path: |
             winget-out/manifests
@@ -165,6 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          retention-days: 3
           name: winget-installed-desktop
           path: ${{ runner.temp }}/winget-installed-desktop
           if-no-files-found: warn
@@ -243,6 +245,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.prepare.outputs.version != ''
         with:
+          retention-days: 3
           name: repeat-winget-manifests
           path: |
             winget-out/manifests

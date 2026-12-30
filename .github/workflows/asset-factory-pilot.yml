@@ -1,0 +1,74 @@
+name: 3D asset factory pilot
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packs/pilot-3d/**'
+      - 'scripts/asset_factory/**'
+      - 'docs/ASSET-DISCOVERY.md'
+      - 'package.json'
+      - '.github/workflows/asset-factory-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asset-factory-pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source manifest and initial boot budget
+        run: |
+          npm run lint:packs
+          npm run check:bundle-budget
+      - name: Check JavaScript syntax
+        run: |
+          for file in scripts/asset_factory/*.mjs; do node --check "$file"; done
+      - name: Compile Python asset tools
+        run: python -m py_compile scripts/asset_factory/*.py
+      - name: Install pinned Scrapling crawler
+        run: python -m pip install -r scripts/asset_factory/requirements-pilot.txt
+      - name: Scrape the pinned CC0 catalog
+        run: python scripts/asset_factory/catalog_cc0.py --output target/asset-factory/catalog.json
+      - name: Download and verify exact CC0 source files
+        run: python scripts/asset_factory/verify_and_fetch.py --output-dir target/asset-factory/models
+      - name: Install headless Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH blender --version
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH blender --background --factory-startup --python-expr "import numpy; print('blender numpy', numpy.__version__)"
+      - name: Render orthographic cel sprite views with Cycles CPU
+        run: >-
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH
+          blender --background --factory-startup --threads 2
+          --python scripts/asset_factory/render_pilot.py --
+          --input-dir target/asset-factory/models
+          --output-dir target/asset-factory/renders
+      - name: Compile lazy pack and contact sheet
+        run: node scripts/asset_factory/compile-pilot.mjs
+      - name: Verify compressed compiled boot catalog
+        run: node scripts/asset_factory/check-bundle-budget.mjs target/asset-factory/pilot-3d/boot-manifest.json
+      - name: Upload pilot pack, montage and source audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diypets-pilot-3d-${{ github.run_number }}
+          path: |
+            target/asset-factory/catalog.json
+            target/asset-factory/pilot-3d/
+          if-no-files-found: warn
+          retention-days: 3
