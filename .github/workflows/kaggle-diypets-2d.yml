@@ -1,0 +1,204 @@
+name: DIYPets-2D Kaggle
+on:
+  push:
+    branches: [feat/diypets-2d-model]
+    paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
+  pull_request:
+    types: [opened, synchronize, labeled]
+    branches: [main]
+    paths: ['training/diypets_2d/**', '.github/workflows/kaggle-diypets-2d.yml']
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: Total epochs (including checkpoint epochs)
+        type: number
+        default: 80
+      identities:
+        description: Procedural identities
+        type: number
+        default: 1200
+      batch:
+        description: Effective eight-frame sequences per GPU
+        type: number
+        default: 16
+      microbatch:
+        description: Initial sequences per microbatch (OOM backoff enabled)
+        type: number
+        default: 8
+      tier_weights:
+        description: Relative training draw weights (empty uses repository variable/default)
+        type: string
+        default: ''
+      tier_repeat_cap:
+        description: Max repeats of any unique sequence per epoch (0 uses variable/default)
+        type: number
+        default: 0
+      training_dataset:
+        description: Frozen CC0 dataset owner/diypets-2d-cc0-dataset (required unless procedural opt-in)
+        type: string
+        default: ''
+      max_session_hours:
+        description: Pilot wall-clock budget (0.5 to 10.5 hours)
+        type: number
+        default: 0
+      warm_start:
+        description: Explicit EMA warm start or exact resume (inherit uses repository variable)
+        type: choice
+        options: [inherit, 'true', 'false']
+        default: inherit
+      allow_procedural_only:
+        description: Explicitly allow inline generation WITHOUT a training dataset (manual dispatch only)
+        type: boolean
+        default: false
+      fresh_start:
+        description: Explicitly train from scratch WITHOUT a checkpoint dataset (manual dispatch only)
+        type: boolean
+        default: false
+      resume_dataset:
+        description: Private checkpoint dataset owner/slug (required unless fresh start)
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  cpu-smoke:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action != 'labeled' ||
+       (github.event.label.name == 'run-kaggle' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'feat/diypets-2d-model'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r training/diypets_2d/requirements-ci.txt
+      - name: Dataset and architecture tests
+        run: python -m pytest -q training/diypets_2d/test_pipeline.py
+      - name: Five-step Pro joint-frame CPU trainer and Heun smoke
+        run: python training/diypets_2d/02_train_kaggle.py --ci-smoke
+      - name: Full procedural gap audit and QA contact sheet
+        run: python training/diypets_2d/audit_gaps.py --output /tmp/diypets-qa --count 216 --seed 1729
+      - name: Upload dataset QA preview and gap counts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dataset-qa
+          path: /tmp/diypets-qa/
+          if-no-files-found: warn
+      - name: Pro FP16 ONNX numerical parity (no size cap)
+        run: python training/diypets_2d/03_export_onnx.py --ci-smoke --output /tmp/diypets-onnx --sprites docs/sprites
+      - name: Upload ONNX validation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: onnx-validation
+          path: /tmp/diypets-onnx/
+          if-no-files-found: warn
+      - name: Verify Kaggle CLI dependencies (no authentication or submission)
+        run: |
+          python -m venv /tmp/diypets-kaggle-cli
+          source /tmp/diypets-kaggle-cli/bin/activate
+          python -m pip install -U kaggle six
+          python -c "import six; print('six', six.__version__)"
+          kaggle --version
+      - name: Test self-contained kernel bundle
+        run: |
+          python training/diypets_2d/kaggle/build_kernel.py --username ci-test --training-dataset ci-test/diypets-2d-cc0-dataset --resume-dataset ci-test/diypets-2d-pilot-v1 --warm-start --hours 10.5
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset ci-test/diypets-2d-cc0-dataset --resume-dataset ci-test/diypets-2d-pilot-v1 --warm-start true --hours 10.5
+          python -m py_compile training/diypets_2d/kaggle/run.py
+          python -c "import json; assert json.load(open('training/diypets_2d/kaggle/kernel-metadata.json'))['id'] == 'ci-test/diypets-2d-train'"
+      - name: Verify configured repository variables without Kaggle submission
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          TRAINING_DATASET: ${{ vars.DIYPETS_TRAINING_DATASET }}
+          RESUME_DATASET: ${{ vars.DIYPETS_RESUME_DATASET }}
+          WARM_START: ${{ vars.DIYPETS_WARM_START }}
+          MAX_SESSION_HOURS: ${{ vars.MAX_SESSION_HOURS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$TRAINING_DATASET" && -z "$RESUME_DATASET" && -z "$WARM_START" && -z "$MAX_SESSION_HOURS" ]]; then
+            echo '::notice::No repository launch variables configured; label-triggered submission remains blocked'
+            exit 0
+          fi
+          if [[ -z "$TRAINING_DATASET" || -z "$RESUME_DATASET" || -z "$MAX_SESSION_HOURS" || ( "$WARM_START" != "true" && "$WARM_START" != "false" ) ]]; then
+            echo '::error::Incomplete repository launch variables; set all four before GPU submission'
+            exit 1
+          fi
+          # Restore only the two locally generated fixture files. No commit, credentials, or network submission.
+          git restore -- training/diypets_2d/kaggle/run.py training/diypets_2d/kaggle/kernel-metadata.json
+          EXTRA=()
+          if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
+          python training/diypets_2d/kaggle/build_kernel.py --username ci-test --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --hours "$MAX_SESSION_HOURS" "${EXTRA[@]}"
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --warm-start "$WARM_START" --hours "$MAX_SESSION_HOURS"
+          echo 'Repository configuration verified locally; no Kaggle submission performed'
+  launch-kaggle:
+    if: >-
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref_name == 'feat/diypets-2d-model') ||
+      (github.event_name == 'pull_request' &&
+       github.event.action == 'labeled' &&
+       github.event.label.name == 'run-kaggle' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'feat/diypets-2d-model')
+    needs: cpu-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: diypets-2d-kaggle-launch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and submit private two-T4 kernel
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          EPOCHS: ${{ inputs.epochs || 80 }}
+          IDENTITIES: ${{ inputs.identities || 1200 }}
+          BATCH: ${{ inputs.batch || 16 }}
+          MAX_SESSION_HOURS: ${{ inputs.max_session_hours || vars.MAX_SESSION_HOURS || '' }}
+          WARM_START: ${{ (inputs.warm_start != 'inherit' && inputs.warm_start) || vars.DIYPETS_WARM_START || '' }}
+          ALLOW_PROCEDURAL_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_procedural_only || false }}
+          FRESH_START: ${{ github.event_name == 'workflow_dispatch' && inputs.fresh_start || false }}
+          TIER_WEIGHTS: ${{ inputs.tier_weights || vars.DIYPETS_TIER_WEIGHTS || 'A=0.35,B=0.15,C=0.50' }}
+          TIER_REPEAT_CAP: ${{ inputs.tier_repeat_cap || vars.DIYPETS_TIER_REPEAT_CAP || 20 }}
+          MICRO_BATCH: ${{ inputs.microbatch || vars.DIYPETS_MICROBATCH || 8 }}
+          TRAINING_DATASET: ${{ inputs.training_dataset || vars.DIYPETS_TRAINING_DATASET || '' }}
+          RESUME_DATASET: ${{ inputs.resume_dataset || vars.DIYPETS_RESUME_DATASET || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$KAGGLE_USERNAME" || -z "$KAGGLE_API_TOKEN" ]]; then
+            echo "::error::Missing KAGGLE_USERNAME or KAGGLE_API_TOKEN repository secret"
+            exit 1
+          fi
+          # Reject missing launch settings before installing Kaggle or submitting anything.
+          if [[ -z "$TRAINING_DATASET" && "$ALLOW_PROCEDURAL_ONLY" != "true" ]]; then echo '::error::Set repository variable DIYPETS_TRAINING_DATASET (or explicit manual procedural opt-in)'; exit 1; fi
+          if [[ -z "$RESUME_DATASET" && "$FRESH_START" != "true" ]]; then echo '::error::Set repository variable DIYPETS_RESUME_DATASET (or explicit manual fresh start)'; exit 1; fi
+          if [[ "$WARM_START" != "true" && "$WARM_START" != "false" ]]; then echo '::error::Set repository variable DIYPETS_WARM_START to true or false'; exit 1; fi
+          if [[ -z "$MAX_SESSION_HOURS" ]]; then echo '::error::Set repository variable MAX_SESSION_HOURS explicitly'; exit 1; fi
+          EXTRA=(); VERIFY_EXTRA=()
+          if [[ "$WARM_START" == "true" ]]; then EXTRA+=(--warm-start); fi
+          if [[ "$ALLOW_PROCEDURAL_ONLY" == "true" ]]; then EXTRA+=(--allow-procedural-only); VERIFY_EXTRA+=(--allow-procedural-only); fi
+          if [[ "$FRESH_START" == "true" ]]; then EXTRA+=(--fresh-start); VERIFY_EXTRA+=(--fresh-start); fi
+          python training/diypets_2d/kaggle/build_kernel.py --username "$KAGGLE_USERNAME" --epochs "$EPOCHS" --count "$IDENTITIES" --batch "$BATCH" --hours "$MAX_SESSION_HOURS" --microbatch "$MICRO_BATCH" --tier-weights "$TIER_WEIGHTS" --tier-repeat-cap "$TIER_REPEAT_CAP" --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" "${EXTRA[@]}"
+          python training/diypets_2d/launch_config.py --kernel training/diypets_2d/kaggle --training-dataset "$TRAINING_DATASET" --resume-dataset "$RESUME_DATASET" --warm-start "$WARM_START" --hours "$MAX_SESSION_HOURS" "${VERIFY_EXTRA[@]}"
+          python -m pip install -U kaggle six
+          python -c "import six; print('six', six.__version__)"
+          kaggle --version
+          kaggle kernels push -p training/diypets_2d/kaggle --accelerator NvidiaTeslaT4 2>&1 | tee /tmp/kaggle-push.log
+          if grep -Eqi 'kernel push error|failed to push|maximum batch' /tmp/kaggle-push.log; then exit 1; fi
