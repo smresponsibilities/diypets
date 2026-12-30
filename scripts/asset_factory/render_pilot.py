@@ -127,10 +127,8 @@ def render_asset(asset: dict, model_path: Path, destination: Path, resolution: i
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0
     scene.view_settings.gamma = 1
-    scene.render.resolution_percentage = 100
 
     camera = scene.camera
-    camera.data.lens = 50
     target = Vector(center)
     radius = max(extent.length, 1.0) * 2.5
     elevation = math.radians(25)

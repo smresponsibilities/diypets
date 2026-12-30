@@ -48,10 +48,12 @@ jobs:
       - name: Install headless Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
-          blender --version
+          sudo apt-get install -y blender python3-numpy
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH blender --version
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH blender --background --factory-startup --python-expr "import numpy; print('blender numpy', numpy.__version__)"
       - name: Render orthographic cel sprite views with Cycles CPU
         run: >-
+          env -u LD_LIBRARY_PATH -u PYTHONHOME -u PYTHONPATH
           blender --background --factory-startup --threads 2
           --python scripts/asset_factory/render_pilot.py --
           --input-dir target/asset-factory/models

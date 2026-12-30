@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -27,16 +27,14 @@ await writeFile(path.join(outputRoot, 'boot-manifest.json'), bootBytes);
 for (const asset of source.assets) {
   const frameEntries = [];
   const assetRenderDir = path.join(renderRoot, asset.id);
+  const objectDir = path.join(outputRoot, asset.id);
+  await mkdir(objectDir, { recursive: true });
   for (const file of directions) {
     const sourcePath = path.join(assetRenderDir, file);
     const bytes = await readFile(sourcePath);
     assert.deepEqual(bytes.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), `${asset.id}/${file} is not PNG`);
-    frameEntries.push({ direction: file.slice(5, 7), url: file, bytes: (await stat(sourcePath)).size });
-  }
-  const objectDir = path.join(outputRoot, asset.id);
-  await mkdir(objectDir, { recursive: true });
-  for (const file of directions) {
-    await writeFile(path.join(objectDir, file), await readFile(path.join(assetRenderDir, file)));
+    await writeFile(path.join(objectDir, file), bytes);
+    frameEntries.push({ direction: file.slice(5, 7), url: file, bytes: bytes.byteLength });
   }
   const objectManifest = {
     schema_version: 1,
